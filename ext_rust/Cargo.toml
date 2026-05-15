@@ -1,7 +1,7 @@
 # Copyleft 2026 github.com/sepiol026-wq | telegram:@goymods. Licensed under AGPLv3.
 [package]
 name = "goygram_ext"
-version = "0.3.8"
+version = "0.3.9"
 edition = "2021"
 
 [lib]
@@ -17,4 +17,3 @@ cipher = "0.4.4"
 strip = true
 lto = true
 opt-level = 3
-
