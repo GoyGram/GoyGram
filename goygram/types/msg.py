@@ -1,4 +1,4 @@
-# Copyleft 2026 github.com/sepiol026-wq | telegram:@goymods. Licensed under AGPLv3.
+# CopyLeft 2026 github.com/sepiol026-wq | telegram:@goymods. Licensed under AGPLv3.
 from __future__ import annotations
 
 from typing import Any
@@ -7,6 +7,14 @@ from typing import Any
 class MsgObj:
     __slots__ = ("src", "raw", "app", "id", "chat_id", "from_id", "text")
 
+    src: str
+    raw: dict[str, Any]
+    app: Any
+    id: int | None
+    chat_id: int | str | None
+    from_id: int | None
+    text: str
+
     def __init__(self, src: str, raw: dict[str, Any], app: Any) -> None:
         self.src = src
         self.raw = raw
@@ -14,7 +22,7 @@ class MsgObj:
         self.id = raw.get("msg_id")
         self.chat_id = raw.get("chat_id")
         self.from_id = raw.get("from_id")
-        self.text = raw.get("text", "")
+        self.text = str(raw.get("text", ""))
 
     def net(self) -> Any:
         if self.src == "bot":

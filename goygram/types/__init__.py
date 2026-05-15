@@ -1,4 +1,4 @@
-# Copyleft 2026 github.com/sepiol026-wq | telegram:@goymods. Licensed under AGPLv3.
+# CopyLeft 2026 github.com/sepiol026-wq | telegram:@goymods. Licensed under AGPLv3.
 from goygram.types.cb import CbObj
 from goygram.types.kbd import Btn, ForceReply, InlineKbd, LinkOpts, ReplyGone, ReplyKbd
 from goygram.types.member import MemberObj
