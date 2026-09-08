@@ -1,10 +1,11 @@
 # CopyLeft 2026 github.com/sepiol026-wq | telegram:@goymods. Licensed under AGPLv3.
-from goygram.types.cb import CbObj
-from goygram.types.inline import InlineObj
+from goygram.types.obj import Obj as MsgObj
+from goygram.types.obj import Obj as CbObj
+from goygram.types.obj import Obj as PollObj
+from goygram.types.obj import Obj as MemberObj
+from goygram.types.obj import Obj as UpdateObj
+from goygram.types.obj import Obj as InlineObj
 from goygram.types.kbd import KbdBuilder
-from goygram.types.member import MemberObj
-from goygram.types.msg import MsgObj
-from goygram.types.poll import PollObj
-from goygram.types.update import UpdateObj
+from goygram.types.obj import Obj
 
-__all__ = ["MsgObj", "CbObj", "PollObj", "MemberObj", "UpdateObj", "KbdBuilder", "InlineObj"]
+__all__ = ["Obj", "MsgObj", "CbObj", "PollObj", "MemberObj", "UpdateObj", "KbdBuilder", "InlineObj"]
