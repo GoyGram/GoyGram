@@ -1,5 +1,14 @@
 // CopyLeft 2026 github.com/sepiol026-wq | telegram:@goymods. Licensed under AGPLv3.
+use aes::{Aes256, Block};
+use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
 use std::mem::MaybeUninit;
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+use zeroize::Zeroizing;
+
+#[cfg(target_arch = "x86_64")]
+type HardwareRoundKeys = [std::arch::x86_64::__m128i; 15];
+#[cfg(target_arch = "aarch64")]
+type HardwareRoundKeys = [std::arch::aarch64::uint8x16_t; 15];
 
 #[cfg(any(target_arch = "aarch64", test))]
 static AES_SBOX: [u8; 256] = [
@@ -97,24 +106,24 @@ unsafe fn ige_expand_keys(key: &[u8; 32]) -> [std::arch::x86_64::__m128i; 15] {
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "aes")]
-unsafe fn ige_inv_keys(keys: &[std::arch::x86_64::__m128i; 15]) -> [std::arch::x86_64::__m128i; 15] {
+unsafe fn ige_inv_keys(keys: &HardwareRoundKeys) -> HardwareRoundKeys {
     use std::arch::x86_64::*;
     [
-        keys[0],
-        _mm_aesimc_si128(keys[1]),
-        _mm_aesimc_si128(keys[2]),
-        _mm_aesimc_si128(keys[3]),
-        _mm_aesimc_si128(keys[4]),
-        _mm_aesimc_si128(keys[5]),
-        _mm_aesimc_si128(keys[6]),
-        _mm_aesimc_si128(keys[7]),
-        _mm_aesimc_si128(keys[8]),
-        _mm_aesimc_si128(keys[9]),
-        _mm_aesimc_si128(keys[10]),
-        _mm_aesimc_si128(keys[11]),
-        _mm_aesimc_si128(keys[12]),
-        _mm_aesimc_si128(keys[13]),
         keys[14],
+        _mm_aesimc_si128(keys[13]),
+        _mm_aesimc_si128(keys[12]),
+        _mm_aesimc_si128(keys[11]),
+        _mm_aesimc_si128(keys[10]),
+        _mm_aesimc_si128(keys[9]),
+        _mm_aesimc_si128(keys[8]),
+        _mm_aesimc_si128(keys[7]),
+        _mm_aesimc_si128(keys[6]),
+        _mm_aesimc_si128(keys[5]),
+        _mm_aesimc_si128(keys[4]),
+        _mm_aesimc_si128(keys[3]),
+        _mm_aesimc_si128(keys[2]),
+        _mm_aesimc_si128(keys[1]),
+        keys[0],
     ]
 }
 
@@ -122,18 +131,15 @@ unsafe fn ige_inv_keys(keys: &[std::arch::x86_64::__m128i; 15]) -> [std::arch::x
 #[target_feature(enable = "aes")]
 unsafe fn aes_ige_x86<const DECRYPT: bool>(
     data: &[u8],
-    key: &[u8; 32],
+    keys: &HardwareRoundKeys,
     iv: &[u8; 32],
     output: &mut [MaybeUninit<u8>],
 ) {
     use std::arch::x86_64::*;
 
-    let mut keys = ige_expand_keys(key);
     let mut previous_input = _mm_loadu_si128(iv.as_ptr().add(16).cast());
     let mut previous_output = _mm_loadu_si128(iv.as_ptr().cast());
     if DECRYPT {
-        keys = ige_inv_keys(&keys);
-        keys.reverse();
         std::mem::swap(&mut previous_input, &mut previous_output);
     }
 
@@ -163,7 +169,7 @@ unsafe fn aes_ige_x86<const DECRYPT: bool>(
 
 #[cfg(target_arch = "aarch64")]
 mod arm64 {
-    use super::{aes256_round_keys, MaybeUninit};
+    use super::{aes256_round_keys, HardwareRoundKeys, MaybeUninit};
     use core::arch::aarch64::*;
 
     #[inline]
@@ -189,32 +195,28 @@ mod arm64 {
     }
 
     #[target_feature(enable = "aes", enable = "neon")]
+    pub(super) unsafe fn expand(key: &[u8; 32]) -> HardwareRoundKeys {
+        let bytes = aes256_round_keys(key);
+        std::array::from_fn(|index| vld1q_u8(bytes.as_ptr().add(index * 16)))
+    }
+
+    #[target_feature(enable = "aes", enable = "neon")]
+    pub(super) unsafe fn inverse(mut keys: HardwareRoundKeys) -> HardwareRoundKeys {
+        for key in &mut keys[1..14] {
+            *key = vaesimcq_u8(*key);
+        }
+        keys.reverse();
+        keys
+    }
+
+    #[target_feature(enable = "aes", enable = "neon")]
     pub(super) unsafe fn run(
         data: &[u8],
-        key: &[u8; 32],
+        keys: &HardwareRoundKeys,
         iv: &[u8; 32],
         direction: u8,
         output: &mut [MaybeUninit<u8>],
     ) {
-        let bytes = aes256_round_keys(key);
-        let mut enc: [uint8x16_t; 15] = core::mem::zeroed();
-        let mut i = 0;
-        while i < 15 {
-            enc[i] = vld1q_u8(bytes.as_ptr().add(i * 16));
-            i += 1;
-        }
-
-        let mut dec = enc;
-        if direction == 0 {
-            let mut j = 1;
-            while j < 14 {
-                dec[j] = vaesimcq_u8(dec[j]);
-                j += 1;
-            }
-            dec.reverse();
-        }
-        let keys: &[uint8x16_t; 15] = if direction == 0 { &dec } else { &enc };
-
         let mut x = vld1q_u8(if direction == 0 { iv.as_ptr().add(16) } else { iv.as_ptr() });
         let mut y = vld1q_u8(if direction == 0 { iv.as_ptr() } else { iv.as_ptr().add(16) });
         let mut off = 0usize;
@@ -273,10 +275,11 @@ impl<'a> AesIge<'a> {
         #[cfg(target_arch = "x86_64")]
         if has_hardware_aes() {
             unsafe {
+                let keys = ige_expand_keys(key);
                 if direction == 0 {
-                    aes_ige_x86::<true>(data, key, iv, output);
+                    aes_ige_x86::<true>(data, &ige_inv_keys(&keys), iv, output);
                 } else {
-                    aes_ige_x86::<false>(data, key, iv, output);
+                    aes_ige_x86::<false>(data, &keys, iv, output);
                 }
             }
             return;
@@ -284,19 +287,61 @@ impl<'a> AesIge<'a> {
 
         #[cfg(target_arch = "aarch64")]
         if has_hardware_aes() {
-            unsafe { arm64::run(data, key, iv, direction, output) };
+            unsafe {
+                let keys = arm64::expand(key);
+                let keys = if direction == 0 { arm64::inverse(keys) } else { keys };
+                arm64::run(data, &keys, iv, direction, output);
+            }
             return;
         }
 
-        self.write_portable(output);
+        self.write_portable(&Aes256::new(key.into()), output);
     }
 
-    fn write_portable(&self, output: &mut [MaybeUninit<u8>]) {
-        use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
-        use aes::{Aes256, Block};
+    pub(crate) fn prepare(&self) -> Schedule {
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+        if has_hardware_aes() {
+            unsafe {
+                #[cfg(target_arch = "x86_64")]
+                let (enc, dec) = {
+                    let enc = ige_expand_keys(self.key);
+                    (enc, ige_inv_keys(&enc))
+                };
+                #[cfg(target_arch = "aarch64")]
+                let (enc, dec) = {
+                    let enc = arm64::expand(self.key);
+                    (enc, arm64::inverse(enc))
+                };
+                return Schedule::Hardware {
+                    enc: Zeroizing::new(enc),
+                    dec: Zeroizing::new(dec),
+                };
+            }
+        }
+        Schedule::Portable(Aes256::new(self.key.into()))
+    }
 
-        let Self { data, key, iv, direction } = *self;
-        let cipher = Aes256::new(key.into());
+    pub(crate) fn write_prepared(&self, schedule: &Schedule, output: &mut [MaybeUninit<u8>]) {
+        let Self { data, iv, direction, .. } = *self;
+        assert_eq!(data.len(), output.len());
+        match schedule {
+            #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+            Schedule::Hardware { enc, dec } => unsafe {
+                #[cfg(target_arch = "x86_64")]
+                if direction == 0 {
+                    aes_ige_x86::<true>(data, dec, iv, output);
+                } else {
+                    aes_ige_x86::<false>(data, enc, iv, output);
+                }
+                #[cfg(target_arch = "aarch64")]
+                arm64::run(data, if direction == 0 { dec } else { enc }, iv, direction, output);
+            },
+            Schedule::Portable(cipher) => self.write_portable(cipher, output),
+        }
+    }
+
+    fn write_portable(&self, cipher: &Aes256, output: &mut [MaybeUninit<u8>]) {
+        let Self { data, iv, direction, .. } = *self;
         let mut previous_input: [u8; 16] = iv[16..].try_into().unwrap();
         let mut previous_output: [u8; 16] = iv[..16].try_into().unwrap();
         if direction == 0 {
@@ -319,6 +364,16 @@ impl<'a> AesIge<'a> {
     }
 }
 
+pub(crate) enum Schedule {
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    Hardware {
+        enc: Zeroizing<HardwareRoundKeys>,
+        dec: Zeroizing<HardwareRoundKeys>,
+    },
+    Portable(Aes256),
+}
+
+#[cfg(test)]
 pub(crate) fn aes_ige_impl(data: &[u8], key: &[u8], iv: &[u8], direction: u8) -> Result<Vec<u8>, &'static str> {
     let cipher = AesIge::new(data, key, iv, direction)?;
     let mut output = Vec::with_capacity(data.len());
@@ -329,7 +384,7 @@ pub(crate) fn aes_ige_impl(data: &[u8], key: &[u8], iv: &[u8], direction: u8) ->
 
 #[cfg(test)]
 mod tests {
-    use super::{aes256_round_keys, aes_ige_impl, AesIge, MaybeUninit};
+    use super::{aes256_round_keys, aes_ige_impl, Aes256, AesIge, KeyInit, MaybeUninit};
 
     const KEY: [u8; 32] = [
         0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
@@ -367,14 +422,19 @@ mod tests {
     }
 
     #[test]
-    fn portable_matches_dispatch() {
+    fn prepared_and_portable_match_dispatch() {
         for len in [0, 16, 32, 256, 4096] {
             let data: Vec<u8> = (0..len).map(|index| (index * 37) as u8).collect();
             let encrypted = aes_ige_impl(&data, &KEY, &IV, 1).unwrap();
             for (input, expected, direction) in [(&data, &encrypted, 1), (&encrypted, &data, 0)] {
                 let cipher = AesIge::new(input, &KEY, &IV, direction).unwrap();
+                let mut prepared = vec![MaybeUninit::uninit(); len];
+                cipher.write_prepared(&cipher.prepare(), &mut prepared);
+                let prepared: Vec<_> = prepared.into_iter().map(|byte| unsafe { byte.assume_init() }).collect();
+                assert_eq!(&prepared, expected);
+
                 let mut output = vec![MaybeUninit::uninit(); len];
-                cipher.write_portable(&mut output);
+                cipher.write_portable(&Aes256::new((&KEY).into()), &mut output);
                 let output: Vec<_> = output.into_iter().map(|byte| unsafe { byte.assume_init() }).collect();
                 assert_eq!(&output, expected);
             }

@@ -7,11 +7,13 @@ use pyo3::ToPyObject;
 use aes_gcm::{Aes256Gcm, KeyInit, aead::{Aead, Payload}, Nonce};
 use serde::{Deserialize, Serialize};
 use serde_json;
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::mem::MaybeUninit;
 use std::sync::{Arc, RwLock};
 
 mod aes_ige;
-use aes_ige::{aes_ige_impl, AesIge};
+use aes_ige::{AesIge, Schedule};
 
 struct Schema {
     methods: HashMap<String, Arc<TlMethod>>,
@@ -739,32 +741,76 @@ fn aes_ige_fast_path() -> bool {
     aes_ige::has_hardware_aes()
 }
 
-fn aes_ige_bytes(
-    py: Python<'_>, data: &[u8], key: &[u8], iv: &[u8], direction: u8, prefix: &[u8],
+fn allocate_ige_output(
+    py: Python<'_>, data_len: usize, prefix: &[u8],
+    write: impl FnOnce(&mut [MaybeUninit<u8>]),
 ) -> PyResult<Py<PyBytes>> {
-    let cipher = AesIge::new(data, key, iv, direction).map_err(PyValueError::new_err)?;
+    let length = data_len.checked_add(prefix.len()).and_then(|length| isize::try_from(length).ok())
+        .ok_or_else(|| PyValueError::new_err("AES-IGE output is too large"))?;
     unsafe {
-        let length = data.len().checked_add(prefix.len()).and_then(|length| isize::try_from(length).ok())
-            .ok_or_else(|| PyValueError::new_err("AES-IGE output is too large"))?;
         let pointer = pyo3::ffi::PyBytes_FromStringAndSize(std::ptr::null(), length);
         let result = Bound::from_owned_ptr_or_err(py, pointer)?.downcast_into_unchecked::<PyBytes>();
-        let buffer = pyo3::ffi::PyBytes_AsString(result.as_ptr()).cast::<std::mem::MaybeUninit<u8>>();
+        let buffer = pyo3::ffi::PyBytes_AsString(result.as_ptr()).cast::<MaybeUninit<u8>>();
         if !prefix.is_empty() {
             std::ptr::copy_nonoverlapping(prefix.as_ptr(), buffer.cast(), prefix.len());
         }
-        cipher.write(std::slice::from_raw_parts_mut(buffer.add(prefix.len()), data.len()));
+        write(std::slice::from_raw_parts_mut(buffer.add(prefix.len()), data_len));
         Ok(result.unbind())
     }
 }
 
-#[pyfunction]
-fn aes_ige_enc(py: Python<'_>, data: &[u8], key: &[u8], iv: &[u8]) -> PyResult<Py<PyBytes>> {
-    aes_ige_bytes(py, data, key, iv, 1, &[])
+fn aes_ige_bytes(
+    py: Python<'_>, data: &[u8], key: &[u8], iv: &[u8], direction: u8, prefix: &[u8],
+) -> PyResult<Py<PyBytes>> {
+    let cipher = AesIge::new(data, key, iv, direction).map_err(PyValueError::new_err)?;
+    allocate_ige_output(py, data.len(), prefix, |out| cipher.write(out))
+}
+
+struct CachedIgeKey {
+    key: Py<PyBytes>,
+    schedule: Schedule,
+}
+
+thread_local! {
+    static IGE_KEY: RefCell<Option<CachedIgeKey>> = const { RefCell::new(None) };
+}
+
+fn aes_ige_cached(
+    py: Python<'_>, data: &[u8], key: &Bound<'_, PyBytes>, iv: &[u8], direction: u8,
+) -> PyResult<Py<PyBytes>> {
+    let cipher = AesIge::new(data, key.as_bytes(), iv, direction).map_err(PyValueError::new_err)?;
+    if data.is_empty() {
+        return allocate_ige_output(py, data.len(), &[], |out| cipher.write(out));
+    }
+    allocate_ige_output(py, data.len(), &[], |out| {
+        let written = IGE_KEY.try_with(|cache| {
+            let Ok(mut cache) = cache.try_borrow_mut() else { return false };
+            if let Some(entry) = cache.as_ref().filter(|entry| entry.key.as_ptr() == key.as_ptr()) {
+                cipher.write_prepared(&entry.schedule, out);
+                return true;
+            }
+            if unsafe { pyo3::ffi::PyBytes_CheckExact(key.as_ptr()) } == 0 {
+                return false;
+            }
+            let schedule = cipher.prepare();
+            cipher.write_prepared(&schedule, out);
+            *cache = Some(CachedIgeKey { key: key.clone().unbind(), schedule });
+            true
+        }).unwrap_or(false);
+        if !written {
+            cipher.write(out);
+        }
+    })
 }
 
 #[pyfunction]
-fn aes_ige_dec(py: Python<'_>, data: &[u8], key: &[u8], iv: &[u8]) -> PyResult<Py<PyBytes>> {
-    aes_ige_bytes(py, data, key, iv, 0, &[])
+fn aes_ige_enc(py: Python<'_>, data: &[u8], key: &Bound<'_, PyBytes>, iv: &[u8]) -> PyResult<Py<PyBytes>> {
+    aes_ige_cached(py, data, key, iv, 1)
+}
+
+#[pyfunction]
+fn aes_ige_dec(py: Python<'_>, data: &[u8], key: &Bound<'_, PyBytes>, iv: &[u8]) -> PyResult<Py<PyBytes>> {
+    aes_ige_cached(py, data, key, iv, 0)
 }
 
 #[pyfunction]
@@ -783,13 +829,13 @@ fn aes_ige_dec_from(
 }
 
 #[pyfunction]
-fn aes_ige_enc_raw(data: &[u8], key: &[u8], iv: &[u8]) -> PyResult<Vec<u8>> {
-    aes_ige_impl(data, key, iv, 1).map_err(PyValueError::new_err)
+fn aes_ige_enc_raw(py: Python<'_>, data: &[u8], key: &Bound<'_, PyBytes>, iv: &[u8]) -> PyResult<Py<PyBytes>> {
+    aes_ige_cached(py, data, key, iv, 1)
 }
 
 #[pyfunction]
-fn aes_ige_dec_raw(data: &[u8], key: &[u8], iv: &[u8]) -> PyResult<Vec<u8>> {
-    aes_ige_impl(data, key, iv, 0).map_err(PyValueError::new_err)
+fn aes_ige_dec_raw(py: Python<'_>, data: &[u8], key: &Bound<'_, PyBytes>, iv: &[u8]) -> PyResult<Py<PyBytes>> {
+    aes_ige_cached(py, data, key, iv, 0)
 }
 
 #[pyfunction]

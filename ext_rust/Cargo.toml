@@ -12,13 +12,14 @@ name = "goygram_ext"
 crate-type = ["cdylib"]
 
 [dependencies]
-pyo3 = { version = "0.24", features = ["extension-module", "abi3", "abi3-py38"] }
-aes = "0.8.4"
+pyo3 = { version = "0.24", features = ["extension-module", "abi3", "abi3-py310"] }
+aes = { version = "0.8.4", features = ["zeroize"] }
 aes-gcm = "0.10.3"
 cipher = "0.4.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 hex = "0.4"
+zeroize = "1.8"
 
 [target.'cfg(windows)'.dependencies]
 pyo3 = { version = "0.24", features = ["generate-import-lib"] }
