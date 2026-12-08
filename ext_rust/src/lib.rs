@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
 mod aes_ige;
-use aes_ige::aes_ige_impl;
+use aes_ige::{aes_ige_impl, AesIge};
 
 struct Schema {
     methods: HashMap<String, Arc<TlMethod>>,
@@ -739,16 +739,27 @@ fn aes_ige_fast_path() -> bool {
     aes_ige::has_hardware_aes()
 }
 
+fn aes_ige_bytes(
+    py: Python<'_>, data: &[u8], key: &[u8], iv: &[u8], direction: u8,
+) -> PyResult<Py<PyBytes>> {
+    let cipher = AesIge::new(data, key, iv, direction).map_err(PyValueError::new_err)?;
+    unsafe {
+        let pointer = pyo3::ffi::PyBytes_FromStringAndSize(std::ptr::null(), data.len() as isize);
+        let result = Bound::from_owned_ptr_or_err(py, pointer)?.downcast_into_unchecked::<PyBytes>();
+        let buffer = pyo3::ffi::PyBytes_AsString(result.as_ptr()).cast::<std::mem::MaybeUninit<u8>>();
+        cipher.write(std::slice::from_raw_parts_mut(buffer, data.len()));
+        Ok(result.unbind())
+    }
+}
+
 #[pyfunction]
 fn aes_ige_enc(py: Python<'_>, data: &[u8], key: &[u8], iv: &[u8]) -> PyResult<Py<PyBytes>> {
-    let out = aes_ige_impl(data, key, iv, 1).map_err(PyValueError::new_err)?;
-    Ok(PyBytes::new_bound(py, &out).unbind())
+    aes_ige_bytes(py, data, key, iv, 1)
 }
 
 #[pyfunction]
 fn aes_ige_dec(py: Python<'_>, data: &[u8], key: &[u8], iv: &[u8]) -> PyResult<Py<PyBytes>> {
-    let out = aes_ige_impl(data, key, iv, 0).map_err(PyValueError::new_err)?;
-    Ok(PyBytes::new_bound(py, &out).unbind())
+    aes_ige_bytes(py, data, key, iv, 0)
 }
 
 #[pyfunction]

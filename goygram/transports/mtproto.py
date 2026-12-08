@@ -65,8 +65,8 @@ class _Rx(Protocol):
     def serialize_method(self, method: str, args: dict[str, Any]) -> bytes: ...
     def serialize_constructor(self, name: str, args: dict[str, Any]) -> bytes: ...
     def deserialize_constructor(self, data: bytes) -> dict[str, Any] | list[object]: ...
-    def aes_ige_enc_raw(self, data: bytes, key: bytes, iv: bytes) -> list[int]: ...
-    def aes_ige_dec_raw(self, data: bytes, key: bytes, iv: bytes) -> list[int]: ...
+    def aes_ige_enc(self, data: bytes, key: bytes, iv: bytes) -> bytes: ...
+    def aes_ige_dec(self, data: bytes, key: bytes, iv: bytes) -> bytes: ...
 
 
 class _PendingContainer(TypedDict):
@@ -693,7 +693,7 @@ class MTNet:
         rd_nonce=rd.take(16); rd_server_nonce=rd.take(16); encrypted_answer=rd.tl_bytes()
         if rd_nonce!=nonce or rd_server_nonce!=server_nonce: raise RuntimeError('dh params nonce mismatch')
         tmp_key,tmp_iv=kdf(new_nonce,server_nonce)
-        dec=bytes(_require_rx().aes_ige_dec_raw(encrypted_answer,tmp_key,tmp_iv))
+        dec=_require_rx().aes_ige_dec(encrypted_answer,tmp_key,tmp_iv)
         answer=dec[20:]
         ra=Reader(answer); aid=ra.u32()
         log.debug(f'[DH] server_DH_inner_data cid={aid:#010x} (expected 0xb5890dba), dec_first32={dec[:32].hex()}')
@@ -715,7 +715,7 @@ class MTNet:
                 g_b=g_b.to_bytes(256,'big'),
             )
             payload=sha1(cli).digest()+cli; payload+=b'\x00'*((16-len(payload)%16)%16)
-            enc2=bytes(_require_rx().aes_ige_enc_raw(payload,tmp_key,tmp_iv))
+            enc2=_require_rx().aes_ige_enc(payload,tmp_key,tmp_iv)
             ans_req=codec.set_client_dh_params(
                 nonce=nonce,
                 server_nonce=server_nonce,
@@ -1357,7 +1357,7 @@ class MTNet:
             return
         try:
             aes_key, aes_iv = kdf_msg(self.auth_key, msg_key, False)
-            dec = bytes(_require_rx().aes_ige_dec_raw(enc, aes_key, aes_iv))
+            dec = _require_rx().aes_ige_dec(enc, aes_key, aes_iv)
             if sha256(self.auth_key[96:128] + dec).digest()[8:24] != msg_key:
                 log.warning("MTProto packet rejected: msg_key mismatch")
                 return
@@ -2180,7 +2180,7 @@ class MTNet:
         msg_key_large = sha256(auth_key[88:120] + m + pad).digest()
         msg_key = msg_key_large[8:24]
         aes_key, aes_iv = kdf_msg(auth_key, msg_key, True)
-        enc = bytes(_require_rx().aes_ige_enc_raw(m + pad, aes_key, aes_iv))
+        enc = _require_rx().aes_ige_enc(m + pad, aes_key, aes_iv)
         pkt = self.pack(int.from_bytes(sha1(auth_key).digest()[-8:], 'little').to_bytes(8, 'little') + msg_key + enc)
         log.debug('[TX] container packet sent, message_count=%s', len(sub_ids))
         writer.write(pkt)
@@ -2218,7 +2218,7 @@ class MTNet:
             msg_key_large = sha256(auth_key[88:120] + m + pad).digest()
             msg_key = msg_key_large[8:24]
             aes_key, aes_iv = kdf_msg(auth_key, msg_key, True)
-            enc = bytes(_require_rx().aes_ige_enc_raw(m + pad, aes_key, aes_iv))
+            enc = _require_rx().aes_ige_enc(m + pad, aes_key, aes_iv)
             pkt = self.pack(int.from_bytes(sha1(auth_key).digest()[-8:], 'little').to_bytes(8, 'little') + msg_key + enc)
             log.debug('[TX] resend container msg_ids=%s', sub_msg_ids)
             writer.write(pkt)
@@ -2275,7 +2275,7 @@ class MTNet:
         pad=secrets.token_bytes((16-(len(m)+12)%16)%16 + 12)
         msg_key_large=sha256(auth_key[88:120]+m+pad).digest(); msg_key=msg_key_large[8:24]
         aes_key,aes_iv=kdf_msg(auth_key,msg_key,True)
-        enc=bytes(_require_rx().aes_ige_enc_raw(m+pad,aes_key,aes_iv))
+        enc=_require_rx().aes_ige_enc(m+pad,aes_key,aes_iv)
         pkt=self.pack(int.from_bytes(sha1(auth_key).digest()[-8:],'little').to_bytes(8,'little')+msg_key+enc)
         log.debug(f"[TX] >>> {len(pkt)} bytes")
         writer.write(pkt); await writer.drain()

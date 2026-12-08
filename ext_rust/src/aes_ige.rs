@@ -1,4 +1,6 @@
 // CopyLeft 2026 github.com/sepiol026-wq | telegram:@goymods. Licensed under AGPLv3.
+use std::mem::MaybeUninit;
+
 #[cfg(any(target_arch = "aarch64", test))]
 static AES_SBOX: [u8; 256] = [
     0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe, 0xd7, 0xab, 0x76,
@@ -61,65 +63,35 @@ fn aes256_round_keys(key: &[u8; 32]) -> [u8; 240] {
 }
 
 #[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "aes")]
 unsafe fn ige_expand_keys(key: &[u8; 32]) -> [std::arch::x86_64::__m128i; 15] {
     use std::arch::x86_64::*;
-    let mut keys: [__m128i; 15] = std::mem::zeroed();
-    let kp = key.as_ptr() as *const __m128i;
-    keys[0] = _mm_loadu_si128(kp);
-    keys[1] = _mm_loadu_si128(kp.add(1));
 
-    macro_rules! expand_round {
-        ($pos:expr, $round:expr) => {
-            let mut t1 = keys[$pos - 2];
-            let mut t4;
-            let mut t3 = keys[$pos - 1];
-            let mut t2 = _mm_aeskeygenassist_si128(t3, $round);
-            t2 = _mm_shuffle_epi32(t2, 0xff);
-            t4 = _mm_slli_si128(t1, 0x4);
-            t1 = _mm_xor_si128(t1, t4);
-            t4 = _mm_slli_si128(t4, 0x4);
-            t1 = _mm_xor_si128(t1, t4);
-            t4 = _mm_slli_si128(t4, 0x4);
-            t1 = _mm_xor_si128(t1, t4);
-            t1 = _mm_xor_si128(t1, t2);
-            keys[$pos] = t1;
+    let mut keys = [_mm_setzero_si128(); 15];
+    keys[0] = _mm_loadu_si128(key.as_ptr().cast());
+    keys[1] = _mm_loadu_si128(key.as_ptr().add(16).cast());
 
-            let mut t4b = _mm_aeskeygenassist_si128(t1, 0x00);
-            t4b = _mm_shuffle_epi32(t4b, 0xaa);
-            let mut t5 = _mm_slli_si128(t3, 0x4);
-            t3 = _mm_xor_si128(t3, t5);
-            t5 = _mm_slli_si128(t5, 0x4);
-            t3 = _mm_xor_si128(t3, t5);
-            t5 = _mm_slli_si128(t5, 0x4);
-            t3 = _mm_xor_si128(t3, t5);
-            t3 = _mm_xor_si128(t3, t4b);
-            keys[$pos + 1] = t3;
-        };
-    }
-    macro_rules! expand_round_last {
-        ($pos:expr, $round:expr) => {
-            let mut t1 = keys[$pos - 2];
-            let t3 = keys[$pos - 1];
-            let mut t2 = _mm_aeskeygenassist_si128(t3, $round);
-            t2 = _mm_shuffle_epi32(t2, 0xff);
-            let mut t4 = _mm_slli_si128(t1, 0x4);
-            t1 = _mm_xor_si128(t1, t4);
-            t4 = _mm_slli_si128(t4, 0x4);
-            t1 = _mm_xor_si128(t1, t4);
-            t4 = _mm_slli_si128(t4, 0x4);
-            t1 = _mm_xor_si128(t1, t4);
-            t1 = _mm_xor_si128(t1, t2);
-            keys[$pos] = t1;
-        };
+    macro_rules! expand_key {
+        ($left:expr, $transformed:expr) => {{
+            let key = _mm_xor_si128($left, _mm_slli_si128::<4>($left));
+            let key = _mm_xor_si128(key, _mm_slli_si128::<8>(key));
+            _mm_xor_si128(key, $transformed)
+        }};
     }
 
-    expand_round!(2, 0x01);
-    expand_round!(4, 0x02);
-    expand_round!(6, 0x04);
-    expand_round!(8, 0x08);
-    expand_round!(10, 0x10);
-    expand_round!(12, 0x20);
-    expand_round_last!(14, 0x40);
+    let mut round_constant = 1;
+    for index in (2..15).step_by(2) {
+        let last_word = _mm_shuffle_epi32::<0xff>(keys[index - 1]);
+        let rotated = _mm_or_si128(_mm_srli_epi32::<8>(last_word), _mm_slli_epi32::<24>(last_word));
+        let transformed = _mm_aesenclast_si128(rotated, _mm_set1_epi32(round_constant));
+        keys[index] = expand_key!(keys[index - 2], transformed);
+        if index < 14 {
+            let last_word = _mm_shuffle_epi32::<0xff>(keys[index]);
+            let transformed = _mm_aesenclast_si128(last_word, _mm_setzero_si128());
+            keys[index + 1] = expand_key!(keys[index - 1], transformed);
+        }
+        round_constant <<= 1;
+    }
     keys
 }
 
@@ -148,69 +120,50 @@ unsafe fn ige_inv_keys(keys: &[std::arch::x86_64::__m128i; 15]) -> [std::arch::x
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "aes")]
-unsafe fn aes_ige_x86(data: &[u8], key: &[u8; 32], iv: &[u8; 32], direction: u8) -> Vec<u8> {
+unsafe fn aes_ige_x86<const DECRYPT: bool>(
+    data: &[u8],
+    key: &[u8; 32],
+    iv: &[u8; 32],
+    output: &mut [MaybeUninit<u8>],
+) {
     use std::arch::x86_64::*;
-    let mut result = vec![0u8; data.len()];
-    let enc_keys = ige_expand_keys(key);
-    let dec_keys = if direction == 0 { ige_inv_keys(&enc_keys) } else { enc_keys };
-    let mut x = if direction == 0 { _mm_loadu_si128(unsafe { iv.as_ptr().add(16) } as *const __m128i) } else { _mm_loadu_si128(iv.as_ptr() as *const __m128i) };
-    let mut y = if direction == 0 { _mm_loadu_si128(iv.as_ptr() as *const __m128i) } else { _mm_loadu_si128(unsafe { iv.as_ptr().add(16) } as *const __m128i) };
-    let mut off = 0usize;
-    if direction == 0 {
-        while off < data.len() {
-            let m = _mm_loadu_si128(data.as_ptr().add(off) as *const __m128i);
-            let mut t = _mm_xor_si128(m, x);
-            t = _mm_xor_si128(t, dec_keys[14]);
-            t = _mm_aesdec_si128(t, dec_keys[13]);
-            t = _mm_aesdec_si128(t, dec_keys[12]);
-            t = _mm_aesdec_si128(t, dec_keys[11]);
-            t = _mm_aesdec_si128(t, dec_keys[10]);
-            t = _mm_aesdec_si128(t, dec_keys[9]);
-            t = _mm_aesdec_si128(t, dec_keys[8]);
-            t = _mm_aesdec_si128(t, dec_keys[7]);
-            t = _mm_aesdec_si128(t, dec_keys[6]);
-            t = _mm_aesdec_si128(t, dec_keys[5]);
-            t = _mm_aesdec_si128(t, dec_keys[4]);
-            t = _mm_aesdec_si128(t, dec_keys[3]);
-            t = _mm_aesdec_si128(t, dec_keys[2]);
-            t = _mm_aesdec_si128(t, dec_keys[1]);
-            let out = _mm_xor_si128(_mm_aesdeclast_si128(t, dec_keys[0]), y);
-            _mm_storeu_si128(result.as_mut_ptr().add(off) as *mut __m128i, out);
-            x = out;
-            y = m;
-            off += 16;
-        }
-    } else {
-        while off < data.len() {
-            let m = _mm_loadu_si128(data.as_ptr().add(off) as *const __m128i);
-            let mut t = _mm_xor_si128(m, x);
-            t = _mm_xor_si128(t, enc_keys[0]);
-            t = _mm_aesenc_si128(t, enc_keys[1]);
-            t = _mm_aesenc_si128(t, enc_keys[2]);
-            t = _mm_aesenc_si128(t, enc_keys[3]);
-            t = _mm_aesenc_si128(t, enc_keys[4]);
-            t = _mm_aesenc_si128(t, enc_keys[5]);
-            t = _mm_aesenc_si128(t, enc_keys[6]);
-            t = _mm_aesenc_si128(t, enc_keys[7]);
-            t = _mm_aesenc_si128(t, enc_keys[8]);
-            t = _mm_aesenc_si128(t, enc_keys[9]);
-            t = _mm_aesenc_si128(t, enc_keys[10]);
-            t = _mm_aesenc_si128(t, enc_keys[11]);
-            t = _mm_aesenc_si128(t, enc_keys[12]);
-            t = _mm_aesenc_si128(t, enc_keys[13]);
-            let out = _mm_xor_si128(_mm_aesenclast_si128(t, enc_keys[14]), y);
-            _mm_storeu_si128(result.as_mut_ptr().add(off) as *mut __m128i, out);
-            x = out;
-            y = m;
-            off += 16;
-        }
+
+    let mut keys = ige_expand_keys(key);
+    let mut previous_input = _mm_loadu_si128(iv.as_ptr().add(16).cast());
+    let mut previous_output = _mm_loadu_si128(iv.as_ptr().cast());
+    if DECRYPT {
+        keys = ige_inv_keys(&keys);
+        keys.reverse();
+        std::mem::swap(&mut previous_input, &mut previous_output);
     }
-    result
+
+    let first_key = keys[0];
+    let last_key = _mm_xor_si128(keys[14], first_key);
+    let mut state = _mm_xor_si128(previous_output, first_key);
+    for offset in (0..data.len()).step_by(16) {
+        let input = _mm_loadu_si128(data.as_ptr().add(offset).cast());
+        let final_round_key = _mm_xor_si128(previous_input, last_key);
+        let mut block = _mm_xor_si128(input, state);
+        for round_key in &keys[1..14] {
+            block = if DECRYPT {
+                _mm_aesdec_si128(block, *round_key)
+            } else {
+                _mm_aesenc_si128(block, *round_key)
+            };
+        }
+        state = if DECRYPT {
+            _mm_aesdeclast_si128(block, final_round_key)
+        } else {
+            _mm_aesenclast_si128(block, final_round_key)
+        };
+        _mm_storeu_si128(output.as_mut_ptr().add(offset).cast(), _mm_xor_si128(state, first_key));
+        previous_input = input;
+    }
 }
 
 #[cfg(target_arch = "aarch64")]
 mod arm64 {
-    use super::aes256_round_keys;
+    use super::{aes256_round_keys, MaybeUninit};
     use core::arch::aarch64::*;
 
     #[inline]
@@ -236,7 +189,13 @@ mod arm64 {
     }
 
     #[target_feature(enable = "aes", enable = "neon")]
-    unsafe fn ige(data: &[u8], key: &[u8; 32], iv: &[u8; 32], direction: u8) -> Vec<u8> {
+    pub(super) unsafe fn run(
+        data: &[u8],
+        key: &[u8; 32],
+        iv: &[u8; 32],
+        direction: u8,
+        output: &mut [MaybeUninit<u8>],
+    ) {
         let bytes = aes256_round_keys(key);
         let mut enc: [uint8x16_t; 15] = core::mem::zeroed();
         let mut i = 0;
@@ -256,7 +215,6 @@ mod arm64 {
         }
         let keys: &[uint8x16_t; 15] = if direction == 0 { &dec } else { &enc };
 
-        let mut result = vec![0u8; data.len()];
         let mut x = vld1q_u8(if direction == 0 { iv.as_ptr().add(16) } else { iv.as_ptr() });
         let mut y = vld1q_u8(if direction == 0 { iv.as_ptr() } else { iv.as_ptr().add(16) });
         let mut off = 0usize;
@@ -265,16 +223,11 @@ mod arm64 {
             let t = veorq_u8(m, x);
             let out = if direction == 0 { dec_block(t, keys) } else { enc_block(t, keys) };
             let out = veorq_u8(out, y);
-            vst1q_u8(result.as_mut_ptr().add(off), out);
+            vst1q_u8(output.as_mut_ptr().add(off).cast(), out);
             x = out;
             y = m;
             off += 16;
         }
-        result
-    }
-
-    pub(super) unsafe fn run(data: &[u8], key: &[u8; 32], iv: &[u8; 32], direction: u8) -> Vec<u8> {
-        ige(data, key, iv, direction)
     }
 }
 
@@ -293,70 +246,90 @@ pub(crate) fn has_hardware_aes() -> bool {
     }
 }
 
-pub(crate) fn aes_ige_impl(data: &[u8], key: &[u8], iv: &[u8], direction: u8) -> Result<Vec<u8>, String> {
-    if data.len() % 16 != 0 {
-        return Err("AES-IGE data length must be a multiple of 16".to_string());
-    }
-    if key.len() != 32 {
-        return Err("AES-IGE key must be 32 bytes".to_string());
-    }
-    if iv.len() != 32 {
-        return Err("AES-IGE IV must be 32 bytes".to_string());
-    }
+pub(crate) struct AesIge<'a> {
+    data: &'a [u8],
+    key: &'a [u8; 32],
+    iv: &'a [u8; 32],
+    direction: u8,
+}
 
-    #[cfg(target_arch = "x86_64")]
-    if std::arch::is_x86_feature_detected!("aes") && std::arch::is_x86_feature_detected!("sse2") {
-        let mut key_arr = [0u8; 32];
-        let mut iv_arr = [0u8; 32];
-        key_arr.copy_from_slice(key);
-        iv_arr.copy_from_slice(iv);
-        return Ok(unsafe { aes_ige_x86(data, &key_arr, &iv_arr, direction) });
+impl<'a> AesIge<'a> {
+    pub(crate) fn new(data: &'a [u8], key: &'a [u8], iv: &'a [u8], direction: u8) -> Result<Self, &'static str> {
+        if data.len() % 16 != 0 {
+            return Err("AES-IGE data length must be a multiple of 16");
+        }
+        let key = key.try_into().map_err(|_| "AES-IGE key must be 32 bytes")?;
+        let iv = iv.try_into().map_err(|_| "AES-IGE IV must be 32 bytes")?;
+        Ok(Self { data, key, iv, direction })
     }
 
-    #[cfg(target_arch = "aarch64")]
-    if std::arch::is_aarch64_feature_detected!("aes") {
-        let mut key_arr = [0u8; 32];
-        let mut iv_arr = [0u8; 32];
-        key_arr.copy_from_slice(key);
-        iv_arr.copy_from_slice(iv);
-        return Ok(unsafe { arm64::run(data, &key_arr, &iv_arr, direction) });
+    pub(crate) fn write(&self, output: &mut [MaybeUninit<u8>]) {
+        let Self { data, key, iv, direction } = *self;
+        assert_eq!(data.len(), output.len());
+        if data.is_empty() {
+            return;
+        }
+
+        #[cfg(target_arch = "x86_64")]
+        if has_hardware_aes() {
+            unsafe {
+                if direction == 0 {
+                    aes_ige_x86::<true>(data, key, iv, output);
+                } else {
+                    aes_ige_x86::<false>(data, key, iv, output);
+                }
+            }
+            return;
+        }
+
+        #[cfg(target_arch = "aarch64")]
+        if has_hardware_aes() {
+            unsafe { arm64::run(data, key, iv, direction, output) };
+            return;
+        }
+
+        self.write_portable(output);
     }
 
-    use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
-    use aes::Aes256;
+    fn write_portable(&self, output: &mut [MaybeUninit<u8>]) {
+        use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
+        use aes::{Aes256, Block};
 
-    let cipher = Aes256::new_from_slice(key).map_err(|_| "invalid key size".to_string())?;
-    let mut x = [0u8; 16];
-    let mut y = [0u8; 16];
-    x.copy_from_slice(&iv[..16]);
-    y.copy_from_slice(&iv[16..32]);
-    let mut result = data.to_vec();
-    let bs = 16;
-    let nblk = result.len() / bs;
-
-    for i in 0..nblk {
-        let off = i * bs;
+        let Self { data, key, iv, direction } = *self;
+        let cipher = Aes256::new(key.into());
+        let mut previous_input: [u8; 16] = iv[16..].try_into().unwrap();
+        let mut previous_output: [u8; 16] = iv[..16].try_into().unwrap();
         if direction == 0 {
-            for j in 0..bs { result[off + j] ^= y[j]; }
-            cipher.decrypt_block((&mut result[off..off + bs]).into());
-            for j in 0..bs { result[off + j] ^= x[j]; }
-            x.copy_from_slice(&data[off..off + bs]);
-            y.copy_from_slice(&result[off..off + bs]);
-        } else {
-            for j in 0..bs { result[off + j] ^= x[j]; }
-            cipher.encrypt_block((&mut result[off..off + bs]).into());
-            for j in 0..bs { result[off + j] ^= y[j]; }
-            x.copy_from_slice(&result[off..off + bs]);
-            y.copy_from_slice(&data[off..off + bs]);
+            std::mem::swap(&mut previous_input, &mut previous_output);
+        }
+
+        for (input, output) in data.chunks_exact(16).zip(output.chunks_exact_mut(16)) {
+            let mut block = Block::from(std::array::from_fn::<_, 16, _>(|i| input[i] ^ previous_output[i]));
+            if direction == 0 {
+                cipher.decrypt_block(&mut block);
+            } else {
+                cipher.encrypt_block(&mut block);
+            }
+            for (i, byte) in output.iter_mut().enumerate() {
+                previous_output[i] = block[i] ^ previous_input[i];
+                byte.write(previous_output[i]);
+            }
+            previous_input.copy_from_slice(input);
         }
     }
+}
 
-    Ok(result)
+pub(crate) fn aes_ige_impl(data: &[u8], key: &[u8], iv: &[u8], direction: u8) -> Result<Vec<u8>, &'static str> {
+    let cipher = AesIge::new(data, key, iv, direction)?;
+    let mut output = Vec::with_capacity(data.len());
+    cipher.write(&mut output.spare_capacity_mut()[..data.len()]);
+    unsafe { output.set_len(data.len()) };
+    Ok(output)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{aes256_round_keys, aes_ige_impl};
+    use super::{aes256_round_keys, aes_ige_impl, AesIge, MaybeUninit};
 
     const KEY: [u8; 32] = [
         0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
@@ -391,6 +364,21 @@ mod tests {
         let enc = aes_ige_impl(&plain, &key, &iv, 1).unwrap();
         let dec = aes_ige_impl(&enc, &key, &iv, 0).unwrap();
         assert_eq!(&dec, &plain);
+    }
+
+    #[test]
+    fn portable_matches_dispatch() {
+        for len in [0, 16, 32, 256, 4096] {
+            let data: Vec<u8> = (0..len).map(|index| (index * 37) as u8).collect();
+            let encrypted = aes_ige_impl(&data, &KEY, &IV, 1).unwrap();
+            for (input, expected, direction) in [(&data, &encrypted, 1), (&encrypted, &data, 0)] {
+                let cipher = AesIge::new(input, &KEY, &IV, direction).unwrap();
+                let mut output = vec![MaybeUninit::uninit(); len];
+                cipher.write_portable(&mut output);
+                let output: Vec<_> = output.into_iter().map(|byte| unsafe { byte.assume_init() }).collect();
+                assert_eq!(&output, expected);
+            }
+        }
     }
 
     #[cfg(target_arch = "x86_64")]
