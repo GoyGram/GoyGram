@@ -67,6 +67,8 @@ class _Rx(Protocol):
     def deserialize_constructor(self, data: bytes) -> dict[str, Any] | list[object]: ...
     def aes_ige_enc(self, data: bytes, key: bytes, iv: bytes) -> bytes: ...
     def aes_ige_dec(self, data: bytes, key: bytes, iv: bytes) -> bytes: ...
+    def aes_ige_enc_prefixed(self, data: bytes, key: bytes, iv: bytes, prefix: bytes) -> bytes: ...
+    def aes_ige_dec_from(self, data: bytes, key: bytes, iv: bytes, offset: int) -> bytes: ...
 
 
 class _PendingContainer(TypedDict):
@@ -1351,14 +1353,15 @@ class MTNet:
             log.warning("MTProto packet rejected: auth key id mismatch")
             return
         msg_key = pkt[8:24]
-        enc = pkt[24:]
-        if len(enc) % 16:
+        if (len(pkt) - 24) % 16:
             log.warning("MTProto packet rejected: encrypted length is not aligned")
             return
         try:
             aes_key, aes_iv = kdf_msg(self.auth_key, msg_key, False)
-            dec = _require_rx().aes_ige_dec(enc, aes_key, aes_iv)
-            if sha256(self.auth_key[96:128] + dec).digest()[8:24] != msg_key:
+            dec = _require_rx().aes_ige_dec_from(pkt, aes_key, aes_iv, 24)
+            digest = sha256(self.auth_key[96:128])
+            digest.update(dec)
+            if digest.digest()[8:24] != msg_key:
                 log.warning("MTProto packet rejected: msg_key mismatch")
                 return
             r = Reader(dec)
@@ -2173,20 +2176,26 @@ class MTNet:
         writer = self.wr
         if auth_key is None or writer is None:
             raise ConnectionClosedError("MTProto transport is not ready")
-        m = b''
-        m += self.server_salt + self.session_id + container_msg_id.to_bytes(8, 'little', signed=True) + outer_seq_no.to_bytes(4, 'little', signed=True)
-        m += len(container_body).to_bytes(4, 'little', signed=True) + container_body
-        pad = secrets.token_bytes((16 - (len(m) + 12) % 16) % 16 + 12)
-        msg_key_large = sha256(auth_key[88:120] + m + pad).digest()
-        msg_key = msg_key_large[8:24]
-        aes_key, aes_iv = kdf_msg(auth_key, msg_key, True)
-        enc = _require_rx().aes_ige_enc(m + pad, aes_key, aes_iv)
-        pkt = self.pack(int.from_bytes(sha1(auth_key).digest()[-8:], 'little').to_bytes(8, 'little') + msg_key + enc)
+        pkt = self._pack_encrypted(auth_key, container_msg_id, outer_seq_no, container_body)
         log.debug('[TX] container packet sent, message_count=%s', len(sub_ids))
         writer.write(pkt)
         await writer.drain()
         self.pending[container_msg_id] = {'type': 'container', 'msg_ids': sub_ids}
         return container_msg_id
+
+    def _pack_encrypted(self, auth_key: bytes, msg_id: int, seq_no: int, body: bytes) -> bytes:
+        header = self.server_salt + self.session_id + struct.pack("<qii", msg_id, seq_no, len(body))
+        padding_len = 12 + (-(len(header) + len(body) + 12) % 16)
+        plaintext = b"".join((header, body, secrets.token_bytes(padding_len)))
+        if len(plaintext) < 1024:
+            digest = sha256(auth_key[88:120] + plaintext)
+        else:
+            digest = sha256(auth_key[88:120])
+            digest.update(plaintext)
+        msg_key = digest.digest()[8:24]
+        aes_key, aes_iv = kdf_msg(auth_key, msg_key, True)
+        prefix = sha1(auth_key).digest()[-8:] + msg_key
+        return self.pack(_require_rx().aes_ige_enc_prefixed(plaintext, aes_key, aes_iv, prefix))
 
     async def _resend_container(self, container_msg_id:int, saved_objs:list[dict[str,Any]], sub_msg_ids:list[int])->None:
         try:
@@ -2211,15 +2220,7 @@ class MTNet:
             writer = self.wr
             if auth_key is None or writer is None:
                 raise ConnectionClosedError("MTProto transport is not ready")
-            m = b''
-            m += self.server_salt + self.session_id + container_msg_id.to_bytes(8, 'little', signed=True) + outer_seq_no.to_bytes(4, 'little', signed=True)
-            m += len(container_body).to_bytes(4, 'little', signed=True) + container_body
-            pad = secrets.token_bytes((16 - (len(m) + 12) % 16) % 16 + 12)
-            msg_key_large = sha256(auth_key[88:120] + m + pad).digest()
-            msg_key = msg_key_large[8:24]
-            aes_key, aes_iv = kdf_msg(auth_key, msg_key, True)
-            enc = _require_rx().aes_ige_enc(m + pad, aes_key, aes_iv)
-            pkt = self.pack(int.from_bytes(sha1(auth_key).digest()[-8:], 'little').to_bytes(8, 'little') + msg_key + enc)
+            pkt = self._pack_encrypted(auth_key, container_msg_id, outer_seq_no, container_body)
             log.debug('[TX] resend container msg_ids=%s', sub_msg_ids)
             writer.write(pkt)
             await writer.drain()
@@ -2269,14 +2270,7 @@ class MTNet:
         writer = self.wr
         if auth_key is None or writer is None:
             raise ConnectionClosedError("MTProto transport is not ready")
-        m=b''
-        m += self.server_salt + self.session_id + msg_id.to_bytes(8,'little',signed=True) + seq_no.to_bytes(4,'little',signed=True)
-        m += len(body).to_bytes(4,'little',signed=True) + body
-        pad=secrets.token_bytes((16-(len(m)+12)%16)%16 + 12)
-        msg_key_large=sha256(auth_key[88:120]+m+pad).digest(); msg_key=msg_key_large[8:24]
-        aes_key,aes_iv=kdf_msg(auth_key,msg_key,True)
-        enc=_require_rx().aes_ige_enc(m+pad,aes_key,aes_iv)
-        pkt=self.pack(int.from_bytes(sha1(auth_key).digest()[-8:],'little').to_bytes(8,'little')+msg_key+enc)
+        pkt = self._pack_encrypted(auth_key, msg_id, seq_no, body)
         log.debug(f"[TX] >>> {len(pkt)} bytes")
         writer.write(pkt); await writer.drain()
         return msg_id

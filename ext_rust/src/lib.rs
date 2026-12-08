@@ -740,26 +740,46 @@ fn aes_ige_fast_path() -> bool {
 }
 
 fn aes_ige_bytes(
-    py: Python<'_>, data: &[u8], key: &[u8], iv: &[u8], direction: u8,
+    py: Python<'_>, data: &[u8], key: &[u8], iv: &[u8], direction: u8, prefix: &[u8],
 ) -> PyResult<Py<PyBytes>> {
     let cipher = AesIge::new(data, key, iv, direction).map_err(PyValueError::new_err)?;
     unsafe {
-        let pointer = pyo3::ffi::PyBytes_FromStringAndSize(std::ptr::null(), data.len() as isize);
+        let length = data.len().checked_add(prefix.len()).and_then(|length| isize::try_from(length).ok())
+            .ok_or_else(|| PyValueError::new_err("AES-IGE output is too large"))?;
+        let pointer = pyo3::ffi::PyBytes_FromStringAndSize(std::ptr::null(), length);
         let result = Bound::from_owned_ptr_or_err(py, pointer)?.downcast_into_unchecked::<PyBytes>();
         let buffer = pyo3::ffi::PyBytes_AsString(result.as_ptr()).cast::<std::mem::MaybeUninit<u8>>();
-        cipher.write(std::slice::from_raw_parts_mut(buffer, data.len()));
+        if !prefix.is_empty() {
+            std::ptr::copy_nonoverlapping(prefix.as_ptr(), buffer.cast(), prefix.len());
+        }
+        cipher.write(std::slice::from_raw_parts_mut(buffer.add(prefix.len()), data.len()));
         Ok(result.unbind())
     }
 }
 
 #[pyfunction]
 fn aes_ige_enc(py: Python<'_>, data: &[u8], key: &[u8], iv: &[u8]) -> PyResult<Py<PyBytes>> {
-    aes_ige_bytes(py, data, key, iv, 1)
+    aes_ige_bytes(py, data, key, iv, 1, &[])
 }
 
 #[pyfunction]
 fn aes_ige_dec(py: Python<'_>, data: &[u8], key: &[u8], iv: &[u8]) -> PyResult<Py<PyBytes>> {
-    aes_ige_bytes(py, data, key, iv, 0)
+    aes_ige_bytes(py, data, key, iv, 0, &[])
+}
+
+#[pyfunction]
+fn aes_ige_enc_prefixed(
+    py: Python<'_>, data: &[u8], key: &[u8], iv: &[u8], prefix: &[u8],
+) -> PyResult<Py<PyBytes>> {
+    aes_ige_bytes(py, data, key, iv, 1, prefix)
+}
+
+#[pyfunction]
+fn aes_ige_dec_from(
+    py: Python<'_>, data: &[u8], key: &[u8], iv: &[u8], offset: usize,
+) -> PyResult<Py<PyBytes>> {
+    let data = data.get(offset..).ok_or_else(|| PyValueError::new_err("AES-IGE offset is out of range"))?;
+    aes_ige_bytes(py, data, key, iv, 0, &[])
 }
 
 #[pyfunction]
@@ -827,6 +847,8 @@ fn ext(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(aes_ige_enc, m)?)?;
     m.add_function(wrap_pyfunction!(aes_ige_fast_path, m)?)?;
     m.add_function(wrap_pyfunction!(aes_ige_dec, m)?)?;
+    m.add_function(wrap_pyfunction!(aes_ige_enc_prefixed, m)?)?;
+    m.add_function(wrap_pyfunction!(aes_ige_dec_from, m)?)?;
     m.add_function(wrap_pyfunction!(aes_ige_enc_raw, m)?)?;
     m.add_function(wrap_pyfunction!(aes_ige_dec_raw, m)?)?;
     m.add_function(wrap_pyfunction!(aes_gcm_encrypt, m)?)?;
