@@ -1,0 +1,65 @@
+[
+  {
+    "accepted_calls": 0,
+    "client": "Gogram 1.7.71",
+    "cohort": "CPU 2/5",
+    "delay_ms": 0,
+    "profile": "file",
+    "reason": "SDK rejected authentication nonce hash",
+    "repeat": 0
+  },
+  {
+    "accepted_calls": 0,
+    "client": "Telethon / cryptg",
+    "cohort": "CPU 2/5",
+    "delay_ms": 20,
+    "profile": "send",
+    "reason": "SDK rejected authentication nonce hash",
+    "repeat": 0
+  },
+  {
+    "accepted_calls": 0,
+    "client": "Gogram 1.7.71",
+    "cohort": "CPU 2/5",
+    "delay_ms": 20,
+    "profile": "file",
+    "reason": "worker exit or timeout",
+    "repeat": 4
+  },
+  {
+    "accepted_calls": 0,
+    "client": "Telethon / OpenSSL",
+    "cohort": "CPU 6/7",
+    "delay_ms": 0,
+    "profile": "upload",
+    "reason": "SDK rejected authentication nonce hash",
+    "repeat": 4
+  },
+  {
+    "accepted_calls": 0,
+    "client": "Telethon / OpenSSL",
+    "cohort": "CPU 6/7",
+    "delay_ms": 0,
+    "profile": "upload",
+    "reason": "SDK rejected authentication nonce hash",
+    "repeat": 11
+  },
+  {
+    "accepted_calls": 0,
+    "client": "Telethon / OpenSSL",
+    "cohort": "CPU 6/7",
+    "delay_ms": 0,
+    "profile": "upload",
+    "reason": "SDK rejected authentication nonce hash",
+    "repeat": 13
+  },
+  {
+    "accepted_calls": 0,
+    "client": "Gogram 1.7.71",
+    "cohort": "CPU 6/7",
+    "delay_ms": 20,
+    "profile": "dialog",
+    "reason": "SDK rejected authentication nonce hash",
+    "repeat": 12
+  }
+]

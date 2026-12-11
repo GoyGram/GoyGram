@@ -4,8 +4,6 @@ use pyo3::types::{PyBytes, PyDict, PyInt, PyList, PyModule};
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::exceptions::PyValueError;
 use pyo3::ToPyObject;
-use aes_gcm::{aead::AeadInPlace, Aes256Gcm, KeyInit, Nonce, Tag};
-use zeroize::Zeroize;
 use serde::{Deserialize, Serialize};
 use serde_json;
 use std::cell::RefCell;
@@ -14,6 +12,11 @@ use std::mem::MaybeUninit;
 use std::sync::{Arc, RwLock};
 
 mod aes_ige;
+mod schema_tl;
+mod botjson;
+mod utf16;
+mod html_lexer;
+mod vault_gcm;
 mod mtproto_packet;
 use mtproto_packet::{mtproto_open, mtproto_open_frames, mtproto_seal, mtproto_seal_rpc};
 use aes_ige::{AesIge, Schedule};
@@ -134,6 +137,16 @@ fn load_schema(py: Python<'_>, schema_json: &str) -> PyResult<PyObject> {
     let layer = raw.layer;
     install_schema(layer, raw.methods, raw.constructors);
     info_dict(py, layer, methods_n, ctors_n)
+}
+
+#[pyfunction]
+#[pyo3(signature = (api_text, layer, mtproto_text=None))]
+fn load_schema_tl(py: Python<'_>, api_text: &str, layer: u32, mtproto_text: Option<&str>) -> PyResult<PyObject> {
+    let raw = schema_tl::parse(api_text, layer, mtproto_text).map_err(PyValueError::new_err)?;
+    let methods = raw.methods.len();
+    let constructors = raw.constructors.len();
+    install_schema(layer, raw.methods, raw.constructors);
+    info_dict(py, layer, methods, constructors)
 }
 
 #[pyfunction]
@@ -749,6 +762,14 @@ fn aes_ige_fast_path() -> bool {
     aes_ige::has_hardware_aes()
 }
 
+fn bulk_crypto<T: Send>(py: Python<'_>, len: usize, work: impl FnOnce() -> T + Send) -> T {
+    if len >= 64 * 1024 {
+        py.allow_threads(work)
+    } else {
+        work()
+    }
+}
+
 fn allocate_ige_output(
     py: Python<'_>, data_len: usize, prefix: &[u8],
     write: impl FnOnce(&mut [MaybeUninit<u8>]),
@@ -771,7 +792,9 @@ fn aes_ige_bytes(
     py: Python<'_>, data: &[u8], key: &[u8], iv: &[u8], direction: u8, prefix: &[u8],
 ) -> PyResult<Py<PyBytes>> {
     let cipher = AesIge::new(data, key, iv, direction).map_err(PyValueError::new_err)?;
-    allocate_ige_output(py, data.len(), prefix, |out| cipher.write(out))
+    allocate_ige_output(py, data.len(), prefix, |out| {
+        bulk_crypto(py, data.len(), || cipher.write(out));
+    })
 }
 
 struct CachedIgeKey {
@@ -794,19 +817,19 @@ fn aes_ige_cached(
         let written = IGE_KEY.try_with(|cache| {
             let Ok(mut cache) = cache.try_borrow_mut() else { return false };
             if let Some(entry) = cache.as_ref().filter(|entry| entry.key.as_ptr() == key.as_ptr()) {
-                cipher.write_prepared(&entry.schedule, out);
+                bulk_crypto(py, data.len(), || cipher.write_prepared(&entry.schedule, out));
                 return true;
             }
             if unsafe { pyo3::ffi::PyBytes_CheckExact(key.as_ptr()) } == 0 {
                 return false;
             }
             let schedule = cipher.prepare();
-            cipher.write_prepared(&schedule, out);
+            bulk_crypto(py, data.len(), || cipher.write_prepared(&schedule, out));
             *cache = Some(CachedIgeKey { key: key.clone().unbind(), schedule });
             true
         }).unwrap_or(false);
         if !written {
-            cipher.write(out);
+            bulk_crypto(py, data.len(), || cipher.write(out));
         }
     })
 }
@@ -846,55 +869,6 @@ fn aes_ige_dec_raw(py: Python<'_>, data: &[u8], key: &Bound<'_, PyBytes>, iv: &[
     aes_ige_cached(py, data, key, iv, 0)
 }
 
-const GCM_TAG_LEN: usize = 16;
-
-#[pyfunction]
-fn aes_gcm_encrypt(py: Python<'_>, key: &[u8], nonce: &[u8], plaintext: &[u8], aad: &[u8]) -> PyResult<Py<PyBytes>> {
-    let cipher = Aes256Gcm::new_from_slice(key)
-        .map_err(|e| PyRuntimeError::new_err(format!("AES-GCM key error: {}", e)))?;
-    if nonce.len() != 12 {
-        return Err(PyValueError::new_err("AES-GCM nonce must be 12 bytes"));
-    }
-    let size = plaintext.len().checked_add(GCM_TAG_LEN).filter(|&n| n <= isize::MAX as usize)
-        .ok_or_else(|| PyValueError::new_err("AES-GCM output is too large"))?;
-    let output = PyBytes::new_with(py, size, |output| {
-        let (body, tag) = output.split_at_mut(plaintext.len());
-        body.copy_from_slice(plaintext);
-        match cipher.encrypt_in_place_detached(Nonce::from_slice(nonce), aad, body) {
-            Ok(auth) => {
-                tag.copy_from_slice(&auth);
-                Ok(())
-            }
-            Err(e) => {
-                output.zeroize();
-                Err(PyRuntimeError::new_err(format!("AES-GCM encrypt error: {}", e)))
-            }
-        }
-    })?;
-    Ok(output.unbind())
-}
-
-#[pyfunction]
-fn aes_gcm_decrypt(py: Python<'_>, key: &[u8], nonce: &[u8], ciphertext: &[u8], aad: &[u8]) -> PyResult<Py<PyBytes>> {
-    let cipher = Aes256Gcm::new_from_slice(key)
-        .map_err(|e| PyRuntimeError::new_err(format!("AES-GCM key error: {}", e)))?;
-    if nonce.len() != 12 {
-        return Err(PyValueError::new_err("AES-GCM nonce must be 12 bytes"));
-    }
-    let size = ciphertext.len().checked_sub(GCM_TAG_LEN)
-        .ok_or_else(|| PyRuntimeError::new_err("AES-GCM decrypt error: aead::Error"))?;
-    let (body, tag) = ciphertext.split_at(size);
-    let output = PyBytes::new_with(py, size, |output| {
-        output.copy_from_slice(body);
-        cipher.decrypt_in_place_detached(Nonce::from_slice(nonce), aad, output, Tag::from_slice(tag))
-            .map_err(|e| {
-                output.zeroize();
-                PyRuntimeError::new_err(format!("AES-GCM decrypt error: {}", e))
-            })
-    })?;
-    Ok(output.unbind())
-}
-
 #[pyfunction]
 fn cut(py: Python<'_>, data: &[u8], offset: usize, length: usize) -> PyResult<Py<PyBytes>> {
     if offset > data.len() { return Err(PyValueError::new_err("offset out of range")); }
@@ -911,10 +885,16 @@ fn pack(py: Python<'_>, parts: Vec<Vec<u8>>) -> PyResult<Py<PyBytes>> {
     Ok(PyBytes::new_bound(py, &out).unbind())
 }
 
+mod handshake;
+
 #[pymodule]
 fn ext(m: &Bound<'_, PyModule>) -> PyResult<()> {
     apply_bootstrap();
     m.add_function(wrap_pyfunction!(load_schema, m)?)?;
+    m.add_function(wrap_pyfunction!(load_schema_tl, m)?)?;
+    m.add_function(wrap_pyfunction!(botjson::_botapi_decode_json, m)?)?;
+    m.add_function(wrap_pyfunction!(handshake::mtproto_factor_pq, m)?)?;
+    m.add_function(wrap_pyfunction!(handshake::mtproto_dh_exchange, m)?)?;
     m.add_function(wrap_pyfunction!(schema_info, m)?)?;
     m.add_function(wrap_pyfunction!(serialize_method, m)?)?;
     m.add_function(wrap_pyfunction!(serialize_constructor, m)?)?;
@@ -932,8 +912,9 @@ fn ext(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(aes_ige_dec_from, m)?)?;
     m.add_function(wrap_pyfunction!(aes_ige_enc_raw, m)?)?;
     m.add_function(wrap_pyfunction!(aes_ige_dec_raw, m)?)?;
-    m.add_function(wrap_pyfunction!(aes_gcm_encrypt, m)?)?;
-    m.add_function(wrap_pyfunction!(aes_gcm_decrypt, m)?)?;
+    vault_gcm::register(m)?;
+    m.add_function(wrap_pyfunction!(html_lexer::html_lex, m)?)?;
+    m.add_function(wrap_pyfunction!(utf16::utf16_fix_entities, m)?)?;
     m.add_function(wrap_pyfunction!(cut, m)?)?;
     m.add_function(wrap_pyfunction!(pack, m)?)?;
     Ok(())

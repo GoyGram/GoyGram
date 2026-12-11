@@ -1,4 +1,4 @@
-use crate::{aes_ige::AesIge, allocate_ige_output};
+use crate::{aes_ige::AesIge, allocate_ige_output, bulk_crypto};
 use pyo3::{exceptions::PyValueError, prelude::*, types::{PyBytes, PyDict}};
 use sha2::{Digest, Sha256};
 use std::mem::MaybeUninit;
@@ -65,7 +65,9 @@ pub(crate) fn mtproto_seal(
     prefix[..4].copy_from_slice(&((24 + size) as u32).to_le_bytes());
     prefix[4..12].copy_from_slice(auth_key_id);
     prefix[12..].copy_from_slice(message_key);
-    allocate_ige_output(py, size, &prefix, |out| cipher.write(out))
+    allocate_ige_output(py, size, &prefix, |out| {
+        bulk_crypto(py, size, || cipher.write(out));
+    })
 }
 
 #[pyfunction]
@@ -118,12 +120,12 @@ fn open_packet(
         heap = vec![MaybeUninit::<u8>::uninit(); ciphertext.len()];
         heap.as_mut_slice()
     };
-    cipher.write(output);
+    let digest = bulk_crypto(py, ciphertext.len(), || {
+        cipher.write(output);
+        let plaintext = unsafe { std::slice::from_raw_parts(output.as_ptr().cast::<u8>(), output.len()) };
+        Sha256::new().chain_update(&auth[96..128]).chain_update(plaintext).finalize()
+    });
     let plaintext = unsafe { std::slice::from_raw_parts(output.as_ptr().cast::<u8>(), output.len()) };
-    let digest = Sha256::new()
-        .chain_update(&auth[96..128])
-        .chain_update(plaintext)
-        .finalize();
     if !bool::from(digest[8..24].ct_eq(message_key)) {
         return Err(PyValueError::new_err("msg_key mismatch"));
     }

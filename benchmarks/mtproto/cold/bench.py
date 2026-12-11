@@ -13,7 +13,7 @@ for name in ("ALL_PROXY", "all_proxy", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY
 
 from goygram import ext
 from goygram.core.bus import Bus
-from goygram.schema_manager import _load_schema
+from goygram.schema_manager import _load_schema, _schema_layer
 from goygram.transports.mtproto import MTNet, TELEGRAM_RSA_KEYS
 
 MESSAGE = "telegram loopback " * 8
@@ -50,8 +50,12 @@ async def rpc(net, method, i, file_id):
 async def bench(endpoint, profile, schemas):
     if profile not in PROFILES:
         raise ValueError(f"unknown profile {profile}")
-    _load_schema(ext, (schemas / "builtin_api.tl").read_text(),
-                 (schemas / "builtin_mtproto.tl").read_text(), 237)
+    api = (schemas / "builtin_api.tl").read_text(encoding="utf-8")
+    mtproto = (schemas / "builtin_mtproto.tl").read_text(encoding="utf-8")
+    layer = _schema_layer(api)
+    if layer is None:
+        raise ValueError("local TL fixture does not declare a layer")
+    _load_schema(ext, api, mtproto, layer)
     host, port = endpoint["address"].split(":")
     if host != "127.0.0.1" or int(endpoint["exponent"], 16) != 65537:
         raise ValueError("expected locally generated fixture identity")
@@ -59,7 +63,7 @@ async def bench(endpoint, profile, schemas):
     fingerprint = raw_fingerprint - (1 << 64) if raw_fingerprint >= 1 << 63 else raw_fingerprint
     TELEGRAM_RSA_KEYS[fingerprint] = int(endpoint["modulus"], 16)
     net = MTNet(host, int(port), Bus())
-    net.layer = 237
+    net.layer = layer
     waves = [[(profile, 1)]]
     file_id = 0
     if profile == "batch":

@@ -3,8 +3,12 @@ from __future__ import annotations
 
 import re as _re
 import importlib
+from bisect import bisect_left as _bisect_left
 from html import unescape as _unescape
 from html.entities import html5 as _HTML5_ENTITIES
+from collections.abc import Callable, Iterable
+from functools import cache
+from itertools import chain
 from typing import Any, cast
 
 
@@ -156,8 +160,8 @@ _TL_HTML_TYPES = {
 def parse_entities_html(text: str, entities: list[Any] | None) -> str:
     if not entities:
         return _esc(text)
-    encoded = text.encode("utf-16-le", "surrogatepass")
-    limit = len(encoded) // 2
+    encoded = None if text.isascii() else text.encode("utf-16-le", "surrogatepass")
+    limit = len(text) if encoded is None else len(encoded) // 2
     marks: list[tuple[int, int, str, dict[str, Any]]] = []
     for value in entities:
         if not isinstance(value, dict):
@@ -171,9 +175,11 @@ def parse_entities_html(text: str, entities: list[Any] | None) -> str:
         if not isinstance(off, int) or not isinstance(length, int) or off < 0 or length <= 0:
             continue
         end = off + length
-        if end > limit or any(
-            0 < index < limit and 0xD8 <= encoded[index * 2 - 1] <= 0xDB and 0xDC <= encoded[index * 2 + 1] <= 0xDF
-            for index in (off, end)
+        if end > limit:
+            continue
+        if encoded is not None and (
+            off > 0 and 0xD8 <= encoded[off * 2 - 1] <= 0xDB and 0xDC <= encoded[off * 2 + 1] <= 0xDF
+            or end < limit and 0xD8 <= encoded[end * 2 - 1] <= 0xDB and 0xDC <= encoded[end * 2 + 1] <= 0xDF
         ):
             continue
         marks.append((off, end, et, ent))
@@ -191,10 +197,10 @@ def parse_entities_html(text: str, entities: list[Any] | None) -> str:
             index += 1
             if left < pos or right > end or right <= left:
                 continue
-            out.append(_esc(encoded[pos * 2:left * 2].decode("utf-16-le", "surrogatepass")))
+            out.append(_esc(text[pos:left] if encoded is None else encoded[pos * 2:left * 2].decode("utf-16-le", "surrogatepass")))
             out.append(_apply_ent(render(left, right), et, ent))
             pos = right
-        out.append(_esc(encoded[pos * 2:end * 2].decode("utf-16-le", "surrogatepass")))
+        out.append(_esc(text[pos:end] if encoded is None else encoded[pos * 2:end * 2].decode("utf-16-le", "surrogatepass")))
         return "".join(out)
 
     return render(0, limit)
@@ -318,6 +324,7 @@ def extract_sent_message(result: Any) -> dict[str, Any] | None:
 _TAG_RE = _re.compile(r"""</?([A-Za-z][\w-]*)(?=[\s/>])((?:[^<>"']++|"[^"]*"|'[^']*')*+)>""")
 _ATTR_RE = _re.compile(r"""([^\s=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|(\S+)))?""")
 _VOID = frozenset(("br", "input", "img"))
+_NON_BMP = _re.compile("[\U00010000-\U0010FFFF]")
 
 
 def _u16n(s: str) -> int:
@@ -327,16 +334,32 @@ def _u16n(s: str) -> int:
 def _utf16_fix(plain: str, ents: list[dict[str, Any]]) -> None:
     if not ents or plain.isascii():
         return
-    if len(ents) == 1:
-        entity = ents[0]
-        start = entity["offset"]
-        end = start + entity["length"]
-        entity["offset"] = _u16n(plain[:start]) if start else 0
-        entity["length"] = _u16n(plain[start:end])
+    if len(ents) <= 2:
+        for entity in ents:
+            start = entity["offset"]
+            end = start + entity["length"]
+            entity["offset"] = _u16n(plain[:start]) if start else 0
+            entity["length"] = _u16n(plain[start:end])
         return
     n = len(plain)
-    if n == _u16n(plain):
+    extra = _u16n(plain) - n
+    if not extra:
         return
+    if extra * 16 < n:
+        astral = [match.start() for match in _NON_BMP.finditer(plain)]
+        for entity in ents:
+            start = entity["offset"]
+            end = start + entity["length"]
+            before = _bisect_left(astral, start)
+            entity["offset"] += before
+            entity["length"] += _bisect_left(astral, end, before) - before
+        return
+    try:
+        from goygram.ext import utf16_fix_entities
+        utf16_fix_entities(plain, ents)
+        return
+    except (ImportError, UnicodeEncodeError):
+        pass
     m = [0] * (n + 1)
     u = 0
     i = 0
@@ -644,6 +667,42 @@ def _finish_entities(plain: str, entities: list[dict[str, Any]]) -> list[dict[st
     return kept
 
 
+_HtmlToken = tuple[str, str, str, bool, bool]
+_HtmlLexer = Callable[[str], tuple[list[_HtmlToken], str] | None]
+
+
+@cache
+def _native_html_lexer() -> _HtmlLexer | None:
+    try:
+        from goygram.ext import html_lex
+    except ImportError:
+        return None
+    return html_lex
+
+
+def _python_html_tokens(text: str) -> Iterable[_HtmlToken]:
+    last = 0
+    for match in _TAG_RE.finditer(text):
+        start, end = match.span()
+        yield (text[last:start], match.group(1).lower(), match.group(2),
+               text[start + 1] == "/", text[end - 2] == "/")
+        last = end
+    yield text[last:], "", "", False, False
+
+
+def _html_tokens(text: str) -> Iterable[_HtmlToken]:
+    lexer = _native_html_lexer() if len(text) <= 65_536 else None
+    if lexer is not None:
+        try:
+            result = lexer(text)
+        except UnicodeEncodeError:
+            result = None
+        if result is not None:
+            tokens, tail = result
+            return chain(tokens, ((tail, "", "", False, False),))
+    return _python_html_tokens(text)
+
+
 def html_to_entities(html_src: str) -> tuple[str, list[dict[str, Any]]]:
     if "<" not in html_src:
         return _unescape(html_src), []
@@ -652,7 +711,6 @@ def html_to_entities(html_src: str) -> tuple[str, list[dict[str, Any]]]:
     stack: list[tuple[str, int, dict[str, Any]]] = []
     pos = 0
     content_end = 0
-    last = 0
     pre: dict[str, Any] | None = None
 
     def close_last() -> None:
@@ -665,17 +723,16 @@ def html_to_entities(html_src: str) -> tuple[str, list[dict[str, Any]]]:
             ent["length"] = content_end - off
             ents.append(ent)
 
-    for match in _TAG_RE.finditer(html_src):
-        chunk = _unescape(html_src[last:match.start()])
+    for raw_text, tag, raw_attrs, closing, self_closing in _html_tokens(html_src):
+        chunk = _unescape(raw_text)
         if chunk:
             out.append(chunk)
             visible = len(chunk.rstrip())
             if visible:
                 content_end = pos + visible
             pos += len(chunk)
-        tag = match.group(1).lower()
-        closing = html_src[match.start() + 1] == "/"
-        last = match.end()
+        if not tag:
+            break
         if closing:
             if stack and stack[-1][0] == tag:
                 close_last()
@@ -690,16 +747,15 @@ def html_to_entities(html_src: str) -> tuple[str, list[dict[str, Any]]]:
             out.append("\n")
             pos += 1
             continue
-        if html_src[last - 2] == "/":
+        if self_closing:
             continue
         if pre is not None:
             if tag == "code":
-                language = _named_attr(match.group(2), "class")
+                language = _named_attr(raw_attrs, "class")
                 if language.startswith("language-"):
                     pre["language"] = language[9:]
             continue
         ent: dict[str, Any] = {}
-        raw_attrs = match.group(2)
         if tag == "a":
             href = _named_attr(raw_attrs, "href")
             if href.startswith("tg://user?id="):
@@ -729,12 +785,6 @@ def html_to_entities(html_src: str) -> tuple[str, list[dict[str, Any]]]:
         else:
             continue
         stack.append((tag, pos, ent))
-    tail = _unescape(html_src[last:])
-    if tail:
-        out.append(tail)
-        visible = len(tail.rstrip())
-        if visible:
-            content_end = pos + visible
     while stack:
         close_last()
     plain = "".join(out)

@@ -55,6 +55,23 @@ class TransportRegressions(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(pack.call_args.args[2], 2)
         self.assertEqual(self.net.seq, 1)
 
+    async def test_raw_send_uses_native_rpc_seal_without_disabling_future_initialization(self):
+        writer = Mock(drain=AsyncMock())
+        native = Mock(mtproto_seal_rpc=Mock(return_value=b"fused"))
+        self.net.wr = writer
+        with patch("goygram.transports.mtproto.rx", native), patch.object(self.net, "_build_body", return_value=b"body") as build, patch.object(self.net, "_wrap_init_query", return_value=b"wrapped") as wrap, patch.object(self.net, "_pack_encrypted", return_value=b"normal") as pack:
+            await self.net.send({"act": "updates.getState"})
+            writer.write.assert_called_once_with(b"fused")
+            build.assert_not_called()
+            self.assertFalse(self.net._init_done)
+            self.assertEqual(self.net.seq, 1)
+            await self.net.send({"act": "updates.getState", "api_id": 16})
+            native.mtproto_seal_rpc.assert_called_once()
+            wrap.assert_called_once_with(16, b"body")
+            self.assertEqual(pack.call_args.args[-1], b"wrapped")
+            self.assertTrue(self.net._init_done)
+            self.assertEqual(self.net.seq, 2)
+
     async def test_byte_upload_rejects_impossible_size_and_empty_before_rpc(self):
         with patch.object(self.net, "call", AsyncMock(return_value={"ok": True, "result": True})) as rpc:
             with self.assertRaises(ValueError):

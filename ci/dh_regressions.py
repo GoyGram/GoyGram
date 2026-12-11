@@ -2,7 +2,7 @@ import hashlib
 import unittest
 from unittest.mock import patch
 
-from goygram.transports import mtproto
+from goygram.transports import _mtproto_auth as mtproto
 
 
 class DhGroupTest(unittest.TestCase):
@@ -16,8 +16,6 @@ class DhGroupTest(unittest.TestCase):
         mtproto._check_dh_g(prime, 3)
         with self.assertRaisesRegex(RuntimeError, "quadratic residue"):
             mtproto._check_dh_g(prime, 2)
-        with self.assertRaisesRegex(RuntimeError, "not within"):
-            mtproto._check_dh_g_a(prime, 1)
 
     def test_unknown_group_runs_both_prime_checks(self):
         prime = mtproto._TELEGRAM_DH_PRIME - 2

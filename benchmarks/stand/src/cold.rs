@@ -9,6 +9,7 @@ use std::{
     net::SocketAddr,
     path::Path,
     process::{Child, ChildStdin, ChildStdout, Stdio},
+    time::Instant,
 };
 
 #[derive(Deserialize)]
@@ -24,6 +25,7 @@ pub struct Config {
     client_cpu: Option<String>,
     server_cpu: Option<String>,
     repeats: usize,
+    timeout_secs: Option<u64>,
     delays_ms: Vec<u64>,
     profiles: Vec<String>,
     adapters: Vec<Adapter>,
@@ -74,6 +76,10 @@ pub fn run(config: Config, output: &Path) -> Result<()> {
     }
     if config.client_cpu.is_some() && config.client_cpu == config.server_cpu {
         return Err("pin the client and fixture to different processors".into());
+    }
+    let timeout_secs = config.timeout_secs.unwrap_or(40);
+    if timeout_secs == 0 {
+        return Err("cold worker timeout must be positive".into());
     }
     let mut random = StdRng::seed_from_u64(835);
     let mut rows = Vec::new();
@@ -127,9 +133,13 @@ pub fn run(config: Config, output: &Path) -> Result<()> {
                                 .replace("{profile}", profile)
                         })
                         .collect::<Vec<_>>();
-                    let mut timed = vec!["timeout".to_string(), "40".to_string()];
+                    let mut timed = vec!["timeout".to_string(), timeout_secs.to_string()];
                     timed.extend_from_slice(&args);
-                    let mut r = match child_json(command(&timed, config.client_cpu.as_deref())?) {
+                    let worker = command(&timed, config.client_cpu.as_deref())?;
+                    let started = Instant::now();
+                    let result = child_json(worker);
+                    let process_wall_ns = u64::try_from(started.elapsed().as_nanos())?;
+                    let mut r = match result {
                         Ok(value) => value,
                         Err(error) => {
                             let explanation = error.to_string();
@@ -165,6 +175,7 @@ pub fn run(config: Config, output: &Path) -> Result<()> {
                         .ok_or("fixture count decreased")?;
                     if native == 0
                         || total <= native
+                        || process_wall_ns < total
                         || r["calls"].as_u64() != Some(expected)
                         || consumed != if profile == "ping" { 0 } else { expected }
                     {
@@ -172,6 +183,7 @@ pub fn run(config: Config, output: &Path) -> Result<()> {
                     }
                     let row = r.as_object_mut().ok_or("invalid worker result")?;
                     for (key, value) in [
+                        ("process_wall_ns", json!(process_wall_ns)),
                         ("profile", json!(profile)),
                         ("client", json!(client.name)),
                         ("delay_ms", json!(delay)),

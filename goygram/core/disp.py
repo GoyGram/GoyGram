@@ -18,6 +18,14 @@ PollFn = Fn
 MemFn = Fn
 InlineFn = Fn
 
+_EVENT_HOOKS: dict[object, str] = {
+    "edit": "edit_hook",
+    "poll": "poll_hook",
+    "cb": "cb_hook",
+    "inline": "inline_hook",
+    "member": "member_hook",
+}
+
 
 class Disp:
     def __init__(self, app: Any, bus: Any) -> None:
@@ -32,9 +40,6 @@ class Disp:
         kind = data.get("kind")
         if kind not in {"msg", "edit", "cb", "inline"}:
             return None
-        src = data.get("src")
-        if src is None and isinstance(data.get("raw"), dict):
-            src = "bot"
         if kind in {"cb", "inline"}:
             qid = data.get("query_id") or data.get("upd_id")
             if qid is None:
@@ -99,90 +104,33 @@ class Disp:
         if self._is_duplicate(data):
             self.log.debug("Duplicate update dropped (kind=%s chat=%s msg=%s)", data.get("kind"), data.get("chat_id"), data.get("msg_id"))
             return
-        if kind != "update":
+        update_hooks = tuple(self.app.update_hook)
+        if update_hooks:
             update = Obj(pkt.get("src", "sys"), data, self.app)
-            evt = update
-            for fn in tuple(self.app.update_hook):
+            for fn in update_hooks:
                 try:
                     await fn(update)
                 except StopPropagation:
                     return
                 except Exception as e:
-                    await self._report_error(e, evt)
-        if kind == "msg":
-            msg = Obj(pkt.get("src", "sys"), data, self.app)
-            evt = msg
-            await self.app._conv_dispatch(msg)
-            for fn in tuple(self.app.hook):
-                try:
-                    await fn(msg)
-                except StopPropagation:
-                    return
-                except Exception as e:
-                    await self._report_error(e, evt)
-            return
-        if kind == "edit":
-            msg = Obj(pkt.get("src", "sys"), data, self.app)
-            evt = msg
-            for fn in tuple(self.app.edit_hook):
-                try:
-                    await fn(msg)
-                except StopPropagation:
-                    return
-                except Exception as e:
-                    await self._report_error(e, evt)
-            return
-        if kind == "poll":
-            poll = Obj(pkt.get("src", "sys"), data, self.app)
-            evt = poll
-            for fn in tuple(self.app.poll_hook):
-                try:
-                    await fn(poll)
-                except StopPropagation:
-                    return
-                except Exception as e:
-                    await self._report_error(e, evt)
-            return
-        if kind == "cb":
-            cb = Obj(pkt.get("src", "sys"), data, self.app)
-            evt = cb
-            for fn in tuple(self.app.cb_hook):
-                try:
-                    await fn(cb)
-                except StopPropagation:
-                    return
-                except Exception as e:
-                    await self._report_error(e, evt)
-            return
-        if kind == "inline":
-            inline = Obj(pkt.get("src", "sys"), data, self.app)
-            evt = inline
-            for fn in tuple(self.app.inline_hook):
-                try:
-                    await fn(inline)
-                except StopPropagation:
-                    return
-                except Exception as e:
-                    await self._report_error(e, evt)
-            return
+                    await self._report_error(e, update)
         if kind == "update":
-            update = Obj(pkt.get("src", "sys"), data, self.app)
-            evt = update
-            for fn in tuple(self.app.update_hook):
-                try:
-                    await fn(update)
-                except StopPropagation:
-                    return
-                except Exception as e:
-                    await self._report_error(e, evt)
             return
-        if kind != "member":
-            return
-        mem = Obj(pkt.get("src", "sys"), data, self.app)
-        evt = mem
-        for fn in tuple(self.app.member_hook):
+        if kind == "msg":
+            evt = Obj(pkt.get("src", "sys"), data, self.app)
+            await self.app._conv_dispatch(evt)
+            handlers = tuple(self.app.hook)
+        else:
+            hook_name = _EVENT_HOOKS.get(kind)
+            if hook_name is None:
+                return
+            handlers = tuple(getattr(self.app, hook_name))
+            if not handlers:
+                return
+            evt = Obj(pkt.get("src", "sys"), data, self.app)
+        for fn in handlers:
             try:
-                await fn(mem)
+                await fn(evt)
             except StopPropagation:
                 return
             except Exception as e:

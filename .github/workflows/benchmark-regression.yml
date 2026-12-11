@@ -1,0 +1,64 @@
+name: Bot API performance regression
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'goygram/**'
+      - 'ext_rust/**'
+      - 'benchmarks/mtproto/bot-stand/**'
+      - 'benchmarks/stand/**'
+      - 'pyproject.toml'
+      - 'ci/run-bot-performance.sh'
+      - 'ci/bot-perf-requirements.txt'
+      - '.github/workflows/benchmark-regression.yml'
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: 'Baseline commit or tag (default: current commit’s first parent)'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  bot-api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Compare installed wheels on one pinned CPU
+        env:
+          PUSH_BASE: ${{ github.event.before }}
+          MANUAL_BASE: ${{ inputs.baseline }}
+          RESULTS: ${{ runner.temp }}/bot-perf
+        run: |
+          set -euo pipefail
+          base="${MANUAL_BASE:-${PUSH_BASE:-HEAD^}}"
+          if [[ "$base" == "0000000000000000000000000000000000000000" ]]; then base=HEAD^; fi
+          mkdir -p "$RESULTS"
+          ci/run-bot-performance.sh "$base" "$RESULTS"
+      - name: Show paired analysis
+        if: always()
+        env:
+          RESULTS: ${{ runner.temp }}/bot-perf
+        run: |
+          if [[ -f "$RESULTS/paired.md" ]]; then cat "$RESULTS/paired.md" >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: bot-api-perf-regression
+          path: |
+            ${{ runner.temp }}/bot-perf/environment.txt
+            ${{ runner.temp }}/bot-perf/raw.json
+            ${{ runner.temp }}/bot-perf/paired.json
+            ${{ runner.temp }}/bot-perf/paired.md

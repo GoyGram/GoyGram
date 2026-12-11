@@ -92,3 +92,66 @@ class BotAPITests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([item.args for item in sleep.await_args_list], [(7,)] * 5)
             finally:
                 await bot.close()
+
+    async def test_default_route_follows_environment_changes_between_requests(self):
+        async def endpoint(request):
+            return web.json_response({"ok": True, "result": request.headers.get("Authorization", "direct")})
+
+        async def proxy_handler(request):
+            return web.json_response({"ok": True, "result": "proxy"})
+
+        base = await self.make_fixture(endpoint)
+        proxy = await self.make_fixture(proxy_handler)
+        from sys import platform
+        if platform != "linux":
+            self.skipTest("Linux environment detection")
+        with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, {"HOME": work}, clear=True):
+            bot = BotNet("1:test", None, base=base, offset_path=Path(work) / "offset")
+            try:
+                self.assertEqual(await bot.req("getMe"), "direct")
+                self.assertTrue(bot.sess.trust_env)
+                self.assertIsNotNone(bot._direct_sess)
+                os.environ["HtTp_PrOxY"] = proxy
+                self.assertEqual(await bot.req("getMe"), "proxy")
+                os.environ["NO_PROXY"] = "127.0.0.1"
+                self.assertEqual(await bot.req("getMe"), "direct")
+                netrc = Path(work) / ".netrc"
+                netrc.write_text("machine 127.0.0.1 login test-user password test-pass\n")
+                netrc.chmod(0o600)
+                expected = "Basic " + base64.b64encode(b"test-user:test-pass").decode()
+                self.assertEqual(await bot.req("getMe"), expected)
+                netrc.unlink()
+                self.assertEqual(await bot.req("getMe"), "direct")
+            finally:
+                await bot.close()
+
+    async def test_direct_redirect_fails_closed_if_environment_changes(self):
+        from aiohttp import ClientConnectionError
+        from sys import platform
+        if platform != "linux":
+            self.skipTest("Linux environment detection")
+        redirected = 0
+
+        async def destination(request):
+            nonlocal redirected
+            redirected += 1
+            return web.json_response({"ok": True, "result": "arrived"})
+
+        target = await self.make_fixture(destination)
+
+        async def redirect(request):
+            if request.query.get("static") is None:
+                os.environ["HTTP_PROXY"] = "http://127.0.0.1:1"
+            raise web.HTTPTemporaryRedirect(location=target + "/bot1:test/getMe")
+
+        base = await self.make_fixture(redirect)
+        with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, {"HOME": work}, clear=True):
+            bot = BotNet("1:test", None, base=base, offset_path=Path(work) / "offset")
+            try:
+                self.assertEqual(await bot.req("getMe?static=1"), "arrived")
+                self.assertEqual(redirected, 1)
+                with self.assertRaisesRegex(ClientConnectionError, "environment changed"):
+                    await bot.req("getMe")
+                self.assertEqual(redirected, 1)
+            finally:
+                await bot.close()

@@ -101,7 +101,11 @@ async fn main() -> Result<(), Err> {
     if port.parse::<u16>()? == 0 || !port.bytes().all(|b| b.is_ascii_digit()) {
         return Err("invalid loopback port".into());
     }
-    let client = Client::new(TOKEN)?.with_host(base).with_max_retries(0);
+    let token = std::env::var("BOT_BENCH_TOKEN").unwrap_or_else(|_| TOKEN.to_owned());
+    if token != TOKEN && token != "12345:00000000000000000000000000000000000" {
+        return Err("benchmark requires the synthetic fixture token".into());
+    }
+    let client = Client::new(token)?.with_host(base).with_max_retries(0);
     let stdout = io::stdout();
     let mut out = stdout.lock();
     for line in io::stdin().lock().lines() {

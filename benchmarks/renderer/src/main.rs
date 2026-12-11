@@ -25,6 +25,21 @@ fn data(dir: &Path, name: &str) -> Result<Value, Error> {
 fn arr(v: &Value) -> &Vec<Value> {
     v.as_array().expect("expected JSON array")
 }
+fn one_goygram(rows: &[Value], field: &str) -> Result<(), Error> {
+    let labels: BTreeSet<_> = rows
+        .iter()
+        .filter_map(|r| r[field].as_str())
+        .filter(|label| label.to_ascii_lowercase().starts_with("goygram"))
+        .collect();
+    if labels.len() != 1 {
+        return Err(format!(
+            "public comparison must contain exactly one GoyGram label: {labels:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
 fn strv(v: &Value, key: &str) -> String {
     v[key]
         .as_str()
@@ -55,18 +70,12 @@ fn grouped<K: Ord>(
 fn nums(v: &Value) -> Vec<f64> {
     arr(v).iter().map(|n| n.as_f64().unwrap()).collect()
 }
-fn opt(n: Option<f64>) -> String {
-    n.map(|x| x.to_string()).unwrap_or_default()
-}
 fn csv(dir: &Path, name: &str, header: &[&str]) -> Result<csv::Writer<File>, Error> {
     let mut w = csv::WriterBuilder::new()
         .terminator(csv::Terminator::Any(b'\n'))
         .from_path(dir.join(name))?;
     w.write_record(header)?;
     Ok(w)
-}
-fn title_label(x: &str) -> String {
-    x.replace('_', " ")
 }
 fn bar_order(rows: impl Iterator<Item = (String, f64)>) -> Vec<(String, f64)> {
     let mut rows = rows.collect::<Vec<_>>();
@@ -172,143 +181,7 @@ fn legacy(f: &Fonts, root: &Path, out: &Path) -> Result<(), Error> {
         "04-aes-ige-latency",
     )?;
 
-    let codec = data(root, "legacy-codec.json")?;
-    let rows = arr(&codec["rows"]);
-    let codec_samples: Vec<_> = rows
-        .iter()
-        .filter(|r| {
-            r["unit"] == "ops/s"
-                && !strv(r, "case").starts_with("ige_")
-                && !strv(r, "case").starts_with("gcm_")
-        })
-        .map(|r| {
-            (
-                title_label(&strv(r, "case")).replace("messages.", ""),
-                num(r, "value"),
-            )
-        })
-        .collect();
-    chart(
-        bars(
-            f,
-            "TL encoding and decoding",
-            &format!(
-                "GoyGram {}, pinned layer 236. Higher is better.",
-                codec["environment"]["packages"]["goygram"]
-                    .as_str()
-                    .unwrap_or("unknown")
-            ),
-            &codec_samples,
-            "Operations per second",
-        ),
-        out,
-        "05-tl-codec",
-    )?;
-    let latency_samples: Vec<_> = rows
-        .iter()
-        .filter(|r| r["unit"] == "us")
-        .map(|r| (strv(r, "metric"), num(r, "value")))
-        .collect();
-    chart(
-        bars(
-            f,
-            "Realistic TL update: decode latency",
-            "Same update with forwarded text and inline buttons. Lower is better.",
-            &latency_samples,
-            "Microseconds",
-        ),
-        out,
-        "06-loads-latency",
-    )?;
-    let vault_samples: Vec<_> = rows
-        .iter()
-        .filter(|r| strv(r, "case").contains("gcm"))
-        .map(|r| (title_label(&strv(r, "case")), num(r, "value")))
-        .collect();
-    chart(
-        bars(
-            f,
-            "Vault AES-256-GCM throughput",
-            "Authenticated encrypt and verified decrypt, 4 KiB. Higher is better.",
-            &vault_samples,
-            "Operations per second",
-        ),
-        out,
-        "07-aes-gcm-vault",
-    )?;
     Ok(())
-}
-
-fn workloads(f: &Fonts, root: &Path, out: &Path, write_to: &Path) -> Result<Value, Error> {
-    let old = data(root, "workloads-0.8.34.json")?;
-    let latest = if root.join("workloads-0.8.36.json").exists() {
-        "0.8.36"
-    } else {
-        "0.8.35"
-    };
-    let new = data(root, &format!("workloads-{latest}.json"))?;
-    let latest_header = format!("goygram_{latest}_ns");
-    let mut samples = vec![];
-    let mut w = csv(
-        write_to,
-        "workload-summary.csv",
-        &[
-            "workload",
-            "goygram_0.8.34_ns",
-            &latest_header,
-            "speedup_equal_output",
-        ],
-    )?;
-    for (key, before) in old.as_object().unwrap() {
-        let after = &new[key];
-        let matched = before["status"] == "ok"
-            && after["status"] == "ok"
-            && before["checksum"] == after["checksum"];
-        let (a, b) = (before["median_ns"].as_f64(), after["median_ns"].as_f64());
-        let speed = if matched {
-            a.zip(b).map(|(a, b)| a / b)
-        } else {
-            None
-        };
-        if key.starts_with("html") {
-            if let Some(s) = speed {
-                samples.push((key.replace("html-", "").replace('-', " "), s));
-            }
-        }
-        w.write_record([key.clone(), opt(a), opt(b), opt(speed)])?;
-    }
-    w.flush()?;
-    chart(
-        ratios(
-            f,
-            "Telegram HTML workloads",
-            "Matched outputs only, including slower cases. Right of 1x is faster.",
-            &samples,
-        ),
-        out,
-        "08-html-workloads",
-    )?;
-    let mut counts = [0; 3];
-    for (_, ratio) in samples {
-        counts[if ratio > 1.05 {
-            0
-        } else if ratio >= 0.95 {
-            1
-        } else {
-            2
-        }] += 1;
-    }
-    chart(
-        donut(
-            f,
-            "HTML case outcomes",
-            "Share of fixed scenarios, not actual traffic or overall client speed.",
-            counts,
-        ),
-        out,
-        "09-html-outcomes",
-    )?;
-    Ok(new)
 }
 
 fn throughput(r: &Value) -> f64 {
@@ -349,6 +222,92 @@ fn bot_rates(rows: &[Value], write_to: &Path, file: &str, first: bool) -> Result
     Ok(rates)
 }
 fn bots(f: &Fonts, root: &Path, out: &Path, write_to: &Path) -> Result<(), Error> {
+    if root.join("botapi-getme-release.json.gz").exists() {
+        let release = data(root, "botapi-getme-release.json.gz")?;
+        let rows = arr(&release);
+        one_goygram(rows, "client")?;
+        let rates = bot_rates(rows, write_to, "botapi-getme-release-summary.csv", true)?;
+        let bars_data = bar_order(
+            rates
+                .iter()
+                .map(|((_, name), value)| (name.clone(), *value)),
+        );
+        chart(
+            bars(
+                f,
+                "Bot API: getMe requests per second",
+                "One worker on loopback, no added delay. Median throughput; higher is better.",
+                &bars_data,
+                "Requests per second",
+            ),
+            out,
+            "23-botapi-getme-release",
+        )?;
+    }
+    if root.join("botapi-updates50-development.json.gz").exists() {
+        let release = data(root, "botapi-updates50-development.json.gz")?;
+        let rows = arr(&release);
+        one_goygram(rows, "client")?;
+        let rates = bot_rates(
+            rows,
+            write_to,
+            "botapi-updates50-development-summary.csv",
+            true,
+        )?;
+        let cases: BTreeSet<_> = rates.keys().map(|(case, _)| case).collect();
+        let clients: BTreeSet<_> = rates.keys().map(|(_, client)| client).collect();
+        let labels: Vec<_> = cases
+            .iter()
+            .map(|case| case.replace("updates-50/", ""))
+            .collect();
+        let series: Vec<_> = clients
+            .into_iter()
+            .map(|client| {
+                (
+                    client.clone(),
+                    cases
+                        .iter()
+                        .map(|case| {
+                            rates
+                                .get(&((*case).clone(), client.clone()))
+                                .copied()
+                                .unwrap_or(f64::NAN)
+                        })
+                        .collect(),
+                )
+            })
+            .collect();
+        let title = "Bot API: fetching 50 updates per response";
+        let figure = if cases.len() == 1 {
+            let pairs = bar_order(
+                rates
+                    .iter()
+                    .map(|((_, client), rate)| (client.clone(), *rate)),
+            );
+            bars(
+                f,
+                title,
+                &format!(
+                    "{}; includes SDK decoding. Median throughput; higher is better.",
+                    labels[0]
+                ),
+                &pairs,
+                "Requests per second",
+            )
+        } else {
+            lines(
+                f,
+                title,
+                "Same returned updates, including SDK decoding. Median throughput; higher is better.",
+                &series,
+                &labels,
+                "Workers and fixture delay",
+                "Requests per second",
+                false,
+            )
+        };
+        chart(figure, out, "26-botapi-updates50-development")?;
+    }
     let bot = data(root, "botapi.json.gz")?;
     let rows = arr(&bot);
     let rates = bot_rates(rows, write_to, "botapi-summary.csv", true)?;
@@ -400,7 +359,12 @@ fn bots(f: &Fonts, root: &Path, out: &Path, write_to: &Path) -> Result<(), Error
         .iter()
         .map(|s| s.replace("/0ms", "").replace('/', " "))
         .collect();
-    let matrix: Vec<_> = clients
+    let peers: Vec<_> = clients
+        .iter()
+        .filter(|n| !n.starts_with("GoyGram"))
+        .cloned()
+        .collect();
+    let matrix: Vec<_> = peers
         .iter()
         .map(|n| {
             cases
@@ -423,8 +387,8 @@ fn bots(f: &Fonts, root: &Path, out: &Path, write_to: &Path) -> Result<(), Error
         heat(
             f,
             "Bot API workload matrix",
-            "Equal request and response semantics. Typed SDKs do more object conversion.",
-            &clients,
+            "Peer throughput relative to GoyGram. Typed SDKs do more object conversion.",
+            &peers,
             &labels,
             &matrix,
         ),
@@ -498,8 +462,44 @@ fn bots(f: &Fonts, root: &Path, out: &Path, write_to: &Path) -> Result<(), Error
 }
 
 fn mtproto(f: &Fonts, root: &Path, out: &Path, write_to: &Path) -> Result<(), Error> {
-    let mt = data(root, "mtproto.json.gz")?;
+    if root.join("mtproto-launch-lazy.json.gz").exists() {
+        let current = data(root, "mtproto-launch-lazy.json.gz")?;
+        let rows = arr(&current);
+        one_goygram(rows, "client")?;
+        let medians = grouped(
+            rows,
+            |r| (strv(r, "profile"), strv(r, "client")),
+            |r| num(r, "process_wall_ns") / 1e6,
+        );
+        let first_send = bar_order(
+            medians
+                .into_iter()
+                .filter(|((profile, _), _)| profile == "send")
+                .map(|((_, client), ms)| (client, ms)),
+        );
+        chart(
+            bars(
+                f,
+                "MTProto: full launch through the first send",
+                "Fresh installed process, local schema, encrypted reply and exit. No network downloads.",
+                &first_send,
+                "Median milliseconds; lower is better",
+            ),
+            out,
+            "27-mtproto-full-launch",
+        )?;
+    }
+
+    let mt = data(
+        root,
+        if root.join("mtproto-release.json.gz").exists() {
+            "mtproto-release.json.gz"
+        } else {
+            "mtproto.json.gz"
+        },
+    )?;
     let rows = arr(&mt);
+    one_goygram(rows, "client")?;
     let key = |r: &Value| {
         (
             strv(r, "profile"),
@@ -573,10 +573,15 @@ fn mtproto(f: &Fonts, root: &Path, out: &Path, write_to: &Path) -> Result<(), Er
         out,
         "12-mtproto-first-send",
     )?;
+    let file_delay = if ready.keys().any(|k| k.0 == "file" && k.1 == 20) {
+        20
+    } else {
+        0
+    };
     let files = bar_order(
         ready
             .iter()
-            .filter(|(k, _)| k.0 == "file" && k.1 == 20)
+            .filter(|(k, _)| k.0 == "file" && k.1 == file_delay)
             .map(|(k, v)| (k.2.clone(), *v)),
     );
     if !files.is_empty() {
@@ -584,7 +589,9 @@ fn mtproto(f: &Fonts, root: &Path, out: &Path, write_to: &Path) -> Result<(), Er
             bars(
                 f,
                 "Fresh MTProto: multipart file transfer",
-                "From TCP connect to acknowledgement of every chunk. Fixed 20 ms per reply.",
+                &format!(
+                    "From TCP connect to acknowledgement of every chunk. {file_delay} ms delay per reply."
+                ),
                 &files,
                 "Milliseconds",
             ),
@@ -624,7 +631,7 @@ fn mtproto(f: &Fonts, root: &Path, out: &Path, write_to: &Path) -> Result<(), Er
         scatter(
             f,
             "Handshake versus total workload",
-            "Different operations, 0 ms fixture delay. Each point is a median.",
+            "Each point is an operation median at 0 ms delay. Compare peers within a cohort.",
             &series,
         ),
         out,
@@ -635,21 +642,30 @@ fn mtproto(f: &Fonts, root: &Path, out: &Path, write_to: &Path) -> Result<(), Er
 
 fn gcm(f: &Fonts, root: &Path, out: &Path, write_to: &Path, new: &Value) -> Result<(), Error> {
     let mut rows = vec![];
-    let inputs = if root.join("gcm-cross-language.json").exists() {
-        vec!["gcm-cross-language.json".to_string()]
+    let (inputs, include_release_api) = if root.join("gcm-release.json").exists() {
+        (vec!["gcm-release.json".to_string()], true)
+    } else if root.join("gcm-cross-language.json").exists() {
+        (vec!["gcm-cross-language.json".to_string()], false)
     } else {
-        ["go", "js", "rust", "py"]
-            .map(|ext| format!("gcm-{ext}.json"))
-            .to_vec()
+        (
+            ["go", "js", "rust", "py"]
+                .map(|ext| format!("gcm-{ext}.json"))
+                .to_vec(),
+            false,
+        )
     };
     for file in inputs {
         if !root.join(&file).exists() {
             continue;
         }
         let doc = data(root, &file)?;
-        for r in arr(&doc["results"]) {
+        let data_rows = arr(&doc["results"]);
+        if include_release_api {
+            one_goygram(data_rows, "implementation")?;
+        }
+        for r in data_rows {
             let label = match r["implementation"].as_str().unwrap() {
-                "go_stdlib" => "Go standard library",
+                "go_std" | "go_stdlib" => "Go standard library",
                 "node_crypto" => "Node crypto",
                 "rust_aes_gcm" => "RustCrypto aes-gcm",
                 "rust_ring" => "Rust ring",
@@ -665,17 +681,21 @@ fn gcm(f: &Fonts, root: &Path, out: &Path, write_to: &Path, new: &Value) -> Resu
             ));
         }
     }
-    let sizes = [256_u64, 4096, 65536];
-    for size in sizes {
-        for op in ["encrypt", "decrypt"] {
-            let case = format!("aes-gcm/{op}/{size}");
-            rows.push((
-                "GoyGram (Python/Rust)".into(),
-                "fresh public API".into(),
-                op.into(),
-                size,
-                num(&new[case], "median_ns"),
-            ));
+    let sizes: BTreeSet<_> = rows.iter().map(|row| row.3).collect();
+    if !include_release_api {
+        for &size in &sizes {
+            for op in ["encrypt", "decrypt"] {
+                let case = format!("aes-gcm/{op}/{size}");
+                if let Some(ns) = new[case]["median_ns"].as_f64() {
+                    rows.push((
+                        "GoyGram (Python/Rust)".into(),
+                        "fresh".into(),
+                        op.into(),
+                        size,
+                        ns,
+                    ));
+                }
+            }
         }
     }
     let mut w = csv(
@@ -689,7 +709,7 @@ fn gcm(f: &Fonts, root: &Path, out: &Path, write_to: &Path, new: &Value) -> Resu
             "ns_per_call",
         ],
     )?;
-    let mut series: BTreeMap<String, BTreeMap<u64, f64>> = BTreeMap::new();
+    let mut contexts: BTreeMap<String, BTreeMap<String, BTreeMap<u64, f64>>> = BTreeMap::new();
     for (lib, mode, op, size, ns) in rows {
         w.write_record([
             lib.clone(),
@@ -699,39 +719,58 @@ fn gcm(f: &Fonts, root: &Path, out: &Path, write_to: &Path, new: &Value) -> Resu
             ns.to_string(),
         ])?;
         if op == "encrypt" {
-            series
-                .entry(format!("{lib} / {mode}"))
+            contexts
+                .entry(mode)
+                .or_default()
+                .entry(lib)
                 .or_default()
                 .insert(size, 1e3 * size as f64 / ns);
         }
     }
     w.flush()?;
-    let pts: Vec<_> = series
-        .into_iter()
-        .map(|(label, y)| {
-            (
-                label,
-                sizes
-                    .iter()
-                    .map(|k| y.get(k).copied().unwrap_or(f64::NAN))
-                    .collect(),
-            )
-        })
-        .collect();
-    chart(
-        lines(
-            f,
-            "Cross-language AES-256-GCM",
-            "Allocated authenticated output. Context modes are separate. Not a Telegram SDK ranking.",
-            &pts,
-            &sizes.map(|n| n.to_string()),
-            "Plaintext bytes",
-            "Encryption MB/s (log scale)",
-            true,
+    let labels: Vec<_> = sizes.iter().map(ToString::to_string).collect();
+    for (mode, name, subtitle) in [
+        (
+            "fresh",
+            "14-gcm-cross-language",
+            "Allocated authenticated output; initializes a new cipher context per call.",
         ),
-        out,
-        "14-gcm-cross-language",
-    )?;
+        (
+            "reused",
+            "24-gcm-reused-context",
+            "Allocated authenticated output; cipher setup is outside the measurement.",
+        ),
+    ] {
+        let Some(series) = contexts.remove(mode) else {
+            continue;
+        };
+        let pts: Vec<_> = series
+            .into_iter()
+            .map(|(label, y)| {
+                (
+                    label,
+                    sizes
+                        .iter()
+                        .map(|k| y.get(k).copied().unwrap_or(f64::NAN))
+                        .collect(),
+                )
+            })
+            .collect();
+        chart(
+            lines(
+                f,
+                &format!("AES-256-GCM: {mode} cipher context"),
+                subtitle,
+                &pts,
+                &labels,
+                "Plaintext bytes",
+                "Encryption MB/s (log scale)",
+                true,
+            ),
+            out,
+            name,
+        )?;
+    }
     Ok(())
 }
 
@@ -752,7 +791,11 @@ fn main() -> Result<(), Error> {
     fs::create_dir_all(&csv_out)?;
     let fonts = Fonts::load()?;
     legacy(&fonts, &root, &out)?;
-    let new = workloads(&fonts, &root, &out, &csv_out)?;
+    let new = if root.join("gcm-release.json").exists() {
+        Value::Null
+    } else {
+        data(&root, "workloads-0.8.36.json")?
+    };
     bots(&fonts, &root, &out, &csv_out)?;
     mtproto(&fonts, &root, &out, &csv_out)?;
     gcm(&fonts, &root, &out, &csv_out, &new)?;
@@ -823,32 +866,67 @@ fn comparisons(
         assert!(previous.is_none(), "duplicate library and case");
     }
     w.flush()?;
-    let pts: Vec<_> = sets
-        .into_iter()
-        .map(|(k, m)| {
+    let plot: [(&str, &str, &str, Option<bool>); 2] = if file == "html-comparison" {
+        [
             (
-                k,
-                cases
-                    .iter()
-                    .map(|case| m.get(case).copied().unwrap_or(f64::NAN))
-                    .collect(),
-            )
-        })
-        .collect();
-    chart(
-        lines(
-            f,
-            title,
-            subtitle,
-            &pts,
-            &cases,
-            workload,
-            "Nanoseconds per operation (log scale)",
-            true,
-        ),
-        out,
-        chart_name,
-    )?;
+                chart_name,
+                "HTML markup: equivalent entity parsing",
+                "Actual tags and entities only; incompatible outputs are omitted.",
+                Some(false),
+            ),
+            (
+                "25-html-plain-text",
+                "Plain text: entity-free input",
+                "No tags to parse. This panel measures the plain-text shortcut.",
+                Some(true),
+            ),
+        ]
+    } else {
+        [(chart_name, title, subtitle, None), ("", "", "", None)]
+    };
+    for (figure, heading, note, plain) in plot.into_iter().filter(|x| !x.0.is_empty()) {
+        let subset: Vec<_> = cases
+            .iter()
+            .filter(|case| plain.is_none_or(|plain| case.starts_with("Plain ") == plain))
+            .collect();
+        if subset.is_empty() {
+            continue;
+        }
+        let labels: Vec<_> = subset
+            .iter()
+            .map(|case| match case.as_str() {
+                "Dense mixed status card" => "Dense card".to_owned(),
+                "URL with entities" => "Escaped URL".to_owned(),
+                _ => (*case).clone(),
+            })
+            .collect();
+        let pts: Vec<_> = sets
+            .iter()
+            .map(|(k, m)| {
+                (
+                    k.clone(),
+                    subset
+                        .iter()
+                        .map(|case| m.get(*case).copied().unwrap_or(f64::NAN))
+                        .collect(),
+                )
+            })
+            .collect();
+        chart(
+            lines(
+                f,
+                heading,
+                note,
+                &pts,
+                &labels,
+                workload,
+                "Nanoseconds per operation (log scale)",
+                true,
+            ),
+            out,
+            figure,
+        )?;
+    }
     Ok(())
 }
 
@@ -911,4 +989,26 @@ fn full_ige(f: &Fonts, root: &Path, out: &Path) -> Result<(), Error> {
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn public_cohort_refuses_self_comparisons() {
+        let one = json!([
+            {"client":"GoyGram development build"},
+            {"client":"GoyGram development build"},
+            {"client":"External SDK"}
+        ]);
+        let compared_versions = json!([
+            {"client":"GoyGram development build"},
+            {"client":"goygram archived release"},
+            {"client":"External SDK"}
+        ]);
+        assert!(one_goygram(arr(&one), "client").is_ok());
+        assert!(one_goygram(arr(&compared_versions), "client").is_err());
+    }
 }

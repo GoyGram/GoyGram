@@ -1,0 +1,10 @@
+[
+  {
+    "accepted_calls": 0,
+    "client": "Gogram 1.7.71",
+    "delay_ms": 0,
+    "profile": "state",
+    "reason": "worker exit or timeout",
+    "repeat": 7
+  }
+]

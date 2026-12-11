@@ -1,61 +1,37 @@
 implementation,context,operation,input_bytes,ns_per_call
-go_std,fresh,encrypt,256,1044.7188
-go_std,fresh,decrypt,256,964.9848
-go_std,reused,encrypt,256,292.9036
-go_std,reused,decrypt,256,265.981
-go_std,fresh,encrypt,4096,4828.7604
-go_std,fresh,decrypt,4096,7093.6482
-go_std,reused,encrypt,4096,3452.5432
-go_std,reused,decrypt,4096,2716.4676
-go_std,fresh,encrypt,65536,49558.5838
-go_std,fresh,decrypt,65536,44246.8534
-go_std,reused,encrypt,65536,33877.0256
-go_std,reused,decrypt,65536,41138.8522
-Node crypto,fresh,encrypt,256,8655.987
-Node crypto,fresh,decrypt,256,4979.6266
-Node crypto,fresh,encrypt,4096,8281.3002
-Node crypto,fresh,decrypt,4096,9862.44
-Node crypto,fresh,encrypt,65536,77274.9684
-Node crypto,fresh,decrypt,65536,80314.2594
-RustCrypto aes-gcm,fresh,encrypt,256,777.0324
-RustCrypto aes-gcm,fresh,decrypt,256,685.7898
-RustCrypto aes-gcm,reused,encrypt,256,281.9248
-RustCrypto aes-gcm,reused,decrypt,256,427.3148
-Rust ring,fresh,encrypt,256,731.3632
-Rust ring,fresh,decrypt,256,620.7872
-Rust ring,reused,encrypt,256,208.3694
-Rust ring,reused,decrypt,256,162.9056
-RustCrypto aes-gcm,fresh,encrypt,4096,2807.173
-RustCrypto aes-gcm,fresh,decrypt,4096,2963.987
-RustCrypto aes-gcm,reused,encrypt,4096,2354.237
-RustCrypto aes-gcm,reused,decrypt,4096,2397.915
-Rust ring,fresh,encrypt,4096,1444.973
-Rust ring,fresh,decrypt,4096,1346.5652
-Rust ring,reused,encrypt,4096,665.1632
-Rust ring,reused,decrypt,4096,949.518
-RustCrypto aes-gcm,fresh,encrypt,65536,41496.0348
-RustCrypto aes-gcm,fresh,decrypt,65536,57813.5956
-RustCrypto aes-gcm,reused,encrypt,65536,58268.3106
-RustCrypto aes-gcm,reused,decrypt,65536,47317.0012
-Rust ring,fresh,encrypt,65536,18383.6312
-Rust ring,fresh,decrypt,65536,23662.007
-Rust ring,reused,encrypt,65536,22136.0858
-Rust ring,reused,decrypt,65536,21123.4836
-Python cryptography,fresh,encrypt,256,2343.8438
-Python cryptography,fresh,decrypt,256,2155.8974
-Python cryptography,reused,encrypt,256,3189.4748
-Python cryptography,reused,decrypt,256,1130.2498
-Python cryptography,fresh,encrypt,4096,4714.5302
-Python cryptography,fresh,decrypt,4096,4385.4178
-Python cryptography,reused,encrypt,4096,1089.1062
-Python cryptography,reused,decrypt,4096,1098.9136
-Python cryptography,fresh,encrypt,65536,18420.9698
-Python cryptography,fresh,decrypt,65536,9150.2798
-Python cryptography,reused,encrypt,65536,8085.8024
-Python cryptography,reused,decrypt,65536,8109.4276
-GoyGram (Python/Rust),fresh public API,encrypt,256,620.7489856744544
-GoyGram (Python/Rust),fresh public API,decrypt,256,537.383090070332
-GoyGram (Python/Rust),fresh public API,encrypt,4096,4299.580547112462
-GoyGram (Python/Rust),fresh public API,decrypt,4096,4296.521455730581
-GoyGram (Python/Rust),fresh public API,encrypt,65536,61934.46124763705
-GoyGram (Python/Rust),fresh public API,decrypt,65536,64510.675521821635
+GoyGram development build,fresh,decrypt,256,546.7358888888889
+OpenSSL (cryptography 51.0.1),fresh,decrypt,256,1100.4809444444445
+Go standard library,fresh,decrypt,256,677.8267777777778
+GoyGram development build,reused,decrypt,256,353.1685555555556
+OpenSSL (cryptography 51.0.1),reused,decrypt,256,505.9835
+Go standard library,reused,decrypt,256,193.08127777777779
+GoyGram development build,fresh,encrypt,256,579.9216111111111
+OpenSSL (cryptography 51.0.1),fresh,encrypt,256,1121.0538333333334
+Go standard library,fresh,encrypt,256,820.6258888888889
+GoyGram development build,reused,encrypt,256,356.6203888888889
+OpenSSL (cryptography 51.0.1),reused,encrypt,256,538.6188888888889
+Go standard library,reused,encrypt,256,265.05466666666666
+GoyGram development build,fresh,decrypt,4096,1871.5154166666666
+OpenSSL (cryptography 51.0.1),fresh,decrypt,4096,1675.6720833333334
+Go standard library,fresh,decrypt,4096,2149.1475
+GoyGram development build,reused,decrypt,4096,1624.2737499999998
+OpenSSL (cryptography 51.0.1),reused,decrypt,4096,1082.6374999999998
+Go standard library,reused,decrypt,4096,1888.8508333333332
+GoyGram development build,fresh,encrypt,4096,1770.2895833333332
+OpenSSL (cryptography 51.0.1),fresh,encrypt,4096,1603.81375
+Go standard library,fresh,encrypt,4096,2143.5841666666665
+GoyGram development build,reused,encrypt,4096,1554.3075
+OpenSSL (cryptography 51.0.1),reused,encrypt,4096,1049.0091666666667
+Go standard library,reused,encrypt,4096,1669.8020833333333
+GoyGram development build,fresh,decrypt,65536,30879.105555555554
+OpenSSL (cryptography 51.0.1),fresh,decrypt,65536,11609.62777777778
+Go standard library,fresh,decrypt,65536,36856.044444444444
+GoyGram development build,reused,decrypt,65536,31915.800000000003
+OpenSSL (cryptography 51.0.1),reused,decrypt,65536,9934.155555555557
+Go standard library,reused,decrypt,65536,31970.32222222222
+GoyGram development build,fresh,encrypt,65536,30290.827777777777
+OpenSSL (cryptography 51.0.1),fresh,encrypt,65536,12041.616666666665
+Go standard library,fresh,encrypt,65536,37303.25555555556
+GoyGram development build,reused,encrypt,65536,30810.916666666664
+OpenSSL (cryptography 51.0.1),reused,encrypt,65536,9901.02777777778
+Go standard library,reused,encrypt,65536,32484.716666666667

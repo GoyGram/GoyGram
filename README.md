@@ -142,7 +142,7 @@ A bot needs a token from [@BotFather](https://t.me/BotFather). A user account ne
 pip install goygram
 ```
 
-The wheels are built against the stable ABI and carry the `cp38-abi3` tag, so one native build loads on CPython 3.13 and everything newer, on Linux, Windows, macOS and Termux.
+The wheels are built against the stable ABI and carry the `cp313-abi3` tag, to match the package requirement of CPython 3.13 or newer with the GIL, on Linux, Windows, macOS and Termux.
 
 On Termux pip resolves a prebuilt wheel the same way it does anywhere else, because the CPython that Termux ships reports Android platform tags:
 
@@ -193,9 +193,13 @@ await app.send_msg("123456789", "via MTProto", via="mtproto")
 ```
 
 > [!WARNING]
-> Leave `GOYGRAM_VAULT_KEY` unset and the vault key is derived from the host machine id. Whoever holds both the vault file and that machine id can open it. Set `GOYGRAM_VAULT_KEY` to 32 random bytes whenever the vault has to stay closed on a host that could be compromised or copied.
+> Leave `GOYGRAM_VAULT_KEY` unset and the vault key is derived from the host machine id. Whoever holds both the vault file and that machine id can open it. Use `GOYGRAM_VAULT_KEY` with a base64-encoded 32-byte random key. Existing vaults encrypted with the machine-derived key must be re-encrypted before changing keys. GoyGram warns when it opens a vault with the machine-derived key.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+### Optional event loop on Linux
+
+GoyGram uses the application's event loop and does not change it globally. On Linux with CPython, install `goygram[uvloop]` and use `uvloop.run(main())` instead of `asyncio.run(main())` in your entry point. An already running event loop can keep using GoyGram as-is.
 
 <!-- DOCUMENTATION -->
 ## Documentation

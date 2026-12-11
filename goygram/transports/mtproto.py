@@ -2,13 +2,15 @@
 from __future__ import annotations
 import asyncio, hashlib, inspect, io, json, os, secrets, struct, tempfile, time, urllib.parse, logging
 from contextlib import suppress
-from hashlib import sha1, sha256
+from hashlib import sha1
 from pathlib import Path
 from collections.abc import Sequence
 from typing import Any, Literal, Protocol, TYPE_CHECKING, TypedDict, cast
 from goygram.errors import ChannelNotFoundError, ConnectionClosedError, FileReferenceExpiredError, FloodWaitError, GoyGramError, RPCError
 from goygram.api.types import mtname
 from goygram.core.bus import Bus
+from goygram.protocol.srp import compute_password_check
+from goygram.transports._mtproto_auth import TELEGRAM_RSA_KEYS as TELEGRAM_RSA_KEYS, AuthCrypto, exchange_auth_key
 from goygram.transports.upload import read_upload_part, validate_upload_part_size
 import re as _re
 
@@ -65,7 +67,7 @@ def _parse_migrate(exc: BaseException) -> tuple[str, int] | None:
         return ("export", int(match.group(2)))
     return None
 
-from goygram.protocol.tl_core import IntermediateTransport, MTCodec, MTMessage, MsgIdGen, Reader, build_msg_container, factorize, kdf, rsa_pad_encrypt
+from goygram.protocol.tl_core import IntermediateTransport, MTMessage, MsgIdGen, Reader, build_msg_container
 
 try:
     from goygram import ext as rx
@@ -73,12 +75,10 @@ except Exception:
     rx = None
 
 
-class _Rx(Protocol):
+class _Rx(AuthCrypto, Protocol):
     def serialize_method(self, method: str, args: dict[str, Any]) -> bytes: ...
     def serialize_constructor(self, name: str, args: dict[str, Any]) -> bytes: ...
     def deserialize_constructor(self, data: bytes) -> dict[str, Any] | list[object]: ...
-    def aes_ige_enc(self, data: bytes, key: bytes, iv: bytes) -> bytes: ...
-    def aes_ige_dec(self, data: bytes, key: bytes, iv: bytes) -> bytes: ...
     def mtproto_seal(self, auth: bytes, auth_key_id: bytes, salt: bytes, session_id: bytes, msg_id: int, seq: int, body: bytes, padding: bytes) -> bytes: ...
     def mtproto_seal_rpc(self, auth: bytes, auth_key_id: bytes, salt: bytes, session_id: bytes, msg_id: int, seq: int, method: str, args: dict[str, Any], random_padding: bytes) -> bytes: ...
     def mtproto_open_frames(self, data: bytes, auth: bytes, auth_key_id: bytes, session_id: bytes) -> tuple[int, list[tuple[int, int, int | None, bool, bytes]], int]: ...
@@ -105,134 +105,6 @@ def _require_rx() -> _Rx:
     if rx is None:
         raise RuntimeError('rx (goygram.ext) is not available')
     return cast(_Rx, rx)
-
-TELEGRAM_RSA_KEYS: dict[int, int] = {
-    847625836280919973: int("22081946531037833540524260580660774032207476521197121128740358761486364763467087828766873972338019078976854986531076484772771735399701424566177039926855356719497736439289455286277202113900509554266057302466528985253648318314129246825219640197356165626774276930672688973278712614800066037531599375044750753580126415613086372604312320014358994394131667022861767539879232149461579922316489532682165746762569651763794500923643656753278887871955676253526661694459370047843286685859688756429293184148202379356802488805862746046071921830921840273062124571073336369210703400985851431491295910187179045081526826572515473914151"),
-    1562291298945373506: int("23978758553106631992002580305620005835060400692492410830911253690968985161770919571023213268734637655796435779238577529598157303153929847488434262037216243092374262144086701552588446162198373312512977891135864544907383666560742498178155572733831904785232310227644261688873841336264291123806158164086416723396618993440700301670694812377102225720438542027067699276781356881649272759102712053106917756470596037969358935162126553921536961079884698448464480018715128825516337818216719699963463996161433765618041475321701550049005950467552064133935768219696743607832667385715968297285043180567281391541729832333512747963903"),
-    -5859577972006586033: int("22718646979021445086805300267873836551952264292680929983215333222894263271262525404635917732844879510479026727119219632282263022986926715926905675829369119276087034208478103497496557160062032769614235480480336458978483235018994623019124956728706285653879392359295937777480998285327855536342942377483433941973435757959758939732133845114873967169906896837881767555178893700532356888631557478214225236142802178882405660867509208028117895779092487773043163348085906022471454630364430126878252139917614178636934412103623869072904053827933244809215364242885476208852061471203189128281292392955960922615335169478055469443233"),
-    6491968696586960280: int("24037766801008650742980770419085067708599000106468359115503808361335510549334399420739246345211161442047800836519033544747025851693968269285475039555231773313724462564908666239840898204833183290939296455776367417572678362602041185421910456164281750840651140599266716366431221860463163678044675384797103831824697137394559208723253047225996994374103488753637228569081911062604259973219466527532055001206549020539767836549715548081391829906556645384762696840019083743214331245456023666332360278739093925808884746079174665122518196162846505196334513910135812480878181576802670132412681595747104670774040613733524133809153"),
-    -4344800451088585951: int("24403446649145068056824081744112065346446136066297307473868293895086332508101251964919587745984311372853053253457835208829824428441874946556659953519213382748319518214765985662663680818277989736779506318868003755216402538945900388706898101286548187286716959100102939636333452457308619454821845196109544157601096359148241435922125602449263164512290854366930013825808102403072317738266383237191313714482187326643144603633877219028262697593882410403273959074350849923041765639673335775605842311578109726403165298875058941765362622936097839775380070572921007586266115476975819175319995527916042178582540628652481530373407"),
-    -7306692244673891685: int("25081407810410225030931722734886059247598515157516470397242545867550116598436968553551465554653745201634977779380884774534457386795922003815072071558370597290368737862981871277312823942822144802509055492512145589734772907225259038113414940384446493111736999668652848440655603157665903721517224934142301456312994547591626081517162758808439979745328030376796953660042629868902013177751703385501412640560275067171555763725421377065095231095517201241069856888933358280729674273422117201596511978645878544308102076746465468955910659145532699238576978901011112475698963666091510778777356966351191806495199073754705289253783"),
-    -5738946642031285640: int("22347337644621997830323797217583448833849627595286505527328214795712874535417149457567295215523199212899872122674023936713124024124676488204889357563104452250187725437815819680799441376434162907889288526863223004380906766451781702435861040049293189979755757428366240570457372226323943522935844086838355728767565415115131238950994049041950699006558441163206523696546297006014416576123345545601004508537089192869558480948139679182328810531942418921113328804749485349441503927570568778905918696883174575510385552845625481490900659718413892216221539684717773483326240872061786759868040623935592404144262688161923519030977"),
-    8205599988028290019: int("24573455207957565047870011785254215390918912369814947541785386299516827003508659346069416840622922416779652050319196701077275060353178142796963682024347858398319926119639265555410256455471016400261630917813337515247954638555325280392998950756512879748873422896798579889820248358636937659872379948616822902110696986481638776226860777480684653756042166610633513404129518040549077551227082262066602286208338952016035637334787564972991208252928951876463555456715923743181359826124083963758009484867346318483872552977652588089928761806897223231500970500186019991032176060579816348322451864584743414550721639495547636008351"),
-}
-
-
-def _btoi(b:bytes)->int:
-    return int.from_bytes(b, "big")
-
-
-def _itob(i:int)->bytes:
-    return i.to_bytes(256, "big")
-
-
-_DH_G_QUADRATIC: dict[int, tuple[int, tuple[int, ...]]] = {2: (8, (7,)), 3: (3, (2,)), 5: (5, (1, 4)), 6: (24, (19, 23)), 7: (7, (3, 5, 6))}
-_DH_SAFETY_MARGIN = 2 ** (2048 - 64)
-
-_TELEGRAM_DH_PRIME = int(
-    "c71caeb9c6b1c9048e6c522f70f13f73980d40238e3e21c14934d037563d930f"
-    "48198a0aa7c14058229493d22530f4dbfa336f6e0ac925139543aed44cce7c37"
-    "20fd51f69458705ac68cd4fe6b6b13abdc9746512969328454f18faf8c595f64"
-    "2477fe96bb2a941d5bcd1d4ac8cc49880708fa9b378e3c4f3a9060bee67cf9a4"
-    "a4a695811051907e162753b56b0f6b410dba74d8a84b2a14b3144e0ef1284754"
-    "fd17ed950d5965b4b9dd46582db1178d169c6bc465b0d6ff9ca3928fef5b9ae4"
-    "e418fc15e83ebea0f87fa9ff5eed70050ded2849f47bf959d956850ce929851f"
-    "0d8115f635b105ee2e4e15d04b2454bf6f4fadf034b10403119cd8e3b92fcc5b",
-    16,
-)
-
-
-def _is_prime(n:int, rounds:int=15)->bool:
-    if n < 2: return False
-    for small in (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37):
-        if n % small == 0: return n == small
-    d = n - 1; s = 0
-    while d % 2 == 0: d //= 2; s += 1
-    witnesses = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37]
-    witnesses += [secrets.randbelow(n - 3) + 2 for _ in range(rounds)]
-    for witness in witnesses:
-        x = pow(witness, d, n)
-        if x in (1, n - 1): continue
-        for _ in range(s - 1):
-            x = x * x % n
-            if x == n - 1: break
-        else:
-            return False
-    return True
-
-
-def _check_dh_prime(dh_prime:int)->None:
-    if not 2 ** 2047 < dh_prime < 2 ** 2048: raise RuntimeError('dh_prime is not a 2048-bit number')
-    if dh_prime == _TELEGRAM_DH_PRIME:
-        return
-    if not _is_prime(dh_prime): raise RuntimeError('dh_prime is not prime')
-    if not _is_prime((dh_prime - 1) // 2): raise RuntimeError('dh_prime is not a safe prime')
-
-
-def _check_dh_g(dh_prime:int, g:int)->None:
-    if g not in (2, 3, 4, 5, 6, 7): raise RuntimeError(f'dh g out of range: {g}')
-    rule = _DH_G_QUADRATIC.get(g)
-    if rule is not None and dh_prime % rule[0] not in rule[1]: raise RuntimeError(f'dh g={g} is not a quadratic residue mod dh_prime')
-
-
-def _check_dh_g_a(dh_prime:int, g_a:int)->None:
-    if not 1 < g_a < dh_prime - 1: raise RuntimeError('g_a is not within (1, dh_prime - 1)')
-    if not _DH_SAFETY_MARGIN <= g_a <= dh_prime - _DH_SAFETY_MARGIN: raise RuntimeError('g_a is outside the recommended safety range')
-    if pow(g_a, (dh_prime - 1) // 2, dh_prime) not in (1, dh_prime - 1): raise RuntimeError('g_a fails the subgroup check')
-
-
-def _new_nonce_hash(new_nonce:bytes, auth_key:bytes, number:int)->bytes:
-    return sha1(new_nonce + bytes([number]) + sha1(auth_key).digest()[:8]).digest()[4:20]
-
-
-def _xor(a:bytes, b:bytes)->bytes:
-    return bytes(i ^ j for i, j in zip(a, b))
-
-
-def _compute_password_hash(algo:dict[str,Any], password:str)->bytes:
-    salt1 = bytes(algo["salt1"])
-    salt2 = bytes(algo["salt2"])
-    hash1 = sha256(salt1 + password.encode() + salt1).digest()
-    hash2 = sha256(salt2 + hash1 + salt2).digest()
-    hash3 = hashlib.pbkdf2_hmac("sha512", hash2, salt1, 100000)
-    return sha256(salt2 + hash3 + salt2).digest()
-
-
-def _compute_password_check(state:dict[str,Any], password:str)->tuple[int,bytes,bytes]:
-    algo = dict(state["current_algo"])
-    p_bytes = bytes(algo["p"])
-    p = _btoi(p_bytes)
-    g = int(algo["g"])
-    g_bytes = _itob(g)
-    b_bytes = bytes(state["srp_B"])
-    b = _btoi(b_bytes)
-    srp_id = int(state["srp_id"])
-    x_bytes = _compute_password_hash(algo, password)
-    x = _btoi(x_bytes)
-    g_x = pow(g, x, p)
-    k = _btoi(sha256(p_bytes + g_bytes).digest())
-    kg_x = (k * g_x) % p
-    while True:
-        a_bytes = secrets.token_bytes(256)
-        a = _btoi(a_bytes)
-        a_pub = pow(g, a, p)
-        a_pub_bytes = _itob(a_pub)
-        u = _btoi(sha256(a_pub_bytes + b_bytes).digest())
-        if u > 0:
-            break
-    g_b = (b - kg_x) % p
-    s = pow(g_b, a + (u * x), p)
-    k_bytes = sha256(_itob(s)).digest()
-    m1_bytes = sha256(
-        _xor(sha256(p_bytes).digest(), sha256(g_bytes).digest())
-        + sha256(bytes(algo["salt1"])).digest()
-        + sha256(bytes(algo["salt2"])).digest()
-        + a_pub_bytes
-        + b_bytes
-        + k_bytes
-    ).digest()
-    return srp_id, a_pub_bytes, m1_bytes
-
 
 def _tl_bytes_at(b:bytes, p:int)->tuple[bytes,int]:
     n0 = b[p]
@@ -691,9 +563,6 @@ class MTNet:
         self.wr.write(pkt); await self.wr.drain()
         resp=await self.read_packet(); return resp
 
-    def _read_unencrypted_body(self, pkt:bytes)->bytes:
-        r=Reader(pkt); _=r.i64(); _=r.i64(); ln=r.i32(); return r.take(ln)
-
     async def ensure_auth_key(self)->None:
         if self.auth_key is not None and self.auth_ready.is_set():
             self.auth_ready.set()
@@ -724,92 +593,14 @@ class MTNet:
         await asyncio.gather(task, return_exceptions=True)
         return True
 
-    async def _ensure_auth_key_inner(self)->None:
+    async def _ensure_auth_key_inner(self) -> None:
         await self.boot()
         if self.auth_key is not None:
             return
-        if rx is None: raise RuntimeError('rx (goygram.ext) is not available')
-        nonce=secrets.token_bytes(16)
-        codec = MTCodec()
-        req_pq=codec.req_pq_multi(nonce)
-        res=self._read_unencrypted_body(await self.invoke_unencrypted(req_pq))
-        rr=Reader(res); cid=rr.u32()
-        if cid != 0x05162463: raise RuntimeError(f'unexpected resPQ cid={cid:x}')
-        n=rr.take(16); server_nonce=rr.take(16); pq=rr.tl_bytes(); _vec=rr.u32(); cnt=rr.i32(); fps=[rr.i64() for _ in range(cnt)]
-        if n!=nonce: raise RuntimeError('nonce mismatch')
-        fp = next((x for x in fps if x in TELEGRAM_RSA_KEYS), None)
-        if fp is None:
-            raise RuntimeError(f"no known Telegram RSA key fingerprint in resPQ: {fps!r}")
-        n_mod = TELEGRAM_RSA_KEYS[fp]
-        e=65537
-        p,q=sorted(factorize(int.from_bytes(pq,'big')))
-        new_nonce=secrets.token_bytes(32)
-        inner=codec.p_q_inner_data(
-            pq=pq,
-            p=p.to_bytes(4,'big'),
-            q=q.to_bytes(4,'big'),
-            nonce=nonce,
-            server_nonce=server_nonce,
-            new_nonce=new_nonce,
+        self.auth_key, self.server_salt = await exchange_auth_key(
+            self.invoke_unencrypted, _require_rx(), TELEGRAM_RSA_KEYS
         )
-        enc=rsa_pad_encrypt(inner,n_mod,e)
-        dh_req=codec.req_dh_params(
-            nonce=nonce,
-            server_nonce=server_nonce,
-            p=p.to_bytes(4,'big'),
-            q=q.to_bytes(4,'big'),
-            fp=fp,
-            encrypted_data=enc,
-        )
-        dh=self._read_unencrypted_body(await self.invoke_unencrypted(dh_req))
-        rd=Reader(dh); dcid=rd.u32()
-        if dcid!=0xd0e8075c: raise RuntimeError(f'unexpected dh params cid={dcid:x}')
-        rd_nonce=rd.take(16); rd_server_nonce=rd.take(16); encrypted_answer=rd.tl_bytes()
-        if rd_nonce!=nonce or rd_server_nonce!=server_nonce: raise RuntimeError('dh params nonce mismatch')
-        tmp_key,tmp_iv=kdf(new_nonce,server_nonce)
-        dec=_require_rx().aes_ige_dec(encrypted_answer,tmp_key,tmp_iv)
-        answer=dec[20:]
-        ra=Reader(answer); aid=ra.u32()
-        log.debug(f'[DH] server_DH_inner_data cid={aid:#010x} (expected 0xb5890dba), dec_first32={dec[:32].hex()}')
-        if aid!=0xb5890dba: raise RuntimeError(f'unexpected server_DH_inner_data cid={aid:#010x}')
-        inner_nonce=ra.take(16); inner_server_nonce=ra.take(16); g=ra.i32(); dh_prime=int.from_bytes(ra.tl_bytes(),'big'); g_a=int.from_bytes(ra.tl_bytes(),'big'); _server_time=ra.i32()
-        if inner_nonce!=nonce or inner_server_nonce!=server_nonce: raise RuntimeError('server_DH_inner_data nonce mismatch')
-        if sha1(answer[:ra.p]).digest()!=dec[:20]: raise RuntimeError('server_DH_inner_data hash mismatch')
-        _check_dh_prime(dh_prime)
-        _check_dh_g(dh_prime,g)
-        _check_dh_g_a(dh_prime,g_a)
-        retry_id=0
-        for _attempt in range(2):
-            b=int.from_bytes(secrets.token_bytes(256),'big'); g_b=pow(g,b,dh_prime)
-            _check_dh_g_a(dh_prime,g_b)
-            cli=codec.client_dh_inner(
-                nonce=nonce,
-                server_nonce=server_nonce,
-                retry_id=retry_id,
-                g_b=g_b.to_bytes(256,'big'),
-            )
-            payload=sha1(cli).digest()+cli; payload+=b'\x00'*((16-len(payload)%16)%16)
-            enc2=_require_rx().aes_ige_enc(payload,tmp_key,tmp_iv)
-            ans_req=codec.set_client_dh_params(
-                nonce=nonce,
-                server_nonce=server_nonce,
-                encrypted_data=enc2,
-            )
-            ans=self._read_unencrypted_body(await self.invoke_unencrypted(ans_req))
-            ca=Reader(ans); c=ca.u32()
-            if c not in (0x3bcbf734, 0x46dc1fb9, 0xa69dae02): raise RuntimeError(f'dh_gen not ok: {c:x}')
-            if ca.take(16)!=nonce or ca.take(16)!=server_nonce: raise RuntimeError('dh_gen nonce mismatch')
-            key=pow(g_a,b,dh_prime).to_bytes(256,'big')
-            number={0x3bcbf734:1, 0x46dc1fb9:2, 0xa69dae02:3}[c]
-            if ca.take(16)!=_new_nonce_hash(new_nonce,key,number): raise RuntimeError(f'dh_gen new_nonce_hash{number} mismatch')
-            if c==0xa69dae02: raise RuntimeError('dh_gen_fail: server rejected the DH exchange')
-            if c==0x3bcbf734:
-                self.auth_key=key
-                self.server_salt=_xor(new_nonce[:8],server_nonce[:8])
-                self._init_done=False
-                return
-            retry_id=int.from_bytes(sha1(key).digest()[:8],'little',signed=True)
-        raise RuntimeError('dh_gen retry limit reached')
+        self._init_done = False
 
     def _emit_update(self, event: dict[str, Any]) -> None:
         events = self._rx_events
@@ -2037,6 +1828,7 @@ class MTNet:
         total_size: int | None = None
         md5 = hashlib.new("md5")
         pending: set[asyncio.Task[int]] = set()
+        completed: asyncio.Queue[asyncio.Task[int]] = asyncio.Queue()
         big = False
 
         async def upload_part(index: int, chunk: bytes, count: int | None) -> int:
@@ -2058,11 +1850,13 @@ class MTNet:
                     await result
 
         async def collect_ready() -> None:
-            ready, _ = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
-            for task in ready:
-                size = task.result()
+            task = await completed.get()
+            while True:
                 pending.remove(task)
-                await report_progress(size)
+                await report_progress(task.result())
+                if completed.empty():
+                    return
+                task = completed.get_nowait()
 
         try:
             if getattr(handle, "seekable", lambda: False)():
@@ -2101,7 +1895,9 @@ class MTNet:
                 if concurrency == 1:
                     await report_progress(await upload_part(parts, chunk, count))
                 else:
-                    pending.add(asyncio.create_task(upload_part(parts, chunk, count)))
+                    task = asyncio.create_task(upload_part(parts, chunk, count))
+                    pending.add(task)
+                    task.add_done_callback(completed.put_nowait)
                 parts += 1
             while pending:
                 await collect_ready()
@@ -2297,8 +2093,9 @@ class MTNet:
                     fut.set_exception(e)
 
     async def send(self, obj:dict[str,Any], req_msg_id:int|None=None)->int:
-        await self.ensure_auth_key()
-        if rx is None: raise RuntimeError('rx (goygram.ext._ext) is not available; cannot encrypt')
+        if self.auth_key is None or not self.auth_ready.is_set():
+            await self.ensure_auth_key()
+        native = _require_rx()
         act = obj.get('act', '')
         if not isinstance(act, str):
             raise TypeError("act must be a string")
@@ -2306,20 +2103,20 @@ class MTNet:
         if api_id is not None:
             self.api_id = int(api_id)
         is_ack = act == "msgs_ack"
-        if not is_ack and self._init_done:
+        if not is_ack and (self._init_done or not self.api_id):
             auth_key = self.auth_key
             writer = self.wr
             if auth_key is None or writer is None:
                 raise ConnectionClosedError("MTProto transport is not ready")
             method, fields = self._body_fields(act, obj)
             msg_id = req_msg_id if req_msg_id is not None else self.msg_ids.next()
-            pkt = _require_rx().mtproto_seal_rpc(auth_key, self._authorization_key_id(auth_key), self.server_salt, self.session_id, msg_id, self.seq * 2 + 1, method, fields, secrets.token_bytes(27))
+            pkt = native.mtproto_seal_rpc(auth_key, self._authorization_key_id(auth_key), self.server_salt, self.session_id, msg_id, self.seq * 2 + 1, method, fields, secrets.token_bytes(27))
             self.seq += 1
             log.debug("[TX] >>> %s bytes", len(pkt))
             writer.write(pkt)
             await writer.drain()
             return msg_id
-        body = bytes(_require_rx().serialize_constructor("msgs_ack", {"msg_ids": obj["msg_ids"]})) if is_ack else self._build_body(act, obj)
+        body = native.serialize_constructor("msgs_ack", {"msg_ids": obj["msg_ids"]}) if is_ack else self._build_body(act, obj)
         if not is_ack and not self._init_done and self.api_id:
             body = self._wrap_init_query(self.api_id, body)
             self._init_done = True
@@ -2430,7 +2227,7 @@ class MTNet:
         if not isinstance(algo, dict) or not isinstance(srp_b, (bytes, bytearray)) or srp_id is None:
             return {"ok": False, "error": "INVALID_PASSWORD_STATE", "error_message": "INVALID_PASSWORD_STATE"}
         try:
-            srp_id, a_pub, m1 = _compute_password_check(state, password)
+            srp_id, a_pub, m1 = compute_password_check(state, password)
         except Exception as exc:
             import traceback; traceback.print_exc()
             return {"ok": False, "error": "PASSWORD_SRP_BUILD_FAILED", "error_message": str(exc)}

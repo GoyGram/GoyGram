@@ -145,6 +145,8 @@ jobs:
           pattern: whl-*
           merge-multiple: true
           path: d
+      - name: Verify wheel ABI and Python requirements
+        run: python ci/check-wheels.py d
       - name: Create release if needed
         env:
           GH_TOKEN: ${{ github.token }}

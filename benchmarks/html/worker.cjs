@@ -1,6 +1,5 @@
-const fs = require("node:fs");
+const readline = require("node:readline");
 const { pathToFileURL } = require("node:url");
-const { isDeepStrictEqual } = require("node:util");
 
 function normalize(text, entities) {
   const rows = entities.map(e => {
@@ -34,19 +33,14 @@ async function main() {
   } else {
     throw new Error("unsupported implementation");
   }
-  const rows = [];
-  for (const entry of JSON.parse(fs.readFileSync(0,"utf8"))) {
-    const observed = adapt(parse(entry.html));
-    const result = [];
-    let observedSink;
-    for (let repeat = 0; repeat < (isDeepStrictEqual(observed, entry.expected) ? entry.repeats : 0); repeat++) {
-      const start = process.hrtime.bigint();
-      for (let i = 0; i < entry.iterations; i++) observedSink = parse(entry.html);
-      result.push(Number(process.hrtime.bigint() - start) / entry.iterations);
-    }
-    if (result.length > 0 && !observedSink) throw new Error("missing parser result");
-    rows.push({case: entry.case, library: name + " " + version, language: "TypeScript", samples_ns: result, observed});
+  process.stdout.write(JSON.stringify({library: name + " " + version, language: "TypeScript", provenance: {version}}) + "\n");
+  for await (const line of readline.createInterface({input:process.stdin, crlfDelay:Infinity})) {
+    const entry = JSON.parse(line);
+    let retained;
+    const start = process.hrtime.bigint();
+    for (let i = 0; i < entry.iterations; i++) retained = parse(entry.html);
+    const elapsed = process.hrtime.bigint() - start;
+    process.stdout.write(JSON.stringify({ns_per_call: Number(elapsed) / entry.iterations, observed: adapt(retained)}) + "\n");
   }
-  process.stdout.write(JSON.stringify(rows));
 }
 main().catch(e => { console.error(e); process.exit(1); });

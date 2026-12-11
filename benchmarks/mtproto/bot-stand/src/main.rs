@@ -27,6 +27,7 @@ use tokio::{
 };
 
 const TOKEN: &str = "12345:local-test-only";
+const STANDARD_TOKEN: &str = "12345:00000000000000000000000000000000000";
 const TEXT: &str = "Réponse 🔔 à l’utilisateur";
 type Failed = Box<dyn std::error::Error + Send + Sync>;
 
@@ -168,6 +169,7 @@ fn verify_subset(actual: &Value, expected: &Value, at: &str) -> Result<(), Strin
 
 struct Experiment {
     case: Case,
+    token: &'static str,
     delay: u64,
     body: Vec<u8>,
     accepted: AtomicUsize,
@@ -207,7 +209,9 @@ async fn request_params(req: Request<Body>) -> Result<Map<String, Value>, String
         .await
         .map_err(|e| e.to_string())?;
     if content_type.starts_with("application/json") {
-        serde_json::from_slice(&body).map_err(|e| e.to_string())
+        serde_json::from_slice::<Option<Map<String, Value>>>(&body)
+            .map(Option::unwrap_or_default)
+            .map_err(|e| e.to_string())
     } else {
         Ok(form_urlencoded::parse(&body)
             .map(|(k, v)| (k.into_owned(), json!(v)))
@@ -221,7 +225,7 @@ async fn check_request(
     method: String,
     req: Request<Body>,
 ) -> Result<Response, String> {
-    if token != format!("bot{TOKEN}") || !method.eq_ignore_ascii_case(sample.case.method) {
+    if token != format!("bot{}", sample.token) || !method.eq_ignore_ascii_case(sample.case.method) {
         return Err(format!(
             "expected Bot API method {}, got {method}",
             sample.case.method
@@ -286,6 +290,8 @@ struct Adapter {
 struct Config {
     adapters: Vec<Adapter>,
     output: PathBuf,
+    #[serde(default)]
+    standard_token: bool,
     #[serde(default = "default_repeats")]
     repeats: usize,
     #[serde(default = "default_requests")]
@@ -333,6 +339,7 @@ fn remove_key(value: &mut Value, path: &str) -> Result<(), Failed> {
 async fn run_sample(
     state: &State,
     base: &str,
+    token: &'static str,
     case: &Case,
     concurrency: usize,
     delay: u64,
@@ -344,6 +351,7 @@ async fn run_sample(
     let response_bytes = body.len();
     let sample = Arc::new(Experiment {
         case: case.clone(),
+        token,
         delay,
         body,
         accepted: AtomicUsize::new(0),
@@ -358,6 +366,7 @@ async fn run_sample(
         .args(args)
         .arg(base)
         .envs(&adapter.env)
+        .env("BOT_BENCH_TOKEN", token)
         .env("NO_PROXY", "127.0.0.1,localhost")
         .env("no_proxy", "127.0.0.1,localhost")
         .stdin(Stdio::piped())
@@ -537,6 +546,11 @@ async fn run(config: Config) -> Result<(), Failed> {
                 let row = run_sample(
                     &state,
                     &base,
+                    if config.standard_token {
+                        STANDARD_TOKEN
+                    } else {
+                        TOKEN
+                    },
                     case,
                     concurrency,
                     delay,

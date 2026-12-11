@@ -1,11 +1,13 @@
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeSet,
+    collections::BTreeMap,
     error::Error,
-    io::Write,
+    io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    time::Instant,
+    hint::black_box,
 };
 
 type Err = Box<dyn Error>;
@@ -15,7 +17,6 @@ struct Case {
     case: &'static str,
     html: String,
     iterations: usize,
-    repeats: usize,
     expected: Value,
 }
 
@@ -66,28 +67,50 @@ fn case(name: &'static str, parts: &[(&str, &str, &str)], times: usize, items: u
         case: name,
         html,
         iterations: times,
-        repeats: 7,
         expected: json!({"text":text,"entities":entities}),
     }
 }
 
-fn run(exe: &Path, adapter: &Path, imp: &str, stdin: &[u8]) -> Result<Vec<Value>, Err> {
-    let mut child = Command::new(exe)
-        .arg(adapter)
-        .arg(imp)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()?;
-    child
-        .stdin
-        .take()
-        .ok_or("failed to open worker input")?
-        .write_all(stdin)?;
-    let out = child.wait_with_output()?;
-    if !out.status.success() {
-        return Err(format!("{imp}: {}", out.status).into());
+struct Worker {
+    child: Child,
+    input: ChildStdin,
+    output: BufReader<ChildStdout>,
+    identity: Value,
+}
+
+impl Worker {
+    fn start(exe: &Path, adapter: &Path, imp: &str) -> Result<Self, Err> {
+        let mut child = Command::new(exe)
+            .arg(adapter).arg(imp)
+            .stdin(Stdio::piped()).stdout(Stdio::piped())
+            .spawn()?;
+        let input = child.stdin.take().ok_or("failed to open worker input")?;
+        let mut output = BufReader::new(child.stdout.take().ok_or("failed to open worker output")?);
+        let identity = Self::read(&mut output)?;
+        Ok(Self { child, input, output, identity })
     }
-    Ok(serde_json::from_slice(&out.stdout)?)
+
+    fn read(reader: &mut BufReader<ChildStdout>) -> Result<Value, Err> {
+        let mut line = String::new();
+        if reader.read_line(&mut line)? == 0 {
+            return Err("benchmark worker closed its output".into());
+        }
+        Ok(serde_json::from_str(&line)?)
+    }
+
+    fn run(&mut self, case: &Case) -> Result<Value, Err> {
+        serde_json::to_writer(&mut self.input, &json!({"html":case.html,"iterations":case.iterations}))?;
+        writeln!(self.input)?;
+        self.input.flush()?;
+        Self::read(&mut self.output)
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
 }
 
 fn main() -> Result<(), Err> {
@@ -166,83 +189,93 @@ fn main() -> Result<(), Err> {
             160,
             32,
         ),
+        case(
+            "Dense mixed status card",
+            &[
+                ("b", "⚡ Serveurs 🖥️ 🔐", ""),
+                ("", " · ", ""),
+                ("i", "2 en attente ⏳ 📦", ""),
+                ("", " · ", ""),
+                ("code", "🧪 test ✅", ""),
+                ("", " · ", ""),
+                ("a", "Ouvrir 📋", "https://example.com/jobs?id=7&tab=log"),
+            ],
+            1800,
+            1,
+        ),
     ];
-    let input = serde_json::to_vec(&examples)?;
-    let order = [
-        (python, "worker.py", "goygram"),
-        (node, "worker.cjs", "teleproto"),
-        (python, "worker.py", "telethon"),
-        (node, "worker.cjs", "mtcute"),
+    let mut workers = [
+        Worker::start(python, &dir.join("worker.py"), "goygram")?,
+        Worker::start(node, &dir.join("worker.cjs"), "teleproto")?,
+        Worker::start(python, &dir.join("worker.py"), "telethon")?,
+        Worker::start(node, &dir.join("worker.cjs"), "mtcute")?,
     ];
+    let rust = json!({"library":"Ferogram parsers 0.6.8","language":"Rust","provenance":{"version":"0.6.8"}});
+    let identities: Vec<_> = workers.iter().map(|worker| worker.identity.clone()).chain([rust]).collect();
+    let mut attempts: BTreeMap<(usize, usize), Vec<Value>> = BTreeMap::new();
+    for round in 0..15 {
+        for step in 0..examples.len() {
+            let case_id = (step + round * 2) % examples.len();
+            let case = &examples[case_id];
+            for offset in 0..identities.len() {
+                let position = if round % 2 == 0 {offset} else {identities.len() - 1 - offset};
+                let implementation = (position + round + 2 * step) % identities.len();
+                let attempt = match workers.get_mut(implementation) {
+                    Some(worker) => worker.run(case)?,
+                    None => ferogram(case),
+                };
+                attempts.entry((case_id, implementation)).or_default().push(attempt);
+            }
+        }
+    }
     let mut accepted = Vec::new();
     let mut mismatches = Vec::new();
-    for (exe, adapter, imp) in order {
-        let samples = run(exe, &dir.join(adapter), imp, &input)?;
-        let mut seen = BTreeSet::new();
-        for mut row in samples {
-            let case = row["case"].as_str().ok_or("missing case")?.to_owned();
-            let library = row["library"].as_str().ok_or("missing library")?.to_owned();
-            assert!(seen.insert(case.clone()), "duplicated worker case");
-            let expected = &examples
-                .iter()
-                .find(|c| c.case == case)
-                .ok_or("unknown worker case")?
-                .expected;
-            let probe = row
-                .as_object_mut()
-                .unwrap()
-                .remove("observed")
-                .ok_or("missing output check")?;
-            if &probe != expected {
-                mismatches.push(json!({"case":case,"library":library,"reason":"different normalized output","expected_entities":expected["entities"].as_array().unwrap().len(),"actual_entities":probe["entities"].as_array().unwrap().len()}));
-                continue;
-            }
-            let mut time = row["samples_ns"]
-                .as_array()
-                .ok_or("missing samples")?
-                .iter()
-                .map(|v| v.as_f64().unwrap())
-                .collect::<Vec<_>>();
-            assert!(time.len() == 7 && time.iter().all(|n| n.is_finite() && *n > 0.));
-            time.sort_by(f64::total_cmp);
-            row["median_ns"] = json!(time[3]);
-            accepted.push(row);
+    for ((case_id, implementation), batches) in attempts {
+        assert_eq!(batches.len(), 15);
+        let case = &examples[case_id];
+        let identity = &identities[implementation];
+        let group = if case_id < 2 {"plain"} else {"markup"};
+        let mut row = json!({"case":case.case,"group":group,"library":identity["library"],
+                              "language":identity["language"],"provenance":identity["provenance"],
+                              "iterations_per_batch":case.iterations});
+        let invalid: Vec<_> = batches.iter().enumerate().filter(|(_,b)| b["observed"] != case.expected).collect();
+        if let Some((batch, first)) = invalid.first() {
+            row["reason"] = json!("different normalized output");
+            row["mismatched_batches"] = json!(invalid.len());
+            row["first_mismatched_batch"] = json!(batch);
+            row["expected"] = case.expected.clone();
+            row["observed"] = first["observed"].clone();
+            mismatches.push(row);
+            continue;
         }
-        assert_eq!(seen.len(), examples.len());
+        let times: Vec<_> = batches.iter().map(|b| b["ns_per_call"].as_f64().unwrap()).collect();
+        assert!(times.iter().all(|n| n.is_finite() && *n > 0.));
+        let mut sorted = times.clone();
+        sorted.sort_by(f64::total_cmp);
+        row["samples_ns"] = json!(times);
+        row["median_ns"] = json!(sorted[sorted.len()/2]);
+        accepted.push(row);
     }
     for example in &examples {
-        if let Some(row) = ferogram(example) {
-            accepted.push(row);
-        } else {
-            mismatches.push(json!({"case":example.case,"library":"Ferogram parsers 0.6.8","reason":"different normalized output"}));
-        }
-    }
-    for example in &examples {
-        let total = accepted
-            .iter()
-            .filter(|r| r["case"] == example.case)
-            .count();
-        assert!(
-            total >= 2,
-            "fewer than two matching outputs for {}",
-            example.case
-        );
+        assert!(accepted.iter().filter(|r| r["case"] == example.case).count() >= 2,
+                "fewer than two matching outputs for {}", example.case);
     }
     std::fs::write(out, serde_json::to_vec_pretty(&accepted)?)?;
     let report = out.with_file_name("html-comparison-mismatches.json");
     std::fs::write(report, serde_json::to_vec_pretty(&mismatches)?)?;
-    eprintln!(
-        "{} matched timings; {} semantically different rows excluded",
-        accepted.len(),
-        mismatches.len()
-    );
+    eprintln!("{} matched timings; {} semantically different rows excluded", accepted.len(), mismatches.len());
     Ok(())
 }
 
-fn ferogram(case: &Case) -> Option<Value> {
+fn ferogram(case: &Case) -> Value {
     use ferogram_tl_types::enums::MessageEntity as E;
-    use std::{hint::black_box, time::Instant};
-    let (text, entities) = ferogram_parsers::parse_html(&case.html);
+    let started = Instant::now();
+    let mut retained = None;
+    for _ in 0..case.iterations {
+        retained = Some(black_box(ferogram_parsers::parse_html(black_box(&case.html))));
+    }
+    let ns = started.elapsed().as_secs_f64() * 1e9 / case.iterations as f64;
+    let (text, entities) = retained.expect("a timed parse result");
     let mut actual = Vec::with_capacity(entities.len());
     for e in entities {
         let row = match e {
@@ -251,34 +284,15 @@ fn ferogram(case: &Case) -> Option<Value> {
             E::Code(e) => json!({"kind":"code","offset":e.offset,"length":e.length}),
             E::Underline(e) => json!({"kind":"underline","offset":e.offset,"length":e.length}),
             E::Strike(e) => json!({"kind":"strike","offset":e.offset,"length":e.length}),
-            E::TextUrl(e) => {
-                json!({"kind":"texturl","offset":e.offset,"length":e.length,"url":e.url})
-            }
-            _ => return None,
+            E::TextUrl(e) => json!({"kind":"texturl","offset":e.offset,"length":e.length,"url":e.url}),
+            _ => json!({"kind":"unsupported entity"}),
         };
         actual.push(row);
     }
-    actual.sort_by_key(|e| {
-        (
-            e["offset"].as_i64().unwrap(),
-            e["length"].as_i64().unwrap(),
-            e["kind"].as_str().unwrap().to_owned(),
-        )
-    });
-    if json!({"text":text,"entities":actual}) != case.expected {
-        return None;
-    }
-    let mut timings = Vec::new();
-    for _ in 0..case.repeats {
-        let started = Instant::now();
-        for _ in 0..case.iterations {
-            black_box(ferogram_parsers::parse_html(black_box(&case.html)));
-        }
-        timings.push(started.elapsed().as_secs_f64() * 1e9 / case.iterations as f64);
-    }
-    let mut sorted = timings.clone();
-    sorted.sort_by(f64::total_cmp);
-    Some(
-        json!({"case":case.case,"library":"Ferogram parsers 0.6.8","language":"Rust","samples_ns":timings,"median_ns":sorted[sorted.len()/2]}),
-    )
+    actual.sort_by_key(|e| (
+        e["offset"].as_i64().unwrap_or(-1),
+        e["length"].as_i64().unwrap_or(-1),
+        e["kind"].as_str().unwrap().to_owned(),
+    ));
+    json!({"ns_per_call":ns, "observed":{"text":text,"entities":actual}})
 }

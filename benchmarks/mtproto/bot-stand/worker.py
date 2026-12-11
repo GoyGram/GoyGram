@@ -11,7 +11,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlparse
 
-TOKEN = "12345:local-test-only"
+TOKEN = os.environ.get("BOT_BENCH_TOKEN", "12345:local-test-only")
+if TOKEN not in {"12345:local-test-only", "12345:00000000000000000000000000000000000"}:
+    raise SystemExit("benchmark requires a synthetic fixture token")
 LIBS = {"GoyGram": "goygram", "aiogram": "aiogram", "python-telegram-bot": "python-telegram-bot"}
 
 
@@ -33,7 +35,7 @@ async def adapter(name, base, stack):
         direct = {"trust_env": False} if os.getenv("BENCH_GOYGRAM_DIRECT") == "1" else {}
         bot = BotNet(TOKEN, None, base=base, offset_path=Path(temp) / "offset", **direct)
         await bot.boot()
-        stack.push_async_callback(bot.sess.close)
+        stack.push_async_callback(bot.close)
         return bot.req
     if name == "aiogram":
         from aiogram import Bot, methods, types
@@ -123,4 +125,8 @@ def convert(value):
 
 
 if __name__ == "__main__":
-    asyncio.run(main(*sys.argv[1:]))
+    if os.getenv("BENCH_PY_EVENT_LOOP") == "uvloop":
+        import uvloop
+        uvloop.run(main(*sys.argv[1:]))
+    else:
+        asyncio.run(main(*sys.argv[1:]))

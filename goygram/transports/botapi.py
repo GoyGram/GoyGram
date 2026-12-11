@@ -7,6 +7,7 @@ import hmac
 import json
 import os
 import re
+import sys
 import tempfile
 from pathlib import Path
 from collections.abc import Sequence
@@ -17,11 +18,36 @@ from goygram.errors import FloodWaitError
 from goygram.api.types import dump
 
 try:
+    from goygram import ext as _native
+except ImportError:
+    _native = None
+
+_botapi_decode_json = getattr(_native, "_botapi_decode_json", None)
+
+try:
     import aiohttp
     from aiohttp import web
 except Exception:
     aiohttp = None
     web: Any = None
+
+
+def _environment_is_direct() -> bool:
+    if sys.platform != "linux" or "NETRC" in os.environ:
+        return False
+    for key in os.environ:
+        if key[-6:].lower() == "_proxy" and key[:-6].lower() not in ("", "no") and os.environ.get(key):
+            return False
+    path = os.path.expanduser("~/.netrc")
+    if path.startswith("~"):
+        return False
+    try:
+        os.stat(path)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
 
 
 class BotNet:
@@ -48,6 +74,7 @@ class BotNet:
         self.trust_env = trust_env
         self.base = f"{base}/bot{token}"
         self.sess: Any | None = None
+        self._direct_sess: Any | None = None
         if offset_path is None:
             offset_path = Path.home() / ".goygram" / "offsets" / f"{hashlib.sha256(token.encode()).hexdigest()[:24]}.offset"
         self.offset_path = Path(offset_path)
@@ -95,15 +122,44 @@ class BotNet:
     async def boot(self) -> None:
         if self.sess and not self.sess.closed:
             return
+        if self._direct_sess is not None:
+            await self._direct_sess.close()
+            self._direct_sess = None
         mod = self.mod()
         self.sess = mod.ClientSession(
             timeout=mod.ClientTimeout(total=self.timeout + 10),
             trust_env=self.trust_env,
         )
 
+    def _request_session(self) -> Any:
+        assert self.sess is not None
+        if not self.trust_env or not _environment_is_direct():
+            return self.sess
+        if self._direct_sess is None or self._direct_sess.closed:
+            mod = self.mod()
+            trace = mod.TraceConfig()
+
+            async def guard_redirect(session: Any, context: Any, params: Any) -> None:
+                if not _environment_is_direct():
+                    raise mod.ClientConnectionError("Bot API environment changed during redirect")
+
+            trace.on_request_redirect.append(guard_redirect)
+            self._direct_sess = mod.ClientSession(
+                connector=self.sess.connector,
+                connector_owner=False,
+                cookie_jar=self.sess.cookie_jar,
+                timeout=self.sess.timeout,
+                trust_env=False,
+                trace_configs=[trace],
+            )
+        return self._direct_sess
+
     async def close(self) -> None:
         self.stop_ev.set()
         await self.stop_webhook(delete_remote=True)
+        if self._direct_sess is not None:
+            await self._direct_sess.close()
+            self._direct_sess = None
         if not self.sess:
             return
         if self.sess.closed:
@@ -204,9 +260,13 @@ class BotNet:
         assert self.sess is not None
         body = self.body(data or {})
         self.log.debug("Outgoing request method=%s payload=%s", m, data)
-        async with self.sess.post(f"{self.base}/{m}", **body) as r:
+        async with self._request_session().post(f"{self.base}/{m}", **body) as r:
             try:
-                raw: dict[str, Any] | None = await r.json(content_type=None)
+                raw: dict[str, Any] | None = None
+                if _botapi_decode_json is not None and r.status == 200 and r.headers.get("Content-Type") == "application/json":
+                    raw = _botapi_decode_json(await r.read())
+                if raw is None:
+                    raw = await r.json(content_type=None)
             except Exception:
                 txt = await r.text()
                 try:
@@ -236,7 +296,7 @@ class BotNet:
         await self.boot()
         assert self.sess is not None
         url = f"{self.base.rsplit('/bot', 1)[0]}/file/bot{self.token}/{info['file_path']}"
-        async with self.sess.get(url) as response:
+        async with self._request_session().get(url) as response:
             if response.status >= 400:
                 raise RuntimeError(f"botapi download file http {response.status}")
             if destination is None:
@@ -400,20 +460,9 @@ class BotNet:
                 "inline_message_id": chosen.get("inline_message_id"),
                 "raw": upd,
             }
-        message_key = next(
-            (
-                key
-                for key in (
-                    "message",
-                    "edited_message",
-                    "channel_post",
-                    "edited_channel_post",
-                )
-                if isinstance(upd.get(key), dict)
-            ),
-            None,
-        )
-        if message_key is not None:
+        for message_key in ("message", "edited_message", "channel_post", "edited_channel_post"):
+            if not isinstance(upd.get(message_key), dict):
+                continue
             msg = upd[message_key]
             chat = msg.get("chat") or {}
             usr = msg.get("from") or {}

@@ -1,7 +1,102 @@
 [
   {
     "case": "URL with entities",
+    "expected": {
+      "entities": [
+        {
+          "kind": "texturl",
+          "length": 7,
+          "offset": 17,
+          "url": "https://example.com/?test=1&sample=2"
+        }
+      ],
+      "text": "Build & outcome: Details"
+    },
+    "first_mismatched_batch": 0,
+    "group": "markup",
+    "iterations_per_batch": 2400,
+    "language": "Rust",
     "library": "Ferogram parsers 0.6.8",
+    "mismatched_batches": 15,
+    "observed": {
+      "entities": [
+        {
+          "kind": "texturl",
+          "length": 7,
+          "offset": 17,
+          "url": "https://example.com/?test=1&amp;sample=2"
+        }
+      ],
+      "text": "Build & outcome: Details"
+    },
+    "provenance": {
+      "version": "0.6.8"
+    },
+    "reason": "different normalized output"
+  },
+  {
+    "case": "Dense mixed status card",
+    "expected": {
+      "entities": [
+        {
+          "kind": "bold",
+          "length": 17,
+          "offset": 0
+        },
+        {
+          "kind": "italic",
+          "length": 17,
+          "offset": 20
+        },
+        {
+          "kind": "code",
+          "length": 9,
+          "offset": 40
+        },
+        {
+          "kind": "texturl",
+          "length": 9,
+          "offset": 52,
+          "url": "https://example.com/jobs?id=7&tab=log"
+        }
+      ],
+      "text": "⚡ Serveurs 🖥️ 🔐 · 2 en attente ⏳ 📦 · 🧪 test ✅ · Ouvrir 📋"
+    },
+    "first_mismatched_batch": 0,
+    "group": "markup",
+    "iterations_per_batch": 1800,
+    "language": "Rust",
+    "library": "Ferogram parsers 0.6.8",
+    "mismatched_batches": 15,
+    "observed": {
+      "entities": [
+        {
+          "kind": "bold",
+          "length": 17,
+          "offset": 0
+        },
+        {
+          "kind": "italic",
+          "length": 17,
+          "offset": 20
+        },
+        {
+          "kind": "code",
+          "length": 9,
+          "offset": 40
+        },
+        {
+          "kind": "texturl",
+          "length": 9,
+          "offset": 52,
+          "url": "https://example.com/jobs?id=7&amp;tab=log"
+        }
+      ],
+      "text": "⚡ Serveurs 🖥️ 🔐 · 2 en attente ⏳ 📦 · 🧪 test ✅ · Ouvrir 📋"
+    },
+    "provenance": {
+      "version": "0.6.8"
+    },
     "reason": "different normalized output"
   }
 ]

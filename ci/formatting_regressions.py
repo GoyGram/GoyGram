@@ -31,6 +31,20 @@ class FormattingRegressions(unittest.TestCase):
             ("\ud800🔔𐐀é", [{"_": "messageEntityTextUrl", "url": "u", "offset": 3, "length": 3}]),
         )
 
+    def test_tag_lexer_keeps_quoted_angles_and_unicode_tag_grammar(self):
+        self.assertEqual(
+            html_to_entities('<a href="x<y" title="a>b">🔔</a><b\u00a0foo>é🙂</b>'),
+            ("🔔é🙂", [
+                {"_": "messageEntityTextUrl", "url": "x<y", "offset": 0, "length": 2},
+                {"_": "messageEntityBold", "offset": 2, "length": 3},
+            ]),
+        )
+        self.assertEqual(html_to_entities("A<x９>😃</x９>B"), ("A😃B", []))
+        self.assertEqual(
+            html_to_entities('unclosed: <a href="broken <b>ok</b>'),
+            ('unclosed: <a href="broken ok', [{"_": "messageEntityBold", "offset": 26, "length": 2}]),
+        )
+
     def test_plain_text_and_unclosed_quoted_tag_keep_existing_behavior(self):
         self.assertEqual(html_to_entities("a &lt; b &amp; 🔔"), ("a < b & 🔔", []))
         self.assertEqual(html_to_entities('<a href="x>y>🔔 &amp;'), ('<a href="x>y>🔔 &', []))
@@ -63,6 +77,48 @@ class FormattingRegressions(unittest.TestCase):
     def test_split_does_not_emit_an_empty_custom_emoji_span(self):
         source = "x" * 255 + '<tg-emoji emoji-id="987">🙂</tg-emoji>'
         self.assertEqual(split_html_text(source, 256), ["x" * 255, '<tg-emoji emoji-id="987">🙂</tg-emoji>'])
+
+    def test_render_ascii_nested_and_crossing_entities(self):
+        text = "a<&>bc"
+        entities = [
+            {"type": "bold", "offset": 0, "length": 5},
+            {"type": "italic", "offset": 1, "length": 3},
+            {"type": "strikethrough", "offset": 4, "length": 2},
+            {"type": "code", "offset": -1, "length": 3},
+        ]
+        self.assertEqual(parse_entities_html(text, entities), "<b>a<i>&lt;&amp;&gt;</i>b</b>c")
+
+    def test_dense_unicode_offsets_match_utf16_for_html_and_markdown(self):
+        expected = [
+            {"_": "messageEntityBold", "offset": 0, "length": 4},
+            {"_": "messageEntityItalic", "offset": 4, "length": 2},
+            {"_": "messageEntityCode", "offset": 6, "length": 3},
+        ]
+        for parse, source in (
+            (html_to_entities, "<b>👋🏻</b><em>🌍</em><code>é🙂</code>"),
+            (md_to_entities, "*👋🏻*_🌍_`é🙂`"),
+        ):
+            with self.subTest(parse=parse):
+                self.assertEqual(parse(source), ("👋🏻🌍é🙂", expected))
+
+    def test_dense_markup_with_unpaired_surrogate_keeps_offsets(self):
+        self.assertEqual(
+            html_to_entities("<b>👋🏻</b><i>\ud800🌍</i><code>é🙂</code>"),
+            ("👋🏻\ud800🌍é🙂", [
+                {"_": "messageEntityBold", "offset": 0, "length": 4},
+                {"_": "messageEntityItalic", "offset": 4, "length": 3},
+                {"_": "messageEntityCode", "offset": 7, "length": 3},
+            ]),
+        )
+
+    def test_sparse_astral_offsets_across_multiple_entities(self):
+        text, entities = html_to_entities("X" * 60 + "<b>🙂 x</b><i>Y</i>" + "Z" * 60 + "<code>x🙂</code>")
+        self.assertEqual(text, "X" * 60 + "🙂 xY" + "Z" * 60 + "x🙂")
+        self.assertEqual(entities, [
+            {"_": "messageEntityBold", "offset": 60, "length": 4},
+            {"_": "messageEntityItalic", "offset": 64, "length": 1},
+            {"_": "messageEntityCode", "offset": 125, "length": 3},
+        ])
 
     def test_render_mtproto_entities_and_ignore_broken_boundaries(self):
         self.assertEqual(parse_entities_html("🙂ok", [

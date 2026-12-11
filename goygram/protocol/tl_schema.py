@@ -58,8 +58,7 @@ def _parse_fields(fields_str: str) -> tuple[list[dict[str, Any]], bool]:
     return result, has_flags
 
 
-def parse_api_tl(path: str | Path) -> dict[str, Any]:
-    raw = Path(path).read_text(encoding="utf-8")
+def parse_api_tl_text(raw: str) -> dict[str, Any]:
     in_functions = False
     methods: dict[str, dict[str, Any]] = {}
     constructors: dict[str, dict[str, Any]] = {}
@@ -96,13 +95,18 @@ def parse_api_tl(path: str | Path) -> dict[str, Any]:
         else:
             constructors[name] = entry
 
+    return {"methods": methods, "constructors": constructors}
+
+
+def parse_api_tl(path: str | Path) -> dict[str, Any]:
+    schema = parse_api_tl_text(Path(path).read_text(encoding="utf-8"))
     log.info(
         "Parsed %d methods + %d constructors from %s",
-        len(methods),
-        len(constructors),
+        len(schema["methods"]),
+        len(schema["constructors"]),
         path,
     )
-    return {"methods": methods, "constructors": constructors}
+    return schema
 
 
 def parse_api_json(raw: str) -> dict[str, Any]:

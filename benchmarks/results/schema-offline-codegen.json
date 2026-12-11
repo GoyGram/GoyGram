@@ -1,0 +1,422 @@
+[
+  {
+    "artifact_bytes": 6040729,
+    "client": "Grammers 0.12.0",
+    "cpu": "2",
+    "generator_wall_ns": 508943729,
+    "repeat": 0
+  },
+  {
+    "artifact_bytes": 78610,
+    "client": "GTG schema bundle 237",
+    "cpu": "2",
+    "generator_wall_ns": 84085253,
+    "repeat": 0
+  },
+  {
+    "artifact_bytes": 890183,
+    "client": "Telethon 1.46.0",
+    "cpu": "2",
+    "generator_wall_ns": 1110252025,
+    "repeat": 0
+  },
+  {
+    "artifact_bytes": 2701127,
+    "client": "Teleproto 1.236.0",
+    "cpu": "2",
+    "generator_wall_ns": 3044159073,
+    "repeat": 0
+  },
+  {
+    "artifact_bytes": 78610,
+    "client": "GTG schema bundle 237",
+    "cpu": "2",
+    "generator_wall_ns": 82979494,
+    "repeat": 1
+  },
+  {
+    "artifact_bytes": 2701127,
+    "client": "Teleproto 1.236.0",
+    "cpu": "2",
+    "generator_wall_ns": 1890082234,
+    "repeat": 1
+  },
+  {
+    "artifact_bytes": 6040729,
+    "client": "Grammers 0.12.0",
+    "cpu": "2",
+    "generator_wall_ns": 313764849,
+    "repeat": 1
+  },
+  {
+    "artifact_bytes": 890183,
+    "client": "Telethon 1.46.0",
+    "cpu": "2",
+    "generator_wall_ns": 760012784,
+    "repeat": 1
+  },
+  {
+    "artifact_bytes": 890183,
+    "client": "Telethon 1.46.0",
+    "cpu": "2",
+    "generator_wall_ns": 748698012,
+    "repeat": 2
+  },
+  {
+    "artifact_bytes": 6040729,
+    "client": "Grammers 0.12.0",
+    "cpu": "2",
+    "generator_wall_ns": 298227252,
+    "repeat": 2
+  },
+  {
+    "artifact_bytes": 2701127,
+    "client": "Teleproto 1.236.0",
+    "cpu": "2",
+    "generator_wall_ns": 1988522826,
+    "repeat": 2
+  },
+  {
+    "artifact_bytes": 78610,
+    "client": "GTG schema bundle 237",
+    "cpu": "2",
+    "generator_wall_ns": 50016075,
+    "repeat": 2
+  },
+  {
+    "artifact_bytes": 6040729,
+    "client": "Grammers 0.12.0",
+    "cpu": "2",
+    "generator_wall_ns": 275470124,
+    "repeat": 3
+  },
+  {
+    "artifact_bytes": 2701127,
+    "client": "Teleproto 1.236.0",
+    "cpu": "2",
+    "generator_wall_ns": 1968239404,
+    "repeat": 3
+  },
+  {
+    "artifact_bytes": 890183,
+    "client": "Telethon 1.46.0",
+    "cpu": "2",
+    "generator_wall_ns": 1089476524,
+    "repeat": 3
+  },
+  {
+    "artifact_bytes": 78610,
+    "client": "GTG schema bundle 237",
+    "cpu": "2",
+    "generator_wall_ns": 71826299,
+    "repeat": 3
+  },
+  {
+    "artifact_bytes": 890183,
+    "client": "Telethon 1.46.0",
+    "cpu": "2",
+    "generator_wall_ns": 1348526370,
+    "repeat": 4
+  },
+  {
+    "artifact_bytes": 78610,
+    "client": "GTG schema bundle 237",
+    "cpu": "2",
+    "generator_wall_ns": 63659021,
+    "repeat": 4
+  },
+  {
+    "artifact_bytes": 2701127,
+    "client": "Teleproto 1.236.0",
+    "cpu": "2",
+    "generator_wall_ns": 1803565763,
+    "repeat": 4
+  },
+  {
+    "artifact_bytes": 6040729,
+    "client": "Grammers 0.12.0",
+    "cpu": "2",
+    "generator_wall_ns": 383193446,
+    "repeat": 4
+  },
+  {
+    "artifact_bytes": 6040729,
+    "client": "Grammers 0.12.0",
+    "cpu": "2",
+    "generator_wall_ns": 280968939,
+    "repeat": 5
+  },
+  {
+    "artifact_bytes": 78610,
+    "client": "GTG schema bundle 237",
+    "cpu": "2",
+    "generator_wall_ns": 56537916,
+    "repeat": 5
+  },
+  {
+    "artifact_bytes": 2701127,
+    "client": "Teleproto 1.236.0",
+    "cpu": "2",
+    "generator_wall_ns": 1767897929,
+    "repeat": 5
+  },
+  {
+    "artifact_bytes": 890183,
+    "client": "Telethon 1.46.0",
+    "cpu": "2",
+    "generator_wall_ns": 850298410,
+    "repeat": 5
+  },
+  {
+    "artifact_bytes": 78610,
+    "client": "GTG schema bundle 237",
+    "cpu": "2",
+    "generator_wall_ns": 68895483,
+    "repeat": 6
+  },
+  {
+    "artifact_bytes": 6040729,
+    "client": "Grammers 0.12.0",
+    "cpu": "2",
+    "generator_wall_ns": 295726708,
+    "repeat": 6
+  },
+  {
+    "artifact_bytes": 2701127,
+    "client": "Teleproto 1.236.0",
+    "cpu": "2",
+    "generator_wall_ns": 2382643895,
+    "repeat": 6
+  },
+  {
+    "artifact_bytes": 890183,
+    "client": "Telethon 1.46.0",
+    "cpu": "2",
+    "generator_wall_ns": 1237385997,
+    "repeat": 6
+  },
+  {
+    "artifact_bytes": 78610,
+    "client": "GTG schema bundle 237",
+    "cpu": "2",
+    "generator_wall_ns": 70646576,
+    "repeat": 7
+  },
+  {
+    "artifact_bytes": 890183,
+    "client": "Telethon 1.46.0",
+    "cpu": "2",
+    "generator_wall_ns": 1082161654,
+    "repeat": 7
+  },
+  {
+    "artifact_bytes": 2701127,
+    "client": "Teleproto 1.236.0",
+    "cpu": "2",
+    "generator_wall_ns": 2213194070,
+    "repeat": 7
+  },
+  {
+    "artifact_bytes": 6040729,
+    "client": "Grammers 0.12.0",
+    "cpu": "2",
+    "generator_wall_ns": 271895654,
+    "repeat": 7
+  },
+  {
+    "artifact_bytes": 2701127,
+    "client": "Teleproto 1.236.0",
+    "cpu": "2",
+    "generator_wall_ns": 1944132578,
+    "repeat": 8
+  },
+  {
+    "artifact_bytes": 890183,
+    "client": "Telethon 1.46.0",
+    "cpu": "2",
+    "generator_wall_ns": 727385018,
+    "repeat": 8
+  },
+  {
+    "artifact_bytes": 78610,
+    "client": "GTG schema bundle 237",
+    "cpu": "2",
+    "generator_wall_ns": 48933686,
+    "repeat": 8
+  },
+  {
+    "artifact_bytes": 6040729,
+    "client": "Grammers 0.12.0",
+    "cpu": "2",
+    "generator_wall_ns": 329874437,
+    "repeat": 8
+  },
+  {
+    "artifact_bytes": 890183,
+    "client": "Telethon 1.46.0",
+    "cpu": "2",
+    "generator_wall_ns": 861717211,
+    "repeat": 9
+  },
+  {
+    "artifact_bytes": 6040729,
+    "client": "Grammers 0.12.0",
+    "cpu": "2",
+    "generator_wall_ns": 307576153,
+    "repeat": 9
+  },
+  {
+    "artifact_bytes": 2701127,
+    "client": "Teleproto 1.236.0",
+    "cpu": "2",
+    "generator_wall_ns": 1888386853,
+    "repeat": 9
+  },
+  {
+    "artifact_bytes": 78610,
+    "client": "GTG schema bundle 237",
+    "cpu": "2",
+    "generator_wall_ns": 44437650,
+    "repeat": 9
+  },
+  {
+    "artifact_bytes": 2701127,
+    "client": "Teleproto 1.236.0",
+    "cpu": "2",
+    "generator_wall_ns": 1834673291,
+    "repeat": 10
+  },
+  {
+    "artifact_bytes": 890183,
+    "client": "Telethon 1.46.0",
+    "cpu": "2",
+    "generator_wall_ns": 734564076,
+    "repeat": 10
+  },
+  {
+    "artifact_bytes": 6040729,
+    "client": "Grammers 0.12.0",
+    "cpu": "2",
+    "generator_wall_ns": 303832401,
+    "repeat": 10
+  },
+  {
+    "artifact_bytes": 78610,
+    "client": "GTG schema bundle 237",
+    "cpu": "2",
+    "generator_wall_ns": 24392170,
+    "repeat": 10
+  },
+  {
+    "artifact_bytes": 890183,
+    "client": "Telethon 1.46.0",
+    "cpu": "2",
+    "generator_wall_ns": 350001384,
+    "repeat": 11
+  },
+  {
+    "artifact_bytes": 2701127,
+    "client": "Teleproto 1.236.0",
+    "cpu": "2",
+    "generator_wall_ns": 1200880958,
+    "repeat": 11
+  },
+  {
+    "artifact_bytes": 6040729,
+    "client": "Grammers 0.12.0",
+    "cpu": "2",
+    "generator_wall_ns": 128693609,
+    "repeat": 11
+  },
+  {
+    "artifact_bytes": 78610,
+    "client": "GTG schema bundle 237",
+    "cpu": "2",
+    "generator_wall_ns": 25933843,
+    "repeat": 11
+  },
+  {
+    "artifact_bytes": 890183,
+    "client": "Telethon 1.46.0",
+    "cpu": "2",
+    "generator_wall_ns": 336296998,
+    "repeat": 12
+  },
+  {
+    "artifact_bytes": 78610,
+    "client": "GTG schema bundle 237",
+    "cpu": "2",
+    "generator_wall_ns": 24026373,
+    "repeat": 12
+  },
+  {
+    "artifact_bytes": 6040729,
+    "client": "Grammers 0.12.0",
+    "cpu": "2",
+    "generator_wall_ns": 127529741,
+    "repeat": 12
+  },
+  {
+    "artifact_bytes": 2701127,
+    "client": "Teleproto 1.236.0",
+    "cpu": "2",
+    "generator_wall_ns": 1068313931,
+    "repeat": 12
+  },
+  {
+    "artifact_bytes": 78610,
+    "client": "GTG schema bundle 237",
+    "cpu": "2",
+    "generator_wall_ns": 25615454,
+    "repeat": 13
+  },
+  {
+    "artifact_bytes": 2701127,
+    "client": "Teleproto 1.236.0",
+    "cpu": "2",
+    "generator_wall_ns": 917528982,
+    "repeat": 13
+  },
+  {
+    "artifact_bytes": 6040729,
+    "client": "Grammers 0.12.0",
+    "cpu": "2",
+    "generator_wall_ns": 136085079,
+    "repeat": 13
+  },
+  {
+    "artifact_bytes": 890183,
+    "client": "Telethon 1.46.0",
+    "cpu": "2",
+    "generator_wall_ns": 348665926,
+    "repeat": 13
+  },
+  {
+    "artifact_bytes": 78610,
+    "client": "GTG schema bundle 237",
+    "cpu": "2",
+    "generator_wall_ns": 26177804,
+    "repeat": 14
+  },
+  {
+    "artifact_bytes": 6040729,
+    "client": "Grammers 0.12.0",
+    "cpu": "2",
+    "generator_wall_ns": 136843425,
+    "repeat": 14
+  },
+  {
+    "artifact_bytes": 2701127,
+    "client": "Teleproto 1.236.0",
+    "cpu": "2",
+    "generator_wall_ns": 1204402027,
+    "repeat": 14
+  },
+  {
+    "artifact_bytes": 890183,
+    "client": "Telethon 1.46.0",
+    "cpu": "2",
+    "generator_wall_ns": 342714868,
+    "repeat": 14
+  }
+]

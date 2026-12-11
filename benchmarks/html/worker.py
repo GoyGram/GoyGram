@@ -1,4 +1,7 @@
+import hashlib
 import json
+import os
+from pathlib import Path
 import sys
 import time
 from importlib.metadata import version
@@ -26,29 +29,32 @@ def normalize(value):
 
 def main():
     impl = sys.argv[1]
+    metadata = {"version": version(impl)}
     if impl == "goygram":
-        from goygram.sugar import html_to_entities as parse
+        from goygram import ext, sugar
 
-        name, lang = "GoyGram", "Python"
+        parse = sugar.html_to_entities
+        name, lang = f"GoyGram {metadata['version']} dev", "Python/Rust"
+        if os.environ.get("GOYGRAM_BUILD_REF"):
+            name += f" ({os.environ['GOYGRAM_BUILD_REF']})"
+        metadata.update(source=str(Path(sugar.__file__).resolve()), extension=str(Path(ext.__file__).resolve()),
+                        source_sha256=hashlib.sha256(Path(sugar.__file__).read_bytes()).hexdigest(),
+                        extension_sha256=hashlib.sha256(Path(ext.__file__).read_bytes()).hexdigest())
     elif impl == "telethon":
         from telethon.extensions.html import parse
 
-        name, lang = "Telethon", "Python"
+        name, lang = f"Telethon {metadata['version']}", "Python"
     else:
         raise ValueError(f"unsupported implementation {impl}")
-    rows = []
-    for entry in json.load(sys.stdin):
-        html, loops, reps = entry["html"], entry["iterations"], entry["repeats"]
-        probe = normalize(parse(html))
-        result = []
-        for _ in range(reps if probe == entry["expected"] else 0):
-            start = time.perf_counter_ns()
-            for _ in range(loops):
-                parse(html)
-            result.append((time.perf_counter_ns() - start) / loops)
-        rows.append({"case": entry["case"], "library": f"{name} {version(impl)}", "language": lang,
-                     "samples_ns": result, "observed": probe})
-    json.dump(rows, sys.stdout)
+    print(json.dumps({"library":name,"language":lang,"provenance":metadata}),flush=True)
+    for line in sys.stdin:
+        entry = json.loads(line)
+        html, loops = entry["html"], entry["iterations"]
+        start = time.perf_counter_ns()
+        for _ in range(loops):
+            retained = parse(html)
+        elapsed = time.perf_counter_ns() - start
+        print(json.dumps({"ns_per_call":elapsed / loops,"observed":normalize(retained)}),flush=True)
 
 
 if __name__ == "__main__":

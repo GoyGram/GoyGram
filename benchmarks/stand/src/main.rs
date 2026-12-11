@@ -2,6 +2,8 @@ mod cold;
 mod ige;
 mod imports;
 mod samples;
+mod schema;
+mod stats;
 mod tl;
 
 use serde_json::Value;
@@ -47,6 +49,9 @@ fn child_json(mut child: Command) -> Result<Value> {
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
+        [mode, configuration, output] if mode == "schema" => {
+            schema::run(read(configuration)?, Path::new(output))
+        }
         [mode, configuration, output] if mode == "cold" => {
             cold::run(read(configuration)?, Path::new(output))
         }
@@ -62,6 +67,9 @@ fn main() -> Result<()> {
         [mode, configuration, output] if mode == "ige" => {
             ige::run(read(configuration)?, Path::new(output))
         }
-        _ => Err("usage: goy-bench cold|tl|samples|imports|ige CONFIG.json OUTPUT".into()),
+        [mode, configuration, output] if mode == "stats" => {
+            stats::run(read(configuration)?, Path::new(output))
+        }
+        _ => Err("usage: goy-bench cold|tl|samples|imports|ige|schema|stats CONFIG.json OUTPUT".into()),
     }
 }

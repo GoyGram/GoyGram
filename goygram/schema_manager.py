@@ -117,22 +117,40 @@ def _fetch_and_cache_schema(layer: int) -> tuple[str | None, str | None]:
 
 
 def _load_schema(ext_module: SchemaExtension, api_text: str, mtproto_text: str | None, layer: int) -> None:
-    from goygram.protocol.tl_schema import parse_api_tl
+    native = getattr(ext_module, "load_schema_tl", None)
+    if callable(native):
+        try:
+            info = native(api_text, layer, mtproto_text)
+        except (ValueError, NotImplementedError, OverflowError) as e:
+            log.debug("Native TL parser fallback: %s", e)
+        else:
+            log.info("Loaded official Telegram schema: %s", info)
+            return
+
+    from goygram.protocol.tl_schema import parse_api_tl_text
 
     merged = mtproto_text + "\n---types---\n" + api_text if mtproto_text else api_text
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".tl", delete=False) as handle:
-        handle.write(merged)
-        path = handle.name
+    schema = parse_api_tl_text(merged)
+    schema["layer"] = layer
+    info = ext_module.load_schema(json.dumps(schema, separators=(",", ":"), ensure_ascii=False))
+    log.info("Loaded official Telegram schema: %s", info)
+
+
+def _startup_cache() -> tuple[str, str, int, float] | None:
     try:
-        schema = parse_api_tl(path)
-        schema["layer"] = layer
-        info = ext_module.load_schema(json.dumps(schema, separators=(",", ":"), ensure_ascii=False))
-        log.info("Loaded official Telegram schema: %s", info)
-    finally:
-        try:
-            os.unlink(path)
-        except OSError:
-            pass
+        layer = int(CACHE_LAYER_PATH.read_text().strip())
+        if layer < CURRENT_LAYER_FLOOR:
+            return None
+        api = CACHE_SCHEMA_PATH.read_text()
+        if _schema_layer(api) != layer:
+            return None
+        mtproto = CACHE_MTPROTO_PATH.read_text()
+        if not mtproto.strip():
+            return None
+        age = max(0.0, time.time() - CACHE_LAYER_PATH.stat().st_mtime)
+        return api, mtproto, layer, max(0.0, REFRESH_INTERVAL - age)
+    except (OSError, ValueError):
+        return None
 
 
 def init_schema(
@@ -147,42 +165,52 @@ def init_schema(
     except Exception:
         log.warning("No bootstrap schema available, schema_manager may fail")
 
-    latest_layer = _latest_layer()
-    cached_layer = cached_schema_layer()
-    api_text = CACHE_SCHEMA_PATH.read_text() if CACHE_SCHEMA_PATH.exists() else None
-    mtproto_text = CACHE_MTPROTO_PATH.read_text() if CACHE_MTPROTO_PATH.exists() else None
-    if api_text is None or mtproto_text is None or cached_layer is None or cached_layer < latest_layer:
-        api_text, mtproto_text = _fetch_and_cache_schema(latest_layer)
-        cached_layer = latest_layer
-    if api_text is None or mtproto_text is None:
-        raise RuntimeError("Unable to load official Telegram schema from the network or cache")
-    _load_schema(ext_module, api_text, mtproto_text, cached_layer)
-    threading.Thread(target=_background_update, args=(ext_module, on_layer, can_reload), daemon=True).start()
-    return cached_layer
+    cached = _startup_cache()
+    if cached is None:
+        layer = _latest_layer()
+        api_text, mtproto_text = _fetch_and_cache_schema(layer)
+        if api_text is None or mtproto_text is None:
+            raise RuntimeError("Unable to load official Telegram schema from the network or cache")
+        refresh_delay: float = REFRESH_INTERVAL
+    else:
+        api_text, mtproto_text, layer, refresh_delay = cached
+    _load_schema(ext_module, api_text, mtproto_text, layer)
+    threading.Thread(
+        target=_background_update, args=(ext_module, on_layer, can_reload, refresh_delay), daemon=True
+    ).start()
+    return layer
 
 
 def _background_update(
     ext_module: SchemaExtension,
     on_layer: Callable[[int], None] | None = None,
     can_reload: Callable[[], bool] | None = None,
+    delay: float = REFRESH_INTERVAL,
 ) -> None:
+    pending: tuple[str, str | None, int] | None = None
     while True:
-        time.sleep(REFRESH_INTERVAL)
+        time.sleep(delay)
+        delay = REFRESH_INTERVAL
         try:
-            layer = _latest_layer()
-            api_text, mtproto_text = _fetch_and_cache_schema(layer)
-            if api_text is None:
-                log.debug("No schema update available")
-                continue
+            if pending is None:
+                layer = _latest_layer()
+                api_text, mtproto_text = _fetch_and_cache_schema(layer)
+                if api_text is None:
+                    log.debug("No schema update available")
+                    continue
+            else:
+                api_text, mtproto_text, layer = pending
+                pending = None
             try:
                 current = ext_module.schema_info()
             except Exception:
                 current: Mapping[str, int] = {}
-            if int(current.get("layer", 0) or 0) == layer:
+            if int(current.get("layer", 0) or 0) >= layer:
                 log.debug("Official schema layer %s is already active", layer)
                 continue
             if callable(can_reload) and not can_reload():
-                log.info("Schema update cached; runtime reload deferred while RPCs are pending")
+                pending = api_text, mtproto_text, layer
+                delay = 5
                 continue
             try:
                 _load_schema(ext_module, api_text, mtproto_text, layer)

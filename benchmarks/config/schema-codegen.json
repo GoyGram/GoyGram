@@ -1,0 +1,69 @@
+{
+  "cpu": "2",
+  "repeats": 15,
+  "generators": [
+    {
+      "client": "GTG schema bundle 237",
+      "command": [
+        "/path/to/gtg-schema-packer"
+      ],
+      "cwd": "/path/to/gtg-layer-237-tl",
+      "output": "/path/to/gtg-layer-237-tl",
+      "artifacts": [
+        "builtin_bundle.dat"
+      ],
+      "env": {}
+    },
+    {
+      "client": "Grammers 0.12.0",
+      "command": [
+        "/path/to/grammers-build-script"
+      ],
+      "cwd": "/path/to/grammers-tl-types-0.12.0",
+      "output": "/path/to/generated-rust",
+      "artifacts": [
+        "generated_common.rs",
+        "generated_enums.rs",
+        "generated_types.rs",
+        "generated_functions.rs"
+      ],
+      "env": {
+        "OUT_DIR": "/path/to/generated-rust"
+      }
+    },
+    {
+      "client": "Telethon 1.46.0",
+      "command": [
+        "/path/to/bench-venv/bin/python",
+        "-B",
+        "gentl.py"
+      ],
+      "cwd": "/path/to/telethon-v1.46.0",
+      "output": "/path/to/telethon-v1.46.0",
+      "artifacts": [
+        "telethon/tl/alltlobjects.py",
+        "telethon/tl/functions/messages.py",
+        "telethon/tl/types/messages.py",
+        "telethon/errors/rpcerrorlist.py"
+      ],
+      "env": {}
+    },
+    {
+      "client": "Teleproto 1.236.0",
+      "command": [
+        "node",
+        "/path/to/ts-node/dist/bin.js",
+        "--transpile-only",
+        "teleproto_generator/generate.ts"
+      ],
+      "cwd": "/path/to/teleproto-v1.236.0",
+      "output": "/path/to/teleproto-v1.236.0",
+      "artifacts": [
+        "teleproto/tl/generated/api.js",
+        "teleproto/tl/generated/api.d.ts",
+        "teleproto/tl/generated/schema.js"
+      ],
+      "env": {}
+    }
+  ]
+}

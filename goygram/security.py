@@ -23,7 +23,13 @@ from goygram.dc_fetcher import get_dynamic_dc_config, pick_dc_endpoint, pick_rea
 from goygram.errors import GoyGramError
 from goygram.logging import get_logger
 
+class _VaultCipher(Protocol):
+    def encrypt(self, nonce: bytes, plaintext: bytes, aad: bytes) -> bytes: ...
+    def decrypt(self, nonce: bytes, ciphertext: bytes, aad: bytes) -> bytes: ...
+
+
 class _Extension(Protocol):
+    def AesGcmContext(self, key: bytes) -> _VaultCipher: ...
     def aes_gcm_encrypt(self, key: bytes, nonce: bytes, plaintext: bytes, aad: bytes) -> bytes: ...
     def aes_gcm_decrypt(self, key: bytes, nonce: bytes, ciphertext: bytes, aad: bytes) -> bytes: ...
     def serialize_constructor(self, name: str, args: Mapping[str, Any]) -> bytes: ...
@@ -94,26 +100,32 @@ def _vault_env_key() -> bytes | None:
     return None
 
 
-def vault_master() -> bytes:
+def _vault_master_with_source() -> tuple[bytes, bool]:
     env_key = _vault_env_key()
     if env_key is not None:
-        return env_key
-    return hashlib.sha256(_get_machine_id().encode()).digest()
+        return env_key, False
+    return hashlib.sha256(_get_machine_id().encode()).digest(), True
+
+
+def vault_master() -> bytes:
+    return _vault_master_with_source()[0]
 
 
 @lru_cache(maxsize=64)
-def _pbkdf2_key(master: bytes, salt: bytes) -> bytes:
-    return hashlib.pbkdf2_hmac("sha256", master, salt, 600000, dklen=32)
+def _pbkdf2_key(master: bytes, salt: bytes) -> _VaultCipher:
+    key = hashlib.pbkdf2_hmac("sha256", master, salt, 600000, dklen=32)
+    return _extension().AesGcmContext(key)
 
 
-def _derive_vault_key_v3(salt: bytes | None = None) -> tuple[bytes, bytes]:
+def _derive_vault_key_v3(salt: bytes | None = None) -> tuple[_VaultCipher, bytes, bool]:
     if salt is None:
         salt = _secrets.token_bytes(16)
-    return _pbkdf2_key(vault_master(), salt), salt
+    master, machine_derived = _vault_master_with_source()
+    return _pbkdf2_key(master, salt), salt, machine_derived
 
 
-def _legacy_vault_keys(session_name: str, salt: bytes, version: int) -> list[bytes]:
-    keys: list[bytes] = []
+def _legacy_vault_keys(session_name: str, salt: bytes, version: int) -> list[bytes | _VaultCipher]:
+    keys: list[bytes | _VaultCipher] = []
     env_key = _vault_env_key()
     if env_key is not None:
         keys.append(env_key)
@@ -126,33 +138,44 @@ def _legacy_vault_keys(session_name: str, salt: bytes, version: int) -> list[byt
 
 
 def _encrypt_vault_data(data: bytes, session_name: str, salt: bytes | None = None) -> bytes:
-    key, salt = _derive_vault_key_v3(salt)
+    cipher, salt, _ = _derive_vault_key_v3(salt)
     nonce = _secrets.token_bytes(12)
-    ciphertext = _extension().aes_gcm_encrypt(key, nonce, data, b"")
+    ciphertext = cipher.encrypt(nonce, data, b"")
     return VAULT_MAGIC_V3 + salt + nonce + ciphertext
 
 
-def _decrypt_vault_data(raw: bytes, session_name: str) -> bytes:
+def _open_vault_data(raw: bytes, session_name: str) -> tuple[bytes, bool]:
+    candidates: list[tuple[bytes | _VaultCipher, bool]]
     if raw.startswith(VAULT_MAGIC_V3):
         salt, nonce, ciphertext = raw[4:20], raw[20:32], raw[32:]
-        keys = [_derive_vault_key_v3(salt)[0]]
-    elif raw.startswith(VAULT_MAGIC):
-        salt, nonce, ciphertext = raw[4:20], raw[20:32], raw[32:]
-        keys = _legacy_vault_keys(session_name, salt, 2)
+        cipher, _, machine_derived = _derive_vault_key_v3(salt)
+        candidates = [(cipher, machine_derived)]
     else:
-        salt, nonce, ciphertext = raw[:16], raw[16:28], raw[28:]
-        keys = _legacy_vault_keys(session_name, salt, 1)
-    for key in keys:
+        if raw.startswith(VAULT_MAGIC):
+            salt, nonce, ciphertext = raw[4:20], raw[20:32], raw[32:]
+            version = 2
+        else:
+            salt, nonce, ciphertext = raw[:16], raw[16:28], raw[28:]
+            version = 1
+        candidates = [(key, not isinstance(key, bytes)) for key in _legacy_vault_keys(session_name, salt, version)]
+    for key, machine_derived in candidates:
         try:
-            return _extension().aes_gcm_decrypt(key, nonce, ciphertext, b"")
+            if isinstance(key, bytes):
+                return _extension().aes_gcm_decrypt(key, nonce, ciphertext, b""), machine_derived
+            return key.decrypt(nonce, ciphertext, b""), machine_derived
         except Exception:
             continue
     raise ValueError("vault does not open with any known key derivation")
 
 
+def _decrypt_vault_data(raw: bytes, session_name: str) -> bytes:
+    return _open_vault_data(raw, session_name)[0]
+
+
 def _reuse_salt(path: Path) -> bytes | None:
     try:
-        head = path.read_bytes()[:20]
+        with path.open("rb", buffering=0) as handle:
+            head = handle.read(20)
     except OSError:
         return None
     if len(head) == 20 and head.startswith(VAULT_MAGIC_V3):
@@ -182,17 +205,20 @@ def _write_vault(path: Path, payload: dict[str, Any], session_name: str) -> None
         raise
 
 
-def _read_vault(path: Path, session_name: str) -> dict[str, Any] | None:
+def _read_vault(path: Path, session_name: str, *, warn_machine: bool = True) -> dict[str, Any] | None:
     raw = path.read_bytes()
     if not raw:
         return None
     if raw[0] == 0x7B:
         raise ValueError(f"Plaintext vault {path.name} is not accepted")
     try:
-        plain = _decrypt_vault_data(raw, session_name)
-        return json.loads(plain.decode())
+        plain, machine_derived = _open_vault_data(raw, session_name)
+        data = json.loads(plain.decode())
     except Exception as e:
         raise ValueError(f"Cannot decrypt vault {path.name}") from e
+    if warn_machine and machine_derived and isinstance(data, dict):
+        log.warning("Vault %s opened with a machine-derived key. Anyone with the vault and this host's machine ID can decrypt it. Re-encrypt it with an explicitly configured GOYGRAM_VAULT_KEY.", path.name)
+    return cast(dict[str, Any] | None, data)
 
 
 def _zeroize_and_remove(path: Path) -> None:
@@ -1080,7 +1106,7 @@ async def bootstrap_session(app: Any | None = None, api_id: int | str | None = N
                     result = await _mt_bot_auth_flow(app, vault, session_name=name, api_id=int(str(bot_api_id).strip()), api_hash=str(bot_api_hash).strip(), bot_token=str(bot_token).strip())
                     if not result:
                         raise RuntimeError("bot authorization did not complete")
-                    fresh = _read_vault(vault, Path(name).name)
+                    fresh = _read_vault(vault, Path(name).name, warn_machine=False)
                     if isinstance(fresh, dict):
                         session.data = fresh
                     return result
@@ -1144,7 +1170,7 @@ async def bootstrap_session(app: Any | None = None, api_id: int | str | None = N
         result = await _mt_auth_flow(app, vault, session_name=name, api_id=api_id, api_hash=api_hash)
     if vault.exists() and vault.stat().st_size > 0:
         try:
-            session.data = _read_vault(vault, Path(name).name) or session.data
+            session.data = _read_vault(vault, Path(name).name, warn_machine=False) or session.data
         except Exception:
             pass
     if getattr(app, "mt", None) is not None:
