@@ -1,0 +1,13 @@
+{
+  "datasets": [
+    {
+      "name": "Seven-SDK fresh MTProto",
+      "kind": "cold",
+      "input": "benchmarks/results/mtproto-v0.8.37-matrix.json.gz",
+      "failures": "benchmarks/results/mtproto-v0.8.37-matrix-failures.json",
+      "candidate": "GoyGram v0.8.37",
+      "expected_repeats": 15,
+      "include_process_wall": true
+    }
+  ]
+}

@@ -17,7 +17,7 @@ All 180 SDK batches completed, validating 18,000 RPC responses with no discarded
 
 ## Reproduce
 
-Start in this directory on Linux with a CPython 3.13 virtual environment at `.venv`, install the GoyGram wheel being tested, and stage the local layer-237 TL schema as `schema/builtin_api.tl` and `schema/builtin_mtproto.tl` (see [schema fixture reproduction](../cold/SCHEMA.md)). The recorded GoyGram wheel has package metadata 0.8.36 and is development commit `00770f6`; do not label it the PyPI wheel. Build the sibling Rust fixture and both Rust executables:
+Start in this directory on Linux with a CPython 3.13 virtual environment at `.venv`, install the GoyGram wheel being tested, and stage the local layer-237 TL schema as `schema/builtin_api.tl` and `schema/builtin_mtproto.tl` (see [schema fixture reproduction](../cold/SCHEMA.md)). The recorded wheel is GoyGram v0.8.37, built and installed with default settings. Build the sibling Rust fixture and both Rust executables:
 
 ```sh
 cargo build --locked --release --manifest-path ../cold/dc/Cargo.toml

@@ -1,0 +1,34 @@
+[
+  {
+    "accepted_calls": 0,
+    "client": "Gogram",
+    "delay_ms": 0,
+    "profile": "state",
+    "reason": "worker exit or timeout",
+    "repeat": 11
+  },
+  {
+    "accepted_calls": 0,
+    "client": "Gogram",
+    "delay_ms": 0,
+    "profile": "upload",
+    "reason": "SDK rejected authentication nonce hash",
+    "repeat": 6
+  },
+  {
+    "accepted_calls": 0,
+    "client": "Telethon / cryptg",
+    "delay_ms": 0,
+    "profile": "batch",
+    "reason": "SDK rejected authentication nonce hash",
+    "repeat": 5
+  },
+  {
+    "accepted_calls": 0,
+    "client": "Gogram",
+    "delay_ms": 20,
+    "profile": "batch",
+    "reason": "worker exit or timeout",
+    "repeat": 2
+  }
+]

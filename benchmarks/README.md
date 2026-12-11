@@ -23,6 +23,12 @@ With no added delay, the paired first-send advantage was **1.30×** on the proto
 
 [Live samples](results/mtproto-assembly-live.json.gz) · [Diagnostic samples](results/mtproto-assembly-diagnostic.json.gz) · [Paired results](results/mtproto-assembly-paired.json) · [Fixture and reproduction](mtproto/cold/README.md).
 
+The wider seven-SDK matrix completed **1,376 of 1,380 attempts** across seven workflows and two delay settings. Its protocol-clock comparisons recorded 59 wins, 0 losses, 0 practical ties, 15 inconclusive comparisons and 4 incomplete comparisons for GoyGram. Failed peers remain in the records.
+
+[Seven-SDK raw trials](results/mtproto-v0.8.37-matrix.json.gz) · [Failures](results/mtproto-v0.8.37-matrix-failures.json) · [Paired results](results/mtproto-v0.8.37-matrix-paired.json.gz).
+
+A separate [installed manylinux wheel check](results/mtproto-assembly-manylinux.json.gz) repeated the first send in 12 pairs: 24.88 vs 31.94 ms on the protocol clock, and 149.79 vs 36.91 ms for the whole process. The distribution did not use custom CPU flags.
+
 ## Established MTProto
 
 All 180 encrypted batches completed, with 18,000 verified RPC replies on newly authenticated single connections. No priming RPC. With 20 simultaneous requests and 20 ms added per reply, GoyGram reached **911 vs 780 RPC/s** (paired 1.16×) and median within-batch p95 was **21.91 vs 41.86 ms**. Concurrency 1 at the same delay was a practical throughput tie. With no added delay, Grammers won at concurrency 1 and 5; concurrency 20 was inconclusive. This test does not measure push updates or multiple accounts.

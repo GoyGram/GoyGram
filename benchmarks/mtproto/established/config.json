@@ -1,7 +1,7 @@
 {
   "fixture": "../cold/dc/target/release/goygram-bench-dc",
-  "fixture_cpu": "7",
-  "client_cpu": "3",
+  "fixture_cpu": "5",
+  "client_cpu": "2",
   "repeats": 15,
   "calls": 100,
   "delay_ms": [
@@ -15,7 +15,7 @@
   ],
   "adapters": [
     {
-      "label": "GoyGram",
+      "label": "GoyGram 0.8.37",
       "command": [
         "./.venv/bin/python",
         "goy.py",
