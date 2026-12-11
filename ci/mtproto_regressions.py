@@ -2,10 +2,11 @@ import asyncio
 import gzip
 import struct
 import unittest
-from hashlib import sha1
+from hashlib import sha1, sha256
 from unittest.mock import Mock, patch
 
-from goygram.protocol.tl_core import tl_bytes
+from goygram import ext
+from goygram.protocol.tl_core import kdf_msg, tl_bytes
 from goygram.transports.mtproto import MTNet
 
 
@@ -48,6 +49,49 @@ class FastPaths(unittest.IsolatedAsyncioTestCase):
         two = b"b" * 256
         self.assertEqual(self.net._authorization_key_id(one), sha1(one).digest()[-8:])
         self.assertEqual(self.net._authorization_key_id(two), sha1(two).digest()[-8:])
+
+    def test_native_seal_matches_previous_wire_bytes(self):
+        auth = bytes(range(256))
+        auth_id = sha1(auth).digest()[-8:]
+        salt, session = b"salt1234", b"session1"
+        for n in (0, 16, 1016, 131072):
+            body = b"x" * n
+            padding = b"p" * (12 + (-(32 + n + 12) % 16))
+            plaintext = salt + session + struct.pack("<qii", 16, 3, n) + body + padding
+            key_id = sha256(auth[88:120] + plaintext).digest()[8:24]
+            key, iv = kdf_msg(auth, key_id, True)
+            sealed = auth_id + key_id + ext.aes_ige_enc(plaintext, key, iv)
+            expected = struct.pack("<I", len(sealed)) + sealed
+            self.assertEqual(ext.mtproto_seal(auth, auth_id, salt, session, 16, 3, body, padding), expected)
+        with self.assertRaises(ValueError):
+            ext.mtproto_seal(auth, auth_id, salt, session, 16, 3, b"", b"x" * 16 + b"y")
+
+    def test_native_open_authenticates_session_and_body(self):
+        auth = bytes(range(256))
+        auth_id = sha1(auth).digest()[-8:]
+        session = b"session1"
+
+        def packet(body, length):
+            padding = b"p" * (12 + (-(32 + len(body) + 12) % 16))
+            plain = b"salt1234" + session + struct.pack("<qii", 17, 1, length) + body + padding
+            key_id = sha256(auth[96:128] + plain).digest()[8:24]
+            key, iv = kdf_msg(auth, key_id, False)
+            return auth_id + key_id + ext.aes_ige_enc(plain, key, iv)
+
+        wire = packet(b"data", 4)
+        self.assertEqual(ext.mtproto_open(wire, auth, auth_id, session), (17, 1, b"data"))
+        with self.assertRaisesRegex(ValueError, "session id"):
+            ext.mtproto_open(wire, auth, auth_id, b"session2")
+        with self.assertRaisesRegex(ValueError, "auth key id"):
+            ext.mtproto_open(wire, auth, bytes(8), session)
+        with self.assertRaisesRegex(ValueError, "msg_key"):
+            ext.mtproto_open(wire[:-1] + bytes([wire[-1] ^ 1]), auth, auth_id, session)
+        with self.assertRaisesRegex(ValueError, "body length"):
+            ext.mtproto_open(packet(b"data", -1), auth, auth_id, session)
+        with self.assertRaisesRegex(ValueError, "body length"):
+            ext.mtproto_open(packet(b"data", 10000), auth, auth_id, session)
+        with self.assertRaisesRegex(ValueError, "packet length"):
+            ext.mtproto_open(wire[:-1], auth, auth_id, session)
 
     async def test_cancel_after_retry_removes_remapped_pending_entry(self):
         self.net.auth_key = b"k" * 256

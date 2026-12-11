@@ -53,7 +53,7 @@ def _parse_migrate(exc: BaseException) -> tuple[str, int] | None:
         return ("export", int(match.group(2)))
     return None
 
-from goygram.protocol.tl_core import IntermediateTransport, MTCodec, MTMessage, MsgIdGen, Reader, build_msg_container, factorize, kdf, kdf_msg, rsa_pad_encrypt
+from goygram.protocol.tl_core import IntermediateTransport, MTCodec, MTMessage, MsgIdGen, Reader, build_msg_container, factorize, kdf, rsa_pad_encrypt
 
 try:
     from goygram import ext as rx
@@ -67,8 +67,8 @@ class _Rx(Protocol):
     def deserialize_constructor(self, data: bytes) -> dict[str, Any] | list[object]: ...
     def aes_ige_enc(self, data: bytes, key: bytes, iv: bytes) -> bytes: ...
     def aes_ige_dec(self, data: bytes, key: bytes, iv: bytes) -> bytes: ...
-    def aes_ige_enc_prefixed(self, data: bytes, key: bytes, iv: bytes, prefix: bytes) -> bytes: ...
-    def aes_ige_dec_from(self, data: bytes, key: bytes, iv: bytes, offset: int) -> bytes: ...
+    def mtproto_seal(self, auth: bytes, auth_key_id: bytes, salt: bytes, session_id: bytes, msg_id: int, seq: int, body: bytes, padding: bytes) -> bytes: ...
+    def mtproto_open(self, packet: bytes, auth: bytes, auth_key_id: bytes, session_id: bytes) -> tuple[int, int, bytes]: ...
 
 
 class _PendingContainer(TypedDict):
@@ -1362,31 +1362,10 @@ class MTNet:
             return
         if len(pkt) < 24:
             return
-        expected_key_id = self._authorization_key_id(self.auth_key)
-        if pkt[:8] != expected_key_id:
-            log.warning("MTProto packet rejected: auth key id mismatch")
-            return
-        msg_key = pkt[8:24]
-        if (len(pkt) - 24) % 16:
-            log.warning("MTProto packet rejected: encrypted length is not aligned")
-            return
         try:
-            aes_key, aes_iv = kdf_msg(self.auth_key, msg_key, False)
-            dec = _require_rx().aes_ige_dec_from(pkt, aes_key, aes_iv, 24)
-            digest = sha256(self.auth_key[96:128])
-            digest.update(dec)
-            if digest.digest()[8:24] != msg_key:
-                log.warning("MTProto packet rejected: msg_key mismatch")
-                return
-            sid, msg_id, _seq, ln = struct.unpack_from("<8x8sqii", dec)
-            if ln < 0 or ln > len(dec) - 32:
-                raise ValueError("unexpected eof or invalid length")
-            msg = dec[32:32 + ln]
-        except Exception as exc:
+            msg_id, _seq, msg = _require_rx().mtproto_open(pkt, self.auth_key, self._authorization_key_id(self.auth_key), self.session_id)
+        except ValueError as exc:
             log.warning("MTProto packet rejected: %s", exc)
-            return
-        if sid != self.session_id:
-            log.warning("MTProto packet rejected: session id mismatch")
             return
         def _consume(inner: bytes, inner_id: int | None = None, seq: int = 0) -> None:
             if len(inner) < 4:
@@ -2215,18 +2194,9 @@ class MTNet:
         return container_msg_id
 
     def _pack_encrypted(self, auth_key: bytes, msg_id: int, seq_no: int, body: bytes) -> bytes:
-        header = self.server_salt + self.session_id + struct.pack("<qii", msg_id, seq_no, len(body))
-        padding_len = 12 + (-(len(header) + len(body) + 12) % 16)
-        plaintext = b"".join((header, body, secrets.token_bytes(padding_len)))
-        if len(plaintext) < 1024:
-            digest = sha256(auth_key[88:120] + plaintext)
-        else:
-            digest = sha256(auth_key[88:120])
-            digest.update(plaintext)
-        msg_key = digest.digest()[8:24]
-        aes_key, aes_iv = kdf_msg(auth_key, msg_key, True)
-        prefix = self._authorization_key_id(auth_key) + msg_key
-        return self.pack(_require_rx().aes_ige_enc_prefixed(plaintext, aes_key, aes_iv, prefix))
+        padding_len = 12 + (-(32 + len(body) + 12) % 16)
+        padding = secrets.token_bytes(padding_len)
+        return _require_rx().mtproto_seal(auth_key, self._authorization_key_id(auth_key), self.server_salt, self.session_id, msg_id, seq_no, body, padding)
 
     async def _resend_container(self, container_msg_id:int, saved_objs:list[dict[str,Any]], sub_msg_ids:list[int])->None:
         try:
@@ -2345,6 +2315,9 @@ class MTNet:
             await asyncio.gather(*(sender.close() for sender in senders), return_exceptions=True)
 
     async def ensure_reader(self) -> None:
+        task = self.reader_task
+        if task is not None and not task.done():
+            return
         async with self._reader_lock:
             if self.reader_task is None or self.reader_task.done():
                 self.stop_ev.clear()

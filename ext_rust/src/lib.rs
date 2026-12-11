@@ -13,6 +13,8 @@ use std::mem::MaybeUninit;
 use std::sync::{Arc, RwLock};
 
 mod aes_ige;
+mod mtproto_packet;
+use mtproto_packet::{mtproto_open, mtproto_seal};
 use aes_ige::{AesIge, Schedule};
 
 struct Schema {
@@ -891,6 +893,8 @@ fn ext(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(dumps, m)?)?;
     m.add_function(wrap_pyfunction!(loads, m)?)?;
     m.add_function(wrap_pyfunction!(aes_ige_enc, m)?)?;
+    m.add_function(wrap_pyfunction!(mtproto_seal, m)?)?;
+    m.add_function(wrap_pyfunction!(mtproto_open, m)?)?;
     m.add_function(wrap_pyfunction!(aes_ige_fast_path, m)?)?;
     m.add_function(wrap_pyfunction!(aes_ige_dec, m)?)?;
     m.add_function(wrap_pyfunction!(aes_ige_enc_prefixed, m)?)?;
