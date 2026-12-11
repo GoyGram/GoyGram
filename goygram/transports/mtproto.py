@@ -1,6 +1,6 @@
 # CopyLeft 2026 github.com/sepiol026-wq | telegram:@goymods. Licensed under AGPLv3.
 from __future__ import annotations
-import asyncio, hashlib, inspect, json, os, secrets, struct, tempfile, time, urllib.parse, logging
+import asyncio, hashlib, inspect, io, json, os, secrets, struct, tempfile, time, urllib.parse, logging
 from contextlib import suppress
 from hashlib import sha1, sha256
 from pathlib import Path
@@ -9,6 +9,7 @@ from typing import Any, Literal, Protocol, TYPE_CHECKING, TypedDict, cast
 from goygram.errors import ChannelNotFoundError, ConnectionClosedError, FileReferenceExpiredError, FloodWaitError, GoyGramError, RPCError
 from goygram.api.types import mtname
 from goygram.core.bus import Bus
+from goygram.transports.upload import read_upload_part, validate_upload_part_size
 import re as _re
 
 log = logging.getLogger("goygram.mtproto")
@@ -80,7 +81,6 @@ class _Rx(Protocol):
     def aes_ige_dec(self, data: bytes, key: bytes, iv: bytes) -> bytes: ...
     def mtproto_seal(self, auth: bytes, auth_key_id: bytes, salt: bytes, session_id: bytes, msg_id: int, seq: int, body: bytes, padding: bytes) -> bytes: ...
     def mtproto_seal_rpc(self, auth: bytes, auth_key_id: bytes, salt: bytes, session_id: bytes, msg_id: int, seq: int, method: str, args: dict[str, Any], random_padding: bytes) -> bytes: ...
-    def mtproto_open(self, packet: bytes, auth: bytes, auth_key_id: bytes, session_id: bytes) -> tuple[int, int, bytes]: ...
     def mtproto_open_frames(self, data: bytes, auth: bytes, auth_key_id: bytes, session_id: bytes) -> tuple[int, list[tuple[int, int, int | None, bool, bytes]], int]: ...
 
 
@@ -1287,14 +1287,6 @@ class MTNet:
     def _entity_touch(self, key: tuple[str, int]) -> None:
         self._entity_atime[key] = time.monotonic()
 
-    def _entity_pinned(self, kind: str, entity: dict[str, Any]) -> bool:
-        uid = entity.get("id")
-        if not isinstance(uid, int):
-            return False
-        if kind == "user" and uid == getattr(self, "self_id", None):
-            return True
-        return bool(self._entity_weights.get((kind, uid)))
-
     def snapshot_entity_cache(self) -> dict[str, Any]:
         users: list[dict[str, Any]] = []
         chats: list[dict[str, Any]] = []
@@ -1410,18 +1402,6 @@ class MTNet:
             return r.tl_string()
         except (IndexError, struct.error, UnicodeError, ValueError):
             return None
-
-    def _handle_encrypted_packet(self, pkt:bytes)->None:
-        if not self.auth_key or rx is None:
-            return
-        if len(pkt) < 24:
-            return
-        try:
-            msg_id, _seq, msg = _require_rx().mtproto_open(pkt, self.auth_key, self._authorization_key_id(self.auth_key), self.session_id)
-        except ValueError as exc:
-            log.warning("MTProto packet rejected: %s", exc)
-            return
-        self._consume_message(msg, msg_id, _seq)
 
     def _track_message(self, inner_id: int, seq: int, cid: int) -> bool:
         if seq & 1:
@@ -1646,21 +1626,6 @@ class MTNet:
             return
         if cid == 0x62d6b459:
             return
-            try:
-                _flags = rm.i32()
-                _msg_id = rm.i32()
-                _pts = rm.i32()
-                _pts_count = rm.i32()
-                _date = rm.i32()
-                if _flags & (1 << 2):
-                    _ = rm.tl_bytes()
-                if _flags & (1 << 9):
-                    _cnt = rm.i32()
-                    for _ in range(_cnt):
-                        _ = rm.i32() if rm.i32() else None
-            except Exception:
-                pass
-            return
         try:
             decoded = _require_rx().deserialize_constructor(inner)
             if isinstance(decoded, dict) and str(decoded.get("_", "")).startswith("update"):
@@ -1882,7 +1847,9 @@ class MTNet:
                 entity = self.entity_usernames.get(username)
             if entity is None:
                 raise ValueError('username resolution returned no entity')
-        if isinstance(chat_id, int) and chat_id > 0 and chat_id != getattr(self, "self_id", None):
+        if isinstance(chat_id, str) and chat_id.lstrip("-").isdigit():
+            chat_id = int(chat_id)
+        if isinstance(chat_id, int) and chat_id > 0 and chat_id != getattr(self, "self_id", None) and not obj.get("access_hash"):
             entity = self.entities.get(("user", chat_id))
             if entity is None:
                 refreshed = await self.call(
@@ -1914,32 +1881,6 @@ class MTNet:
         self._ingest_entities(cast(dict[str, Any], body))
         entity = self.entities.get(("chat", channel_id))
         return bool(isinstance(entity, dict) and entity.get("access_hash"))
-
-    def _resolve_channel(self, obj:dict[str,Any])->bytes:
-        chat_id = obj.get('chat_id') or obj.get('channel')
-        access_hash = obj.get('access_hash', 0)
-        if isinstance(chat_id, bytes):
-            return chat_id
-        if isinstance(chat_id, int):
-            if chat_id < 0:
-                raw = -chat_id
-                if raw > 1000000000000:
-                    channel_id = raw - 1000000000000
-                else:
-                    channel_id = raw
-            else:
-                channel_id = chat_id
-            return bytes(_require_rx().serialize_constructor('inputChannel', {'channel_id': channel_id, 'access_hash': int(access_hash)}))
-        raise ValueError('channel peer requires an integer channel_id and a non-zero access_hash')
-
-    def _resolve_user(self, obj:dict[str,Any])->bytes:
-        user_id = obj.get('user_id')
-        access_hash = obj.get('access_hash', 0)
-        if user_id is None or (isinstance(user_id, str) and user_id in ('self', 'me')):
-            return bytes(_require_rx().serialize_constructor('inputUserSelf', {}))
-        if isinstance(user_id, bytes):
-            return user_id
-        return bytes(_require_rx().serialize_constructor('inputUser', {'user_id': int(user_id), 'access_hash': int(access_hash)}))
 
     def _wrap_init_query(self, api_id:int, query:bytes)->bytes:
         if rx is None: raise RuntimeError('rx (goygram.ext) is not available')
@@ -2060,45 +2001,47 @@ class MTNet:
             self._annotate_short_sent(item, chat_id, message_text)
 
     async def upload_file(self, source: Any, *, file_name: str | None = None, part_size: int = 524288, progress: Any = None, concurrency: int = 4) -> dict[str, Any]:
-        if part_size < 1024 or part_size > 524288 or part_size % 1024:
-            raise ValueError("part_size must be a multiple of 1024 between 1024 and 524288")
+        validate_upload_part_size(part_size)
         if not 1 <= concurrency <= 16:
             raise ValueError("concurrency must be between 1 and 16")
         close_source = False
         if isinstance(source, (str, os.PathLike)):
             path = Path(os.fsdecode(cast("str | os.PathLike[str] | os.PathLike[bytes]", source)))
             handle = path.open("rb")
-            close_source = True
             file_name = file_name or path.name
+            close_source = True
+        elif isinstance(source, (bytes, bytearray, memoryview)):
+            handle = io.BytesIO(bytes(cast(Sequence[int], source)))
+            close_source = True
         else:
             handle = source
-            file_name = file_name or "file"
+        file_name = file_name or "file"
         file_id = secrets.randbits(63)
         parts = 0
-        md5 = hashlib.new("md5")
-        total_size = 0
-        if isinstance(source, (str, os.PathLike)):
-            try:
-                total_size = Path(os.fsdecode(cast("str | os.PathLike[str] | os.PathLike[bytes]", source))).stat().st_size
-            except OSError:
-                total_size = 0
         sent = 0
+        total_read = 0
+        total_size: int | None = None
+        md5 = hashlib.new("md5")
         pending: set[asyncio.Task[int]] = set()
+        big = False
 
-        async def upload_part(index: int, chunk: bytes) -> int:
-            result = await self.call("upload.saveFilePart", file_id=file_id, file_part=index, bytes=chunk)
+        async def upload_part(index: int, chunk: bytes, count: int | None) -> int:
+            if big:
+                result = await self.call("upload.saveBigFilePart", file_id=file_id, file_part=index, file_total_parts=count, bytes=chunk)
+            else:
+                result = await self.call("upload.saveFilePart", file_id=file_id, file_part=index, bytes=chunk)
             if result.get("ok") is False or result.get("result") is False or result.get("result") == {"_": "boolFalse"}:
-                raise RuntimeError("upload.saveFilePart failed")
+                method = "upload.saveBigFilePart" if big else "upload.saveFilePart"
+                raise RuntimeError(f"{method} failed")
             return len(chunk)
 
         async def report_progress(size: int) -> None:
             nonlocal sent
             sent += size
-            if progress is not None:
-                if inspect.iscoroutinefunction(progress):
-                    await progress(sent, total_size or sent)
-                else:
-                    progress(sent, total_size or sent)
+            if progress is not None and size:
+                result = progress(sent, total_size or sent)
+                if inspect.isawaitable(result):
+                    await result
 
         async def collect_ready() -> None:
             ready, _ = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
@@ -2108,17 +2051,43 @@ class MTNet:
                 await report_progress(size)
 
         try:
+            if getattr(handle, "seekable", lambda: False)():
+                current = handle.tell()
+                try:
+                    total_size = int(handle.seek(0, os.SEEK_END) - current)
+                finally:
+                    handle.seek(current)
+            if total_size is not None and total_size <= 0:
+                raise ValueError("cannot upload an empty file")
+            big = total_size is None or total_size > 10 * 1024 * 1024
+            known_parts = (total_size + part_size - 1) // part_size if total_size is not None else None
             while True:
                 if len(pending) >= concurrency:
                     await collect_ready()
-                chunk = handle.read(part_size)
-                if not chunk:
+                chunk = read_upload_part(handle, part_size)
+                if not chunk and not parts:
+                    raise ValueError("cannot upload an empty file")
+                total_read += len(chunk)
+                if not big:
+                    md5.update(chunk)
+                if total_size is None and len(chunk) < part_size:
+                    while pending:
+                        await collect_ready()
+                    count = parts + bool(chunk)
+                    total_size = total_read
+                    await report_progress(await upload_part(parts, chunk, count))
+                    parts = count
                     break
-                md5.update(chunk)
+                if total_size is not None:
+                    if total_read > total_size or (len(chunk) < part_size and total_read != total_size):
+                        raise ValueError("upload source size changed while reading")
+                    if not chunk:
+                        break
+                count = known_parts if known_parts is not None else -1
                 if concurrency == 1:
-                    await report_progress(await upload_part(parts, chunk))
+                    await report_progress(await upload_part(parts, chunk, count))
                 else:
-                    pending.add(asyncio.create_task(upload_part(parts, chunk)))
+                    pending.add(asyncio.create_task(upload_part(parts, chunk, count)))
                 parts += 1
             while pending:
                 await collect_ready()
@@ -2129,7 +2098,7 @@ class MTNet:
                 await asyncio.gather(*pending, return_exceptions=True)
             if close_source:
                 handle.close()
-        return {"id": file_id, "parts": parts, "name": file_name, "md5": md5.hexdigest()}
+        return {"id": file_id, "parts": parts, "name": file_name, "md5": md5.hexdigest() if not big else "", "big": big}
 
     async def refresh_file_reference(self, source: Any, location: dict[str, Any]) -> dict[str, Any]:
         document: dict[str, Any] | None = None
@@ -2227,56 +2196,50 @@ class MTNet:
             os.replace(temp_path, target)
         return total
 
-    async def send_container(self, calls:list[tuple[str,dict[str,Any]]])->int:
+    async def send_container(self, calls: list[tuple[str, dict[str, Any]]]) -> int:
+        if not 1 <= len(calls) <= 1024:
+            raise ValueError("a container requires 1–1024 messages")
         await self.ensure_auth_key()
-        if rx is None:
-            raise RuntimeError('rx (goygram.ext._ext) is not available; cannot encrypt')
-        loop = asyncio.get_running_loop()
-        sub_ids:list[int] = []
-        saved_objs:list[dict[str,Any]] = []
-        bodies:list[bytes] = []
-        for act, kw in calls:
-            obj:dict[str,Any] = {'act': act}
-            obj.update({k: v for k, v in kw.items() if v is not None})
-            sub_id = self.msg_ids.next()
-            fut:asyncio.Future[dict[str,Any]] = loop.create_future()
-            self.pending[sub_id] = (fut, obj)
-            sub_ids.append(sub_id)
-            saved_objs.append(obj)
-        for obj in saved_objs:
-            body = self._build_body(obj.get('act', ''), obj)
-            bodies.append(body)
-        seq_list:list[int] = []
-        for _ in bodies:
-            self.seq += 1
-            seq_list.append(self.seq * 2 - 1)
-        container_body = build_msg_container([(sid, seq, body) for sid, seq, body in zip(sub_ids, seq_list, bodies)])
-        api_id = None
-        for _, kw in calls:
-            if kw.get('api_id'):
-                api_id = int(kw['api_id'])
-                break
-        if api_id is None:
-            api_id = self.api_id
-        if api_id is not None:
-            self.api_id = int(api_id)
-        if not self._init_done and self.api_id:
-            container_body = self._wrap_init_query(self.api_id, container_body)
-            self._init_done = True
-        self.seq += 1
-        outer_seq_no = self.seq * 2 - 1
-        container_msg_id = self.msg_ids.next()
-        auth_key = self.auth_key
-        writer = self.wr
+        auth_key, writer = self.auth_key, self.wr
         if auth_key is None or writer is None:
             raise ConnectionClosedError("MTProto transport is not ready")
-        pkt = self._pack_encrypted(auth_key, container_msg_id, outer_seq_no, container_body)
-        log.debug('[TX] container packet sent, message_count=%s', len(sub_ids))
-        writer.write(pkt)
-        await writer.drain()
-        self.pending[container_msg_id] = {'type': 'container', 'msg_ids': sub_ids}
-        self._pending_containers.add(container_msg_id)
-        return container_msg_id
+        loop = asyncio.get_running_loop()
+        saved = [dict(kw, act=act) for act, kw in calls]
+        first_api_id = next((int(kw["api_id"]) for _, kw in calls if kw.get("api_id")), self.api_id)
+        if first_api_id is not None:
+            self.api_id = first_api_id
+        start = self.seq
+        sub_ids = [self.msg_ids.next() for _ in calls]
+        container_id = self.msg_ids.next()
+        packet, initialized = self._build_container_packet(auth_key, container_id, sub_ids, saved)
+        for req, obj in zip(sub_ids, saved):
+            self.pending[req] = (loop.create_future(), obj)
+        self.pending[container_id] = {"type": "container", "msg_ids": sub_ids}
+        self._pending_containers.add(container_id)
+        try:
+            writer.write(packet)
+            self.seq = start + len(sub_ids)
+            if initialized:
+                self._init_done = True
+            await writer.drain()
+        except BaseException:
+            self.pending.pop(container_id, None)
+            self._pending_containers.discard(container_id)
+            for req in sub_ids:
+                entry = self.pending.pop(req, None)
+                if isinstance(entry, tuple) and not entry[0].done():
+                    entry[0].cancel()
+            raise
+        return container_id
+
+    def _build_container_packet(self, auth_key: bytes, container_id: int, sub_ids: list[int], saved: list[dict[str, Any]]) -> tuple[bytes, bool]:
+        bodies = [self._build_body(obj["act"], obj) for obj in saved]
+        initialized = not self._init_done and bool(self.api_id)
+        if initialized and self.api_id is not None:
+            bodies[0] = self._wrap_init_query(self.api_id, bodies[0])
+        start = self.seq
+        body = build_msg_container([(req, (start + offset) * 2 + 1, chunk) for offset, (req, chunk) in enumerate(zip(sub_ids, bodies))])
+        return self._pack_encrypted(auth_key, container_id, (start + len(sub_ids)) * 2, body), initialized
 
     def _pack_encrypted(self, auth_key: bytes, msg_id: int, seq_no: int, body: bytes) -> bytes:
         padding_len = 12 + (-(32 + len(body) + 12) % 16)
@@ -2286,29 +2249,14 @@ class MTNet:
     async def _resend_container(self, container_msg_id:int, saved_objs:list[dict[str,Any]], sub_msg_ids:list[int])->None:
         try:
             await self.ensure_auth_key()
-            if rx is None:
-                raise RuntimeError('rx (goygram.ext._ext) is not available; cannot encrypt')
-            bodies:list[bytes] = []
-            for obj in saved_objs:
-                body = self._build_body(obj.get('act', ''), obj)
-                bodies.append(body)
-            seq_list:list[int] = []
-            for _ in bodies:
-                self.seq += 1
-                seq_list.append(self.seq * 2 - 1)
-            container_body = build_msg_container([(sid, seq, body) for sid, seq, body in zip(sub_msg_ids, seq_list, bodies)])
-            if not self._init_done and self.api_id:
-                container_body = self._wrap_init_query(self.api_id, container_body)
-                self._init_done = True
-            self.seq += 1
-            outer_seq_no = self.seq * 2 - 1
-            auth_key = self.auth_key
-            writer = self.wr
+            auth_key, writer = self.auth_key, self.wr
             if auth_key is None or writer is None:
                 raise ConnectionClosedError("MTProto transport is not ready")
-            pkt = self._pack_encrypted(auth_key, container_msg_id, outer_seq_no, container_body)
-            log.debug('[TX] resend container msg_ids=%s', sub_msg_ids)
-            writer.write(pkt)
+            packet, initialized = self._build_container_packet(auth_key, container_msg_id, sub_msg_ids, saved_objs)
+            writer.write(packet)
+            self.seq += len(sub_msg_ids)
+            if initialized:
+                self._init_done = True
             await writer.drain()
         except Exception as e:
             log.error('Resend container failed for container_msg_id=%s: %r', container_msg_id, e)
@@ -2554,54 +2502,49 @@ class MTNet:
     async def call_dc(self, dc_id: int, act: str, **kw: Any) -> dict[str, Any]:
         from goygram.dc_fetcher import get_dynamic_dc_config, pick_reachable_dc
         dc_id = int(dc_id)
-        endpoint = pick_reachable_dc(get_dynamic_dc_config(), preferred_dc=dc_id)
-        if endpoint.host == self.host and endpoint.port == self.port:
-            return await self.call(act, _on_dc=True, **kw)
         if not hasattr(self, "_dc_senders"):
             self._dc_senders: dict[int, MTNet] = {}
             self._dc_locks: dict[int, asyncio.Lock] = {}
+        visited: set[int] = set()
+        while True:
+            visited.add(dc_id)
+            endpoint = pick_reachable_dc(get_dynamic_dc_config(), preferred_dc=dc_id)
+            if endpoint.host == self.host and endpoint.port == self.port:
+                return await self.call(act, _on_dc=True, **kw)
+            try:
+                return await self._call_aux_dc(dc_id, endpoint, act, kw)
+            except GoyGramError as exc:
+                migration = _parse_migrate(exc)
+                if migration is None:
+                    raise
+                scope, target = migration
+                if scope == "home" and target == self._preferred_dc:
+                    return await self.call(act, _on_dc=True, **kw)
+                if target in visited or len(visited) >= 4:
+                    raise
+                if scope == "home" and self._check_is_bot():
+                    await self._switch_home_dc(target)
+                    return await self.call(act, _on_dc=True, **kw)
+                dc_id = target
+
+    async def _call_aux_dc(self, dc_id: int, endpoint: Any, act: str, kw: dict[str, Any]) -> dict[str, Any]:
         lock = self._dc_locks.setdefault(dc_id, asyncio.Lock())
         for attempt in range(2):
             async with lock:
                 sender = self._dc_senders.get(dc_id)
-                if sender is None or getattr(sender, "wr", None) is None:
-                    try:
-                        sender = await self._open_dc(dc_id, endpoint)
-                        self._dc_senders[dc_id] = sender
-                    except GoyGramError as exc:
-                        kind = _parse_migrate(exc)
-                        if kind is not None:
-                            if kind[0] == "home" and (kind[1] == self._preferred_dc or (endpoint.host == self.host and endpoint.port == self.port)):
-                                return await self.call(act, _on_dc=True, **kw)
-                            if kind[0] == "home" and self._check_is_bot():
-                                await self._switch_home_dc(kind[1])
-                                return await self.call(act, _on_dc=True, **kw)
-                            return await self.call_dc(kind[1], act, **kw)
-                        raise
+                if sender is None or sender.wr is None:
+                    sender = await self._open_dc(dc_id, endpoint)
+                    self._dc_senders[dc_id] = sender
             try:
                 return await sender.call(act, _on_dc=True, **kw)
             except GoyGramError as exc:
-                kind = _parse_migrate(exc)
-                if kind is not None:
-                    if kind[0] == "home" and (kind[1] == self._preferred_dc or (endpoint.host == self.host and endpoint.port == self.port)):
-                        return await self.call(act, _on_dc=True, **kw)
-                    if kind[0] == "home" and self._check_is_bot():
-                        await self._switch_home_dc(kind[1])
-                        return await self.call(act, _on_dc=True, **kw)
-                    return await self.call_dc(kind[1], act, **kw)
-                if not isinstance(exc, RPCError) or exc.code != 401 or attempt >= 1:
+                if _parse_migrate(exc) is not None or not isinstance(exc, RPCError) or exc.code != 401 or attempt:
                     raise
             async with lock:
                 if self._dc_senders.get(dc_id) is sender:
                     self._dc_senders.pop(dc_id, None)
                     self.dc_auth_keys.pop(dc_id, None)
-                    self.entity_cache_dirty = True
-                    hook = getattr(self, "entity_flush_hook", None)
-                    if callable(hook):
-                        try:
-                            hook()
-                        except Exception:
-                            pass
+                    self._entity_cache_maybe_flush()
                     await sender.close()
         raise RuntimeError("call_dc failed after retries")
 
@@ -2753,21 +2696,6 @@ class MTNet:
                 raise
             except Exception:
                 pass
-
-    def _consume_received(self, packet: bytes) -> None:
-        bus = self.bus
-        events: list[dict[str, Any]] | None = [] if type(bus) is Bus and bus.q.maxsize <= 0 else None
-        previous, self._rx_events = self._rx_events, events
-        try:
-            self._handle_encrypted_packet(packet)
-            if self.buf:
-                for _ in range(63):
-                    buffered = self.cut(1)
-                    if not buffered:
-                        break
-                    self._handle_encrypted_packet(buffered[0])
-        finally:
-            self._flush_received_events(bus, previous, events)
 
     async def _read_native_batch(self) -> None:
         reader = self.rd

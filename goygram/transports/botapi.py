@@ -211,10 +211,6 @@ class BotNet:
                 except Exception:
                     raw = {"ok": False, "text": txt}
         if r.status >= 400:
-            if r.status == 409 and m == "getUpdates":
-                await self.req("deleteWebhook", {"drop_pending_updates": False})
-                self.log.error("Webhook conflict detected. Webhook deleted and polling will retry.")
-                return []
             if r.status == 429 and _attempt < 5:
                 parameters: dict[str, int] | None = raw.get("parameters") if isinstance(raw, dict) else None
                 retry_after = parameters.get("retry_after", 1) if isinstance(parameters, dict) else 1

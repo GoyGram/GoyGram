@@ -75,10 +75,9 @@ class FastPaths(unittest.IsolatedAsyncioTestCase):
 
         consumer = asyncio.create_task(consume())
         await asyncio.sleep(0)
-        frames = [(seq, 1, struct.pack("<IqI", 0xf35c6d01, req, 0x9015e101)) for seq, req in ((17, 4), (21, 8))]
-        self.net.buf.extend(self.net.pack(bytes(32)))
-        with patch("goygram.transports.mtproto.rx", Mock(mtproto_open=Mock(side_effect=frames))), patch.object(self.net, "_parse_rpc_result", side_effect=replies):
-            self.net._consume_received(bytes(32))
+        frames = [(seq, 1, req, False, struct.pack("<I", 0x9015e101)) for seq, req in ((17, 4), (21, 8))]
+        with patch.object(self.net, "_parse_rpc_result", side_effect=replies):
+            self.net._deliver_native_frames(frames)
         self.assertEqual(self.net.get_cursor()["pts"], 16)
         self.assertEqual([fut.result() for fut in futures], replies)
         self.assertEqual(bus.q.qsize(), 2)
@@ -91,8 +90,8 @@ class FastPaths(unittest.IsolatedAsyncioTestCase):
         bus = Bus(maxsize=1)
         self.net.bus = bus
         await bus.push("mt", {"kind": "one"})
-        with patch.object(self.net, "_handle_encrypted_packet", side_effect=lambda _: self.net._dispatch_update({"_": "two"})):
-            self.net._consume_received(bytes(32))
+        with patch.object(self.net, "_consume_message", side_effect=lambda *_: self.net._dispatch_update({"_": "two"})):
+            self.net._deliver_native_frames([(17, 1, None, False, b"wire")])
         self.assertEqual((await bus.fetch())["data"]["kind"], "one")
         self.assertEqual((await asyncio.wait_for(bus.fetch(), 0.5))["data"]["update_type"], "two")
 
@@ -102,8 +101,8 @@ class FastPaths(unittest.IsolatedAsyncioTestCase):
         bus = Bus()
         self.net.bus = bus
         bus.q.shutdown()
-        with patch.object(self.net, "_handle_encrypted_packet", side_effect=lambda _: self.net._dispatch_update({"_": "updateExample"})):
-            self.net._consume_received(bytes(32))
+        with patch.object(self.net, "_consume_message", side_effect=lambda *_: self.net._dispatch_update({"_": "updateExample"})):
+            self.net._deliver_native_frames([(17, 1, None, False, b"wire")])
         self.assertIsNone(self.net._rx_events)
 
     def test_native_rpc_seal_matches_separate_encoding(self):

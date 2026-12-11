@@ -64,6 +64,16 @@ _MIME_EXT = {
 }
 
 
+def _input_upload(info: dict[str, Any]) -> dict[str, Any]:
+    output = {key: info[key] for key in ("id", "parts", "name")}
+    if info.get("big"):
+        output["_"] = "inputFileBig"
+    else:
+        output["_"] = "inputFile"
+        output["md5_checksum"] = info.get("md5", "")
+    return output
+
+
 def _guess_mime(source: Any, kind: str) -> str:
     name = ""
     if isinstance(source, (str, Path)):
@@ -477,7 +487,7 @@ class AppCore:
             self.api = BotAPI(self.bot)
         self.fsm = FSMEngine(backend=fsm_backend, on_change=fsm_on_change)
         self.disp = Disp(self, self.bus)
-        self._conv: dict[tuple[int | str, int | str | None], tuple[asyncio.Future[Obj], Filter | None]] = {}
+        self._conv: dict[tuple[int | str, int | str | None], tuple[asyncio.Future[Obj], Filter | Callable[[Obj], bool] | None]] = {}
         self.hook: list[Fn] = []
         self.edit_hook: list[Fn] = []
         self.update_hook: list[Fn] = []
@@ -851,31 +861,48 @@ class AppCore:
                 pass
         return asyncio.create_task(_once(), name="goygram-later")
 
+    def _conv_register(self, key: tuple[int | str, int | str | None], filt: Filter | Callable[[Obj], bool] | None) -> asyncio.Future[Obj]:
+        fut: asyncio.Future[Obj] = asyncio.get_running_loop().create_future()
+        previous = self._conv.get(key)
+        if previous is not None and not previous[0].done():
+            previous[0].set_exception(RuntimeError("conversation superseded"))
+        self._conv[key] = (fut, filt)
+        return fut
+
+    def _conv_remove(self, key: tuple[int | str, int | str | None], fut: asyncio.Future[Obj]) -> None:
+        current = self._conv.get(key)
+        if current is not None and current[0] is fut:
+            self._conv.pop(key, None)
+
     async def conv_wait(self, chat_id: int | str, user_id: int | str | None = None, filt: Filter | None = None, timeout: float = 60.0) -> "Obj | None":
         key = (chat_id, user_id)
-        fut: asyncio.Future[Obj] = asyncio.get_running_loop().create_future()
-        if key in self._conv:
-            old, _ = self._conv.pop(key)
-            if not old.done():
-                old.set_exception(RuntimeError("conversation superseded"))
-        self._conv[key] = (fut, filt)
+        fut = self._conv_register(key, filt)
         try:
             return await asyncio.wait_for(fut, timeout)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return None
         finally:
-            current = self._conv.get(key)
-            if current is not None and current[0] is fut:
-                self._conv.pop(key, None)
+            self._conv_remove(key, fut)
 
     async def ask(self, chat_id: int | str, text: str, *, user_id: int | str | None = None, timeout: float = 60.0, kbd: Any = None) -> "Obj | None":
-        if text:
+        if not text:
+            return await self.conv_wait(chat_id, user_id, timeout=timeout)
+        key = (chat_id, user_id)
+        fut = self._conv_register(key, lambda msg: not (msg.is_me and msg.text == text))
+        try:
             await self.send_msg(chat_id, text, kbd=kbd)
-        return await self.conv_wait(chat_id, user_id, timeout=timeout)
+            try:
+                return await asyncio.wait_for(fut, timeout)
+            except TimeoutError:
+                return None
+        finally:
+            self._conv_remove(key, fut)
+            if not fut.done():
+                fut.cancel()
+            elif not fut.cancelled():
+                fut.exception()
 
     async def _conv_dispatch(self, msg: "Obj") -> None:
-        if not self._conv:
-            return
         chat_id = msg.chat_id
         if chat_id is None:
             return
@@ -885,11 +912,16 @@ class AppCore:
                 continue
             target, filt = current
             if target.done():
-                self._conv.pop(key, None)
+                self._conv_remove(key, target)
                 continue
-            if filt is not None and not filt(msg):
+            try:
+                if filt is not None and not filt(msg):
+                    continue
+            except Exception as error:
+                self._conv_remove(key, target)
+                target.set_exception(error)
                 continue
-            self._conv.pop(key, None)
+            self._conv_remove(key, target)
             target.set_result(msg)
             return
 
@@ -1148,20 +1180,31 @@ class AppCore:
             tl_kbd = kbd_to_tl(kbd)
             if tl_kbd is not None:
                 data["reply_markup"] = tl_kbd
-        pm = str(data.pop("parse_mode", "")).lower()
-        if pm == "html":
-            from goygram.sugar import html_to_entities
-            plain, ents = html_to_entities(text)
-            data["entities"] = ents
-            text = plain
-        elif pm in {"md", "markdown", "markdownv2"}:
-            from goygram.sugar import md_to_entities
-            plain, ents = md_to_entities(text)
-            data["entities"] = ents
-            text = plain
         data["_dispatch_chat_id"] = target
         data["_dispatch_message_text"] = text
         return await self.mt_req("messages.sendMessage", peer=peer, message=text, random_id=secrets.randbits(63), **data)
+
+    async def _input_mentions(self, entities: list[Any], users: dict[int, dict[str, Any] | None]) -> list[Any]:
+        out: list[Any] | None = None
+        for index, value in enumerate(entities):
+            if isinstance(value, dict):
+                entity = cast(dict[str, Any], value)
+                user_id = entity.get("user_id")
+                if entity.get("_") == "inputMessageEntityMentionName" and isinstance(user_id, int):
+                    if out is None:
+                        out = entities[:index]
+                    if user_id not in users:
+                        try:
+                            users[user_id] = await self._typed_peer(user_id, "user")
+                        except ValueError:
+                            users[user_id] = None
+                    user = users[user_id]
+                    if user is not None:
+                        out.append(dict(entity, user_id=user))
+                    continue
+            if out is not None:
+                out.append(value)
+        return entities if out is None else out
 
     async def mt_req(self, act: str, **kw: Any) -> dict[str, Any]:
         if self.mt is None:
@@ -1173,6 +1216,26 @@ class AppCore:
                 from goygram.sugar import html_to_entities, md_to_entities
                 parser = html_to_entities if pm == "html" else md_to_entities
                 data["message"], data["entities"] = parser(data["message"])
+                if "_dispatch_message_text" in data:
+                    data["_dispatch_message_text"] = data["message"]
+            entities = data.get("entities")
+            multi_media = data.get("multi_media")
+            if isinstance(entities, list) or isinstance(multi_media, list):
+                users: dict[int, dict[str, Any] | None] = {}
+                if isinstance(entities, list):
+                    data["entities"] = await self._input_mentions(cast(list[Any], entities), users)
+                if isinstance(multi_media, list):
+                    items: list[Any] = []
+                    for value in cast(list[Any], multi_media):
+                        if isinstance(value, dict):
+                            item = cast(dict[str, Any], value)
+                            item_entities = item.get("entities")
+                            if isinstance(item_entities, list):
+                                normalized = await self._input_mentions(cast(list[Any], item_entities), users)
+                                if normalized is not item_entities:
+                                    value = dict(item, entities=normalized)
+                        items.append(value)
+                    data["multi_media"] = items
             markup = data.pop("kbd", None)
             if markup is not None:
                 data["reply_markup"] = markup
@@ -1240,7 +1303,7 @@ class AppCore:
         peer = await self.mt.resolve_peer(target)
         if not isinstance(source, dict) or "_" not in source:
             up = await self.mt.upload_file(source, file_name=file_name)
-            file_obj = {"_": "inputFile", "id": up["id"], "parts": up["parts"], "name": up["name"], "md5_checksum": up.get("md5", "")}
+            file_obj = _input_upload(up)
             if kind == "photo":
                 media = {"_": "inputMediaUploadedPhoto", "file": file_obj}
             elif kind == "sticker":
@@ -1328,17 +1391,6 @@ class AppCore:
             tl_kbd = kbd_to_tl(kbd)
             if tl_kbd is not None:
                 data["reply_markup"] = tl_kbd
-        pm = str(data.pop("parse_mode", "")).lower()
-        if pm == "html":
-            from goygram.sugar import html_to_entities
-            plain, ents = html_to_entities(text)
-            data["entities"] = ents
-            text = plain
-        elif pm in {"md", "markdown", "markdownv2"}:
-            from goygram.sugar import md_to_entities
-            plain, ents = md_to_entities(text)
-            data["entities"] = ents
-            text = plain
         return await self.mt_req("messages.editMessage", peer=peer, id=msg_id, message=text, **data)
 
     async def delete_msg(self, chat_id: int | str, msg_ids: int | list[int], *, via: str | None = None, revoke: bool = True) -> Any:
@@ -1514,45 +1566,54 @@ class AppCore:
     async def send_media_group(self, chat_id: int | str, media: list[Any], *, via: str | None = None, reply_to: int | None = None, **kw: Any) -> Any:
         transport = self.via(chat_id, via)
         target = self.raw_chat(chat_id)
+        data = dict(kw)
+        parse_mode = data.pop("parse_mode", None)
+        group: list[dict[str, Any]] = []
+        for value in media:
+            item: dict[str, Any]
+            if isinstance(value, dict) and "media" in value:
+                item = dict(cast(dict[str, Any], value))
+            elif isinstance(value, tuple):
+                kind, source, *caption = cast(tuple[Any, ...], value)
+                item = {"type": kind, "media": source}
+                if caption:
+                    item["caption"] = caption[0]
+            else:
+                item = {"type": "photo", "media": value}
+            if item.get("caption") is not None and parse_mode and item.get("caption_entities") is None:
+                item.setdefault("parse_mode", parse_mode)
+            group.append(item)
         if transport == "bot":
-            group: list[dict[str, object]] = []
-            for m in media:
-                if isinstance(m, dict):
-                    group.append(dict(cast(dict[str, Any], m)))
-                    continue
-                if isinstance(m, tuple):
-                    m = cast(tuple[str, object, str], m)
-                    kind, src = m[0], m[1]
-                    cap = m[2] if len(m) > 2 else None
-                else:
-                    kind, src, cap = "photo", m, None
-                item: dict[str, Any] = {"type": kind, "media": src}
-                if cap:
-                    item["caption"] = cap
-                group.append(item)
-            data = dict(kw)
-            data["media"] = group
             if reply_to is not None:
                 data["reply_parameters"] = {"message_id": reply_to}
-            return await self.bot_req("sendMediaGroup", chat_id=target, **data)
+            return await self.bot_req("sendMediaGroup", chat_id=target, media=group, **data)
         if self.mt is None:
             raise RuntimeError("mt net is not configured")
         peer = await self.mt.resolve_peer(target)
-        singles: list[dict[str, object]] = []
-        for m in media:
-            if isinstance(m, tuple):
-                m = cast(tuple[str, object, str], m)
-                kind, src = m[0], m[1]
-                cap = m[2] if len(m) > 2 else None
+        singles: list[dict[str, Any]] = []
+        from goygram.sugar import html_to_entities, md_to_entities
+        for item in group:
+            kind, source = str(item.get("type", "photo")), item["media"]
+            caption = str(item.get("caption") or "")
+            entities = item.get("caption_entities")
+            mode = str(item.get("parse_mode") or "").lower()
+            if entities is None and mode in {"html", "md", "markdown", "markdownv2"}:
+                caption, entities = (html_to_entities if mode == "html" else md_to_entities)(caption)
+            existing = cast(dict[str, Any], source) if isinstance(source, dict) else None
+            im: dict[str, Any]
+            if existing is not None and str(existing.get("_", "")).startswith("inputMedia"):
+                im = existing
             else:
-                kind, src, cap = "photo", m, None
-            up = await self.mt.upload_file(src)
-            if kind == "photo":
-                im = {"_": "inputMediaUploadedPhoto", "file": {"_": "inputFile", "id": up["id"], "parts": up["parts"], "name": up["name"], "md5_checksum": up.get("md5", "")}}
-            else:
-                im = {"_": "inputMediaUploadedDocument", "file": {"_": "inputFile", "id": up["id"], "parts": up["parts"], "name": up["name"], "md5_checksum": up.get("md5", "")}, "mime_type": _guess_mime(src, kind), "attributes": [{"_": "documentAttributeFilename", "file_name": up["name"]}]}
-            singles.append({"_": "inputSingleMedia", "media": im, "random_id": secrets.randbits(63), "message": cap or ""})
-        data = dict(kw)
+                info = await self.mt.upload_file(source)
+                file = _input_upload(info)
+                if kind == "photo":
+                    im = {"_": "inputMediaUploadedPhoto", "file": file}
+                else:
+                    im = {"_": "inputMediaUploadedDocument", "file": file, "mime_type": _guess_mime(source, kind), "attributes": [{"_": "documentAttributeFilename", "file_name": info["name"]}]}
+            single: dict[str, Any] = {"_": "inputSingleMedia", "media": im, "random_id": secrets.randbits(63), "message": caption}
+            if entities is not None:
+                single["entities"] = entities
+            singles.append(single)
         if reply_to is not None:
             data["reply_to"] = {"_": "inputReplyToMessage", "reply_to_msg_id": int(reply_to)}
         return await self.mt_req("messages.sendMultiMedia", peer=peer, multi_media=singles, **data)
@@ -1841,13 +1902,6 @@ class AppCore:
         if users:
             return users[0]
         return res
-
-    async def _bot_has(self, meth: str) -> bool:
-        try:
-            await self.bot_req("getMe")
-            return meth == "getChatFullInfo"
-        except Exception:
-            return False
 
     async def ban_member(self, chat_id: int | str, user_id: int | str, *, until: int | None = None, via: str | None = None) -> Any:
         transport = self.via(chat_id, via)
@@ -2155,7 +2209,7 @@ class AppCore:
         if isinstance(source, dict) and str(cast(dict[str, Any], source).get("_", "")).startswith("inputMedia"):
             return cast(dict[str, Any], source)
         upload = await self.upload_file(source)
-        file = {"_": "inputFileBig" if upload.get("big") else "inputFile", "id": upload["id"], "parts": upload["parts"], "name": upload["name"], "md5_checksum": upload.get("md5", "")}
+        file = _input_upload(upload)
         mime = _guess_mime(source, "photo")
         if mime.startswith("image/"):
             return {"_": "inputMediaUploadedPhoto", "file": file}

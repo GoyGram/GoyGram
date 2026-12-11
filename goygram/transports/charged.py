@@ -6,6 +6,7 @@ from typing import Any, cast
 
 from goygram.errors import FileReferenceExpiredError, GoyGramError
 from goygram.transports.mtproto import MTNet
+from goygram.transports.upload import read_upload_part, validate_upload_part_size
 
 max_connections = 20
 full_size = 100 * 1024 * 1024
@@ -46,26 +47,26 @@ class _UploadLane:
         self.total = total
         self.index = index
         self.stride = stride
-        self.previous: asyncio.Task[None] | None = None
+        self.previous: asyncio.Task[int] | None = None
 
-    async def push(self, data: bytes) -> None:
-        if self.previous is not None:
-            await self.previous
+    async def push(self, data: bytes) -> int:
+        confirmed = await self.previous if self.previous is not None else 0
         self.previous = asyncio.ensure_future(self._push(data))
+        return confirmed
 
-    async def _push(self, data: bytes) -> None:
+    async def _push(self, data: bytes) -> int:
         kw: dict[str, Any] = {"file_id": self.file_id, "file_part": self.index, "bytes": data}
         if self.big:
             kw["file_total_parts"] = self.total
         act = "upload.saveBigFilePart" if self.big else "upload.saveFilePart"
         result = await self.conn.call(act, **kw)
-        if result.get("ok") is False or result.get("result") == {"_": "boolFalse"}:
+        if result.get("ok") is False or result.get("result") is False or result.get("result") == {"_": "boolFalse"}:
             raise RuntimeError("upload part rejected")
         self.index += self.stride
+        return len(data)
 
-    async def finish(self) -> None:
-        if self.previous is not None:
-            await self.previous
+    async def finish(self) -> int:
+        return await self.previous if self.previous is not None else 0
 
 
 class _DownloadLane:
@@ -185,55 +186,68 @@ async def _file_dc_senders(mtnet: MTNet, count: int, dc_id: int) -> list[Charged
 
 
 async def charged_upload(mtnet: MTNet, source: Any, *, file_name: str | None = None, part_size: int = 524288, progress: Any = None, connections: int | None = None) -> dict[str, Any]:
-    if part_size < 1024 or part_size > 524288 or part_size % 1024:
-        raise ValueError("part_size must be a multiple of 1024 between 1024 and 524288")
+    validate_upload_part_size(part_size)
     close_source = False
     if isinstance(source, (str, os.PathLike)):
         path = Path(os.fsdecode(cast("str | os.PathLike[str] | os.PathLike[bytes]", source)))
         handle = path.open("rb")
         close_source = True
         file_name = file_name or path.name
-        size = path.stat().st_size
+        try:
+            size = os.fstat(handle.fileno()).st_size
+        except BaseException:
+            handle.close()
+            raise
     else:
         handle = source
         file_name = file_name or "file"
-        try:
-            if not handle.seekable():
-                return await mtnet.upload_file(source, file_name=file_name, part_size=part_size, progress=progress)
-            current = handle.tell()
-            size = handle.seek(0, os.SEEK_END) - current
-            handle.seek(current)
-        except Exception:
+        if not getattr(handle, "seekable", lambda: False)():
             return await mtnet.upload_file(source, file_name=file_name, part_size=part_size, progress=progress)
+        current = handle.tell()
+        try:
+            size = handle.seek(0, os.SEEK_END) - current
+        finally:
+            handle.seek(current)
+    if size <= 0:
+        if close_source:
+            handle.close()
+        raise ValueError("cannot upload an empty file")
     big = size > big_size
-    parts_total = max(1, (size + part_size - 1) // part_size)
+    parts_total = (size + part_size - 1) // part_size
     conns = connections or connection_count(size)
     conns = max(1, min(conns, max_connections, parts_total))
     file_id = secrets.randbits(63)
     md5 = hashlib.new("md5")
     senders: list[ChargedSender] = []
     lanes: list[_UploadLane] = []
-    sent = 0
+    read_total = 0
+    confirmed = 0
     ticker = 0
+
+    async def report(count: int) -> None:
+        nonlocal confirmed
+        confirmed += count
+        if progress is not None and count:
+            result = progress(confirmed, size)
+            if inspect.isawaitable(result):
+                await result
+
     try:
         senders = await _home_senders(mtnet, conns)
         lanes = [_UploadLane(conn, file_id, big, parts_total, i, conns) for i, conn in enumerate(senders)]
         while True:
-            chunk = handle.read(part_size)
+            chunk = read_upload_part(handle, part_size)
+            read_total += len(chunk)
+            if read_total > size or (len(chunk) < part_size and read_total != size):
+                raise ValueError("upload source size changed while reading")
             if not chunk:
                 break
             if not big:
                 md5.update(chunk)
-            await lanes[ticker].push(chunk)
-            sent += len(chunk)
-            if progress is not None:
-                if inspect.iscoroutinefunction(progress):
-                    await progress(sent, size or sent)
-                else:
-                    progress(sent, size or sent)
+            await report(await lanes[ticker].push(chunk))
             ticker = (ticker + 1) % conns
         for lane in lanes:
-            await lane.finish()
+            await report(await lane.finish())
     finally:
         tasks = [lane.previous for lane in lanes if lane.previous is not None]
         for task in tasks:
