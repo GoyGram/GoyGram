@@ -1,0 +1,79 @@
+import asyncio
+import gzip
+import struct
+import unittest
+from hashlib import sha1
+from unittest.mock import Mock, patch
+
+from goygram.protocol.tl_core import tl_bytes
+from goygram.transports.mtproto import MTNet
+
+
+class FastPaths(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.net = MTNet("127.0.0.1", 1, None)
+
+    def test_split_and_batched_frames(self):
+        one = self.net.pack(b"abcd")
+        two = self.net.pack(b"efghijkl")
+        self.net.buf.extend(one + two[:5])
+        self.assertEqual(self.net.cut(1), [b"abcd"])
+        self.assertEqual(self.net.cut(), [])
+        self.assertEqual(self.net.buf, two[:5])
+        self.net.buf.extend(two[5:] + one)
+        self.assertEqual(self.net.cut(), [b"efghijkl", b"abcd"])
+        self.assertFalse(self.net.buf)
+
+    def test_decodes_ordinary_rpc_once(self):
+        parsed = {"_": "updateShortSentMessage", "id": 12}
+        decoder = Mock(return_value=parsed)
+        with patch("goygram.transports.mtproto.rx", Mock(deserialize_constructor=decoder)):
+            body = bytes.fromhex("01e11590") + bytes(16)
+            self.assertEqual(self.net._parse_rpc_result(body), {"ok": True, "result": parsed})
+            decoder.assert_called_once_with(body)
+            decoder.reset_mock()
+            packed = struct.pack("<I", 0x3072CFA1) + tl_bytes(gzip.compress(body))
+            self.assertEqual(self.net._parse_rpc_result(packed), {"ok": True, "result": parsed})
+            decoder.assert_called_once_with(body)
+
+    def test_auth_specific_results_still_work(self):
+        with patch("goygram.transports.mtproto.rx", Mock(deserialize_constructor=Mock(return_value={"_": "auth.sentCode", "phone_code_hash": "fixture"}))):
+            self.assertEqual(self.net._parse_rpc_result(bytes(8)), {"ok": True, "phone_code_hash": "fixture"})
+        with patch("goygram.transports.mtproto.rx", Mock(deserialize_constructor=Mock(side_effect=ValueError))):
+            reply = struct.pack("<Ii", 0x44747e9a, 0)
+            self.assertEqual(self.net._parse_rpc_result(reply), {"ok": True, "auth_key": b""})
+
+    def test_key_id_changes_on_session_rotation(self):
+        one = b"a" * 256
+        two = b"b" * 256
+        self.assertEqual(self.net._authorization_key_id(one), sha1(one).digest()[-8:])
+        self.assertEqual(self.net._authorization_key_id(two), sha1(two).digest()[-8:])
+
+    async def test_cancel_after_retry_removes_remapped_pending_entry(self):
+        self.net.auth_key = b"k" * 256
+        started = asyncio.Event()
+
+        async def send(obj, req_msg_id):
+            entry = self.net.pending.pop(req_msg_id)
+            new_id = req_msg_id + 4
+            self.net.pending[new_id] = entry
+            self.net._retry_msg_ids[entry[0]] = new_id
+            started.set()
+            await asyncio.Event().wait()
+
+        async def ensure_reader():
+            pass
+
+        self.net.send = send
+        self.net.ensure_reader = ensure_reader
+        task = asyncio.create_task(self.net._rpc_call("help.getConfig"))
+        await started.wait()
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertFalse(self.net.pending)
+        self.assertFalse(self.net._retry_msg_ids)
+
+
+if __name__ == "__main__":
+    unittest.main()

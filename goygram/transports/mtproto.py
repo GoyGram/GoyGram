@@ -372,6 +372,10 @@ class MTNet:
         self.lang_code = lang_code
         self.rd: asyncio.StreamReader | None = None; self.wr: asyncio.StreamWriter | None = None; self.buf=bytearray(); self.stop_ev=asyncio.Event(); self.seq=0
         self.pending: dict[int, _PendingEntry] = {}
+        self._pending_containers: set[int] = set()
+        self._retry_msg_ids: dict[asyncio.Future[dict[str, Any]], int] = {}
+        self._key_id_source: bytes | None = None
+        self._key_id_value = b""
         self.transport=IntermediateTransport(); self.msg_ids=MsgIdGen(); self.wrote_tag=False
         self.auth_key:bytes|None=None; self.server_salt:bytes=b'\x00'*8; self.session_id=secrets.token_bytes(8)
         self._seen_server_msg_ids: set[int] = set()
@@ -580,17 +584,27 @@ class MTNet:
         self.wr.write(b"\xee\xee\xee\xee"); await self.wr.drain(); self.wrote_tag=True
 
     def cut(self, limit:int|None=None)->list[bytes]:
-        out: list[bytes]=[]; i=0; raw=bytes(self.buf)
-        while i < len(raw):
-            if i+4>len(raw): break
-            ln=int.from_bytes(raw[i:i+4], 'little'); i+=4
-            if i+ln>len(raw):
-                i -= 4
-                break
-            out.append(raw[i:i+ln]); i+=ln
-            if limit is not None and len(out) >= limit: break
-        self.buf[:]=raw[i:]
+        out: list[bytes] = []
+        pos = 0
+        with memoryview(self.buf) as view:
+            while pos + 4 <= len(view):
+                size = struct.unpack_from("<I", view, pos)[0]
+                end = pos + 4 + size
+                if end > len(view):
+                    break
+                out.append(bytes(view[pos + 4:end]))
+                pos = end
+                if limit is not None and len(out) >= limit:
+                    break
+        if pos:
+            del self.buf[:pos]
         return out
+
+    def _authorization_key_id(self, key: bytes) -> bytes:
+        if key is not self._key_id_source:
+            self._key_id_value = sha1(key).digest()[-8:]
+            self._key_id_source = key
+        return self._key_id_value
 
     def _log_socket_close(self)->None:
         if self.buf:
@@ -609,13 +623,13 @@ class MTNet:
             if not raw:
                 self._log_socket_close()
                 raise ConnectionError('mt socket closed')
-            log.debug(f"[RX] <<< {len(raw)} bytes")
+            log.debug("[RX] <<< %s bytes", len(raw))
             self.buf.extend(raw)
 
     async def invoke_unencrypted(self, body:bytes)->bytes:
         await self.boot(); assert self.wr
         pkt=self.pack(MTMessage.unencrypted(self.msg_ids.next(), body))
-        log.debug(f"[TX] >>> {len(pkt)} bytes")
+        log.debug("[TX] >>> %s bytes", len(pkt))
         self.wr.write(pkt); await self.wr.drain()
         resp=await self.read_packet(); return resp
 
@@ -1348,7 +1362,7 @@ class MTNet:
             return
         if len(pkt) < 24:
             return
-        expected_key_id = sha1(self.auth_key).digest()[-8:]
+        expected_key_id = self._authorization_key_id(self.auth_key)
         if pkt[:8] != expected_key_id:
             log.warning("MTProto packet rejected: auth key id mismatch")
             return
@@ -1364,9 +1378,10 @@ class MTNet:
             if digest.digest()[8:24] != msg_key:
                 log.warning("MTProto packet rejected: msg_key mismatch")
                 return
-            r = Reader(dec)
-            _salt = r.take(8); sid = r.take(8); msg_id = r.i64(); _seq = r.i32(); ln = r.i32()
-            msg = r.take(ln)
+            sid, msg_id, _seq, ln = struct.unpack_from("<8x8sqii", dec)
+            if ln < 0 or ln > len(dec) - 32:
+                raise ValueError("unexpected eof or invalid length")
+            msg = dec[32:32 + ln]
         except Exception as exc:
             log.warning("MTProto packet rejected: %s", exc)
             return
@@ -1376,8 +1391,7 @@ class MTNet:
         def _consume(inner: bytes, inner_id: int | None = None, seq: int = 0) -> None:
             if len(inner) < 4:
                 return
-            rm = Reader(inner)
-            cid = rm.u32()
+            cid = struct.unpack_from("<I", inner)[0]
             if inner_id is not None:
                 if seq & 1:
                     self._pending_acks.add(inner_id)
@@ -1391,7 +1405,7 @@ class MTNet:
             if cid == 0xf35c6d01:
                 if len(inner) < 12:
                     return
-                req_msg_id = rm.i64()
+                req_msg_id = struct.unpack_from("<q", inner, 4)[0]
                 result = inner[12:]
                 entry = self.pending.pop(req_msg_id, None)
                 if not isinstance(entry, tuple):
@@ -1407,10 +1421,12 @@ class MTNet:
                         self._annotate_short_sent(parsed, dispatch_chat_id, dispatch_message_text)
                     self._dispatch_updates(parsed)
                     fut.set_result(parsed)
-                    for container_id, container in list(self.pending.items()):
-                        if isinstance(container, dict) and container.get("type") == "container":
-                            if all(sub_id not in self.pending for sub_id in container.get("msg_ids", [])):
+                    if self._pending_containers:
+                        for container_id in tuple(self._pending_containers):
+                            container = self.pending.get(container_id)
+                            if not isinstance(container, dict) or all(sub_id not in self.pending for sub_id in container["msg_ids"]):
                                 self.pending.pop(container_id, None)
+                                self._pending_containers.discard(container_id)
                 except GoyGramError as exc:
                     fut.set_exception(exc)
                 except Exception as exc:
@@ -1434,6 +1450,8 @@ class MTNet:
                         return
             except Exception:
                 pass
+            rm = Reader(inner)
+            rm.p = 4
             if cid == 0x73f1f8dc:
                 try:
                     cnt = rm.i32()
@@ -1510,6 +1528,7 @@ class MTNet:
                     self._init_done = False
                     log.info('Server salt updated to 0x%x, retrying msg %s', new_salt, bad_msg_id)
                     entry = self.pending.pop(bad_msg_id, None)
+                    self._pending_containers.discard(bad_msg_id)
                     if entry is None:
                         return
                     if isinstance(entry, dict) and entry.get('type') == 'container':
@@ -1532,6 +1551,7 @@ class MTNet:
                         if new_sub_ids:
                             new_container_id = self.msg_ids.next()
                             self.pending[new_container_id] = {'type': 'container', 'msg_ids': new_sub_ids}
+                            self._pending_containers.add(new_container_id)
                             asyncio.create_task(self._resend_container(new_container_id, saved_objs, new_sub_ids))
                     else:
                         if isinstance(entry, tuple):
@@ -1541,6 +1561,8 @@ class MTNet:
                         if not fut.done():
                             new_msg_id = self.msg_ids.next()
                             self.pending[new_msg_id] = entry
+                            if len(entry) == 4:
+                                self._retry_msg_ids[fut] = new_msg_id
                             asyncio.create_task(self._resend(new_msg_id, saved_obj))
                 except Exception as exc:
                     log.error('bad_server_salt handler error: %r', exc)
@@ -1552,6 +1574,7 @@ class MTNet:
                     _error_code = rm.i32()
                     log.warning('bad_msg_notification for msg_id=%s code=%s', bad_msg_id, _error_code)
                     entry = self.pending.pop(bad_msg_id, None)
+                    self._pending_containers.discard(bad_msg_id)
                     if isinstance(entry, tuple):
                         fut = entry[0]
                         if not fut.done():
@@ -1693,8 +1716,8 @@ class MTNet:
         return None
 
     def _parse_rpc_result(self, result:bytes)->dict[str,Any]:
+        cid = int.from_bytes(result[:4], "little") if len(result) >= 4 else 0
         if len(result) >= 4:
-            cid = int.from_bytes(result[:4], "little")
             if cid == 0x2144ca19:
                 r = Reader(result)
                 _ = r.u32()
@@ -1713,11 +1736,14 @@ class MTNet:
                     pass
                 else:
                     return self._parse_rpc_result(result)
+        structured_ok = False
+        structured: dict[str, Any] | list[object] | None = None
         try:
             deserializer = getattr(rx, "deserialize_constructor", None)
             if deserializer is None:
                 raise RuntimeError("structured TL deserializer is unavailable")
-            structured: dict[str, Any] | list[object] = deserializer(result)
+            structured = cast(dict[str, Any] | list[object], deserializer(result))
+            structured_ok = True
             payload: dict[str, Any] | None = structured.get("result", structured) if isinstance(structured, dict) else None
             if isinstance(payload, dict) and payload.get("_") in {
                 "auth.sentCode",
@@ -1729,20 +1755,24 @@ class MTNet:
                     return {"ok": True, "phone_code_hash": str(phone_code_hash)}
         except Exception:
             pass
-        auth = self._parse_auth_result(result)
-        if auth is not None:
-            return auth
-        pwd = self._parse_account_password(result)
-        if pwd is not None:
-            return pwd
-        phone_code_hash = self._parse_phone_code_hash(result)
-        if phone_code_hash:
-            return {"ok": True, "phone_code_hash": phone_code_hash}
-        login_token = self._parse_login_token(result)
-        if login_token is not None:
-            return login_token
+        if cid in (0x44747e9a, 0x2ea2c0d4):
+            auth = self._parse_auth_result(result)
+            if auth is not None:
+                return auth
+        if cid == 0x957b50fb:
+            pwd = self._parse_account_password(result)
+            if pwd is not None:
+                return pwd
+        if cid in (0xf8827ebf, 0xd7cef980, 0x5e002502):
+            phone_code_hash = self._parse_phone_code_hash(result)
+            if phone_code_hash:
+                return {"ok": True, "phone_code_hash": phone_code_hash}
+        if cid in (0x629f1980, 0x068e9916, 0x390d5c5e):
+            login_token = self._parse_login_token(result)
+            if login_token is not None:
+                return login_token
         try:
-            parsed = _require_rx().deserialize_constructor(result)
+            parsed = structured if structured_ok else _require_rx().deserialize_constructor(result)
             if isinstance(parsed, dict) and parsed.get("_") == "rpc_result":
                 return {"ok": True, "result": parsed.get("result", parsed)}
             return {"ok": True, "result": parsed}
@@ -2181,6 +2211,7 @@ class MTNet:
         writer.write(pkt)
         await writer.drain()
         self.pending[container_msg_id] = {'type': 'container', 'msg_ids': sub_ids}
+        self._pending_containers.add(container_msg_id)
         return container_msg_id
 
     def _pack_encrypted(self, auth_key: bytes, msg_id: int, seq_no: int, body: bytes) -> bytes:
@@ -2194,7 +2225,7 @@ class MTNet:
             digest.update(plaintext)
         msg_key = digest.digest()[8:24]
         aes_key, aes_iv = kdf_msg(auth_key, msg_key, True)
-        prefix = sha1(auth_key).digest()[-8:] + msg_key
+        prefix = self._authorization_key_id(auth_key) + msg_key
         return self.pack(_require_rx().aes_ige_enc_prefixed(plaintext, aes_key, aes_iv, prefix))
 
     async def _resend_container(self, container_msg_id:int, saved_objs:list[dict[str,Any]], sub_msg_ids:list[int])->None:
@@ -2227,6 +2258,7 @@ class MTNet:
         except Exception as e:
             log.error('Resend container failed for container_msg_id=%s: %r', container_msg_id, e)
             self.pending.pop(container_msg_id, None)
+            self._pending_containers.discard(container_msg_id)
             for sub_id in sub_msg_ids:
                 entry = self.pending.pop(sub_id, None)
                 if entry is None:
@@ -2271,7 +2303,7 @@ class MTNet:
         if auth_key is None or writer is None:
             raise ConnectionClosedError("MTProto transport is not ready")
         pkt = self._pack_encrypted(auth_key, msg_id, seq_no, body)
-        log.debug(f"[TX] >>> {len(pkt)} bytes")
+        log.debug("[TX] >>> %s bytes", len(pkt))
         writer.write(pkt); await writer.drain()
         return msg_id
 
@@ -2299,6 +2331,10 @@ class MTNet:
                 if not future.done():
                     future.cancel()
         self.pending.clear()
+        self._pending_containers.clear()
+        self._retry_msg_ids.clear()
+        self._key_id_source = None
+        self._key_id_value = b""
         if writer is not None:
             writer.close()
             with suppress(Exception):
@@ -2336,9 +2372,10 @@ class MTNet:
         except asyncio.TimeoutError:
             raise TimeoutError(f"no response for act={act} msg_id={req_msg_id}")
         finally:
-            for pending_id, pending_entry in list(self.pending.items()):
-                if isinstance(pending_entry, tuple) and pending_entry[0] is fut:
-                    self.pending.pop(pending_id, None)
+            pending_id = self._retry_msg_ids.pop(fut, req_msg_id)
+            pending_entry = self.pending.get(pending_id)
+            if isinstance(pending_entry, tuple) and pending_entry[0] is fut:
+                self.pending.pop(pending_id, None)
             if not fut.done():
                 fut.cancel()
 
@@ -2666,6 +2703,8 @@ class MTNet:
                         except (asyncio.CancelledError, asyncio.InvalidStateError):
                             pass
                 self.pending.clear()
+                self._pending_containers.clear()
+                self._retry_msg_ids.clear()
                 try:
                     if self.wr:
                         self.wr.close()
