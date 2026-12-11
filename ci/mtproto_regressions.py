@@ -50,6 +50,62 @@ class FastPaths(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.net.entity_cache_dirty)
         flush.assert_called_once_with()
 
+    async def test_receive_batch_wakes_all_rpcs_before_publishing_updates(self):
+        from goygram.core.bus import Bus
+
+        bus = Bus()
+        self.net.bus = bus
+        self.net.auth_key = b"k" * 256
+        loop = asyncio.get_running_loop()
+        order = []
+        futures = [loop.create_future(), loop.create_future()]
+        replies = [
+            {"ok": True, "result": {"_": "updateShortSentMessage", "id": msg, "pts": msg + 8}}
+            for msg in (4, 8)
+        ]
+        for req, fut in zip((4, 8), futures):
+            self.net.pending[req] = (fut, {"act": "messages.sendMessage"}, None, None)
+            fut.add_done_callback(lambda _, req=req: order.append(("rpc", req)))
+
+        async def consume():
+            for _ in range(2):
+                frame = await bus.fetch()
+                self.assertEqual(frame["data"]["update_type"], "updateShortSentMessage")
+                order.append(("event", frame["data"]["msg_id"]))
+
+        consumer = asyncio.create_task(consume())
+        await asyncio.sleep(0)
+        frames = [(seq, 1, struct.pack("<IqI", 0xf35c6d01, req, 0x9015e101)) for seq, req in ((17, 4), (21, 8))]
+        self.net.buf.extend(self.net.pack(bytes(32)))
+        with patch("goygram.transports.mtproto.rx", Mock(mtproto_open=Mock(side_effect=frames))), patch.object(self.net, "_parse_rpc_result", side_effect=replies):
+            self.net._consume_received(bytes(32))
+        self.assertEqual(self.net.get_cursor()["pts"], 16)
+        self.assertEqual([fut.result() for fut in futures], replies)
+        self.assertEqual(bus.q.qsize(), 2)
+        await asyncio.wait_for(consumer, 0.5)
+        self.assertEqual(order, [("rpc", 4), ("rpc", 8), ("event", 4), ("event", 8)])
+
+    async def test_receive_batch_keeps_bounded_bus_fifo(self):
+        from goygram.core.bus import Bus
+
+        bus = Bus(maxsize=1)
+        self.net.bus = bus
+        await bus.push("mt", {"kind": "one"})
+        with patch.object(self.net, "_handle_encrypted_packet", side_effect=lambda _: self.net._dispatch_update({"_": "two"})):
+            self.net._consume_received(bytes(32))
+        self.assertEqual((await bus.fetch())["data"]["kind"], "one")
+        self.assertEqual((await asyncio.wait_for(bus.fetch(), 0.5))["data"]["update_type"], "two")
+
+    def test_receive_batch_tolerates_a_closed_event_queue(self):
+        from goygram.core.bus import Bus
+
+        bus = Bus()
+        self.net.bus = bus
+        bus.q.shutdown()
+        with patch.object(self.net, "_handle_encrypted_packet", side_effect=lambda _: self.net._dispatch_update({"_": "updateExample"})):
+            self.net._consume_received(bytes(32))
+        self.assertIsNone(self.net._rx_events)
+
     def test_tl_long_preserves_signed_unsigned_and_hex_wire_values(self):
         expected = struct.pack("<IQQ", 3723011404, 7, 2**64 - 1)
         for value in (-1, 2**64 - 1, "ffffffffffffffff", bytes.fromhex("ffffffffffffffff")):

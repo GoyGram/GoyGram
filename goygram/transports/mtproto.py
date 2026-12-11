@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from typing import Any, Literal, Protocol, TYPE_CHECKING, TypedDict, cast
 from goygram.errors import ChannelNotFoundError, ConnectionClosedError, FileReferenceExpiredError, FloodWaitError, GoyGramError, RPCError
 from goygram.api.types import mtname
+from goygram.core.bus import Bus
 import re as _re
 
 log = logging.getLogger("goygram.mtproto")
@@ -390,6 +391,7 @@ class MTNet:
         self.auth_key:bytes|None=None; self.server_salt:bytes=b'\x00'*8; self.session_id=secrets.token_bytes(8)
         self._seen_server_msg_ids: set[int] = set()
         self._pending_acks: set[int] = set()
+        self._rx_events: list[dict[str, Any]] | None = None
         self.entities: dict[tuple[str, int], dict[str, Any]] = {}
         self.entity_usernames: dict[str, dict[str, Any]] = {}
         self.dc_auth_keys: dict[int, dict[str, bytes]] = {}
@@ -793,6 +795,13 @@ class MTNet:
             retry_id=int.from_bytes(sha1(key).digest()[:8],'little',signed=True)
         raise RuntimeError('dh_gen retry limit reached')
 
+    def _emit_update(self, event: dict[str, Any]) -> None:
+        events = self._rx_events
+        if events is not None:
+            events.append(event)
+        else:
+            asyncio.create_task(self.bus.push("mt", event))
+
     def _dispatch_update(self, update: Any) -> None:
         if not isinstance(update, dict):
             return
@@ -834,7 +843,7 @@ class MTNet:
                 "update_type": update_type,
                 "raw_update": update,
             }
-            asyncio.create_task(self.bus.push("mt", member))
+            self._emit_update(member)
             return
         if update_type in {"updateBotCallbackQuery", "updateInlineBotCallbackQuery"}:
             peer = update.get("peer") or {}
@@ -862,7 +871,7 @@ class MTNet:
                 "chat_instance": update.get("chat_instance"),
                 "raw_update": update,
             }
-            asyncio.create_task(self.bus.push("mt", cb))
+            self._emit_update(cb)
             return
         if update_type == "updateBotInlineQuery":
             inline = {
@@ -875,7 +884,7 @@ class MTNet:
                 "offset": update.get("offset", ""),
                 "raw_update": update,
             }
-            asyncio.create_task(self.bus.push("mt", inline))
+            self._emit_update(inline)
             return
         if update_type == "updateBotInlineSend":
             sent = {
@@ -888,7 +897,7 @@ class MTNet:
                 "msg_id": update.get("msg_id"),
                 "raw_update": update,
             }
-            asyncio.create_task(self.bus.push("mt", sent))
+            self._emit_update(sent)
             return
         if update_type in {"updateNewMessage", "updateNewChannelMessage", "updateEditMessage", "updateEditChannelMessage", "updateShortMessage", "updateShortChatMessage", "updateShortSentMessage"}:
             message: dict[str, Any] | str | None = update.get("message")
@@ -902,7 +911,7 @@ class MTNet:
                 parsed["kind"] = "edit" if update_type.startswith("updateEdit") else "msg"
                 parsed["update_type"] = update_type
                 parsed["raw_update"] = update
-                asyncio.create_task(self.bus.push("mt", parsed))
+                self._emit_update(parsed)
                 return
         if update_type in {"updateUserTyping", "updateChatUserTyping", "updateChannelUserTyping", "updateEncryptedChatTyping"}:
             action: dict[str, object] | None = update.get("action")
@@ -924,7 +933,7 @@ class MTNet:
                 "action": action,
                 "raw_update": update,
             }
-            asyncio.create_task(self.bus.push("mt", evt))
+            self._emit_update(evt)
             return
         if update_type in {"updateStory", "updateReadStories", "updateStoryID", "updateStoriesStealthMode", "updateSentStoryReaction"}:
             story: dict[str, object] | None = update.get("story")
@@ -944,7 +953,7 @@ class MTNet:
                 "story": story,
                 "raw_update": update,
             }
-            asyncio.create_task(self.bus.push("mt", evt))
+            self._emit_update(evt)
             return
         if update_type in {"updateFolderPeers", "updateDialogFilter", "updateDialogFilterOrder", "updateDialogFilters"}:
             evt = {
@@ -956,7 +965,7 @@ class MTNet:
                 "peers": update.get("peers"),
                 "raw_update": update,
             }
-            asyncio.create_task(self.bus.push("mt", evt))
+            self._emit_update(evt)
             return
         if update_type == "updateBotChatBoost":
             boost = update.get("boost")
@@ -970,7 +979,7 @@ class MTNet:
                 "from_id": update.get("user_id"),
                 "raw_update": update,
             }
-            asyncio.create_task(self.bus.push("mt", evt))
+            self._emit_update(evt)
             return
         if update_type in {"updateMessageReactions", "updateBotMessageReaction", "updateBotMessageReactions"}:
             reactor = update.get("actor_id") or update.get("user_id") or update.get("from_id")
@@ -985,7 +994,7 @@ class MTNet:
                 "from_id": reactor,
                 "raw_update": update,
             }
-            asyncio.create_task(self.bus.push("mt", evt))
+            self._emit_update(evt)
             return
         if update_type in {"updatePendingJoinRequests", "updateBotChatInviteRequester"}:
             peer = update.get("peer") or {}
@@ -1007,7 +1016,7 @@ class MTNet:
                 "recent_requesters": update.get("recent_requesters"),
                 "raw_update": update,
             }
-            asyncio.create_task(self.bus.push("mt", evt))
+            self._emit_update(evt)
             return
         if update_type == "updateDraftMessage":
             peer = update.get("peer") or {}
@@ -1026,7 +1035,7 @@ class MTNet:
                 "draft": update.get("draft"),
                 "raw_update": update,
             }
-            asyncio.create_task(self.bus.push("mt", evt))
+            self._emit_update(evt)
             return
         if update_type in {"updatePinnedMessages", "updatePinnedChannelMessages"}:
             channel_id = update.get("channel_id")
@@ -1040,7 +1049,7 @@ class MTNet:
                 "pts": update.get("pts"),
                 "raw_update": update,
             }
-            asyncio.create_task(self.bus.push("mt", evt))
+            self._emit_update(evt)
             return
         if update_type in {"updateReadHistoryInbox", "updateReadHistoryOutbox", "updateReadChannelInbox", "updateReadChannelOutbox", "updateReadMessagesContents", "updateReadChannelDiscussionInbox", "updateReadChannelDiscussionOutbox"}:
             peer = update.get("peer") or {}
@@ -1060,7 +1069,7 @@ class MTNet:
                 "max_id": update.get("max_id") or update.get("max_read_id"),
                 "raw_update": update,
             }
-            asyncio.create_task(self.bus.push("mt", evt))
+            self._emit_update(evt)
             return
         if update_type in {"updateUserStatus", "updateUserName", "updateUserPhone", "updateUserEmojiStatus", "updatePeerBlocked", "updatePrivacy", "updateUser"}:
             evt = {
@@ -1071,7 +1080,7 @@ class MTNet:
                 "status": update.get("status"),
                 "raw_update": update,
             }
-            asyncio.create_task(self.bus.push("mt", evt))
+            self._emit_update(evt)
             return
         if update_type == "updateServiceNotification":
             evt = {
@@ -1084,7 +1093,7 @@ class MTNet:
                 "inbox_date": update.get("inbox_date"),
                 "raw_update": update,
             }
-            asyncio.create_task(self.bus.push("mt", evt))
+            self._emit_update(evt)
             return
         if update_type in {"updateDeleteMessages", "updateDeleteChannelMessages"}:
             channel_id = update.get("channel_id")
@@ -1097,9 +1106,9 @@ class MTNet:
                 "pts": update.get("pts"),
                 "raw_update": update,
             }
-            asyncio.create_task(self.bus.push("mt", evt))
+            self._emit_update(evt)
             return
-        asyncio.create_task(self.bus.push("mt", {"kind": "update", "update_type": update_type, "raw": update}))
+        self._emit_update({"kind": "update", "update_type": update_type, "raw": update})
 
     def _dispatch_updates(self, result: Any) -> None:
         if not isinstance(result, dict):
@@ -1120,7 +1129,7 @@ class MTNet:
                     continue
                 parsed["update_type"] = "updateNewMessage"
                 parsed["raw_update"] = message
-                asyncio.create_task(self.bus.push("mt", parsed))
+                self._emit_update(parsed)
         other: list[object] | None = result.get("other_updates")
         if isinstance(other, list):
             for update in other:
@@ -1233,7 +1242,7 @@ class MTNet:
                         if parsed is not None:
                             parsed["update_type"] = "updateNewChannelMessage"
                             parsed["raw_update"] = message
-                            asyncio.create_task(self.bus.push("mt", parsed))
+                            self._emit_update(parsed)
             other: list[object] | None = result.get("other_updates")
             if isinstance(other, list):
                 for update in other:
@@ -2716,6 +2725,30 @@ class MTNet:
             except Exception:
                 pass
 
+    def _consume_received(self, packet: bytes) -> None:
+        bus = self.bus
+        events: list[dict[str, Any]] | None = [] if type(bus) is Bus and bus.q.maxsize <= 0 else None
+        previous, self._rx_events = self._rx_events, events
+        try:
+            self._handle_encrypted_packet(packet)
+            if self.buf:
+                for _ in range(63):
+                    buffered = self.cut(1)
+                    if not buffered:
+                        break
+                    self._handle_encrypted_packet(buffered[0])
+        finally:
+            self._rx_events = previous
+            if events:
+                if previous is not None:
+                    previous.extend(events)
+                else:
+                    try:
+                        for event in events:
+                            bus.q.put_nowait({"src": "mt", "data": event})
+                    except asyncio.QueueShutDown:
+                        pass
+
     async def spin(self) -> None:
         await self.auth_ready.wait()
         self._keepalive_task = asyncio.create_task(self._keepalive_loop(), name="goygram-mt-keepalive")
@@ -2724,13 +2757,7 @@ class MTNet:
         while not self.stop_ev.is_set():
             try:
                 pkt = await self.read_packet()
-                self._handle_encrypted_packet(pkt)
-                if self.buf:
-                    for _ in range(63):
-                        buffered = self.cut(1)
-                        if not buffered:
-                            break
-                        self._handle_encrypted_packet(buffered[0])
+                self._consume_received(pkt)
                 while self._pending_acks:
                     msg_ids = list(self._pending_acks)[:8192]
                     await self.send({"act": "msgs_ack", "msg_ids": msg_ids})
