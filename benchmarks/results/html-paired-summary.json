@@ -8,15 +8,15 @@
       "adjusted_p": {
         "loss": 1,
         "practical tie": 1,
-        "win": 0.00311279296875
+        "win": 0.03662109375
       },
       "case": "Plain ASCII",
       "ci95": [
-        3.565935429778643,
-        5.760771743197194
+        2.980445334180988,
+        4.9353436108613815
       ],
       "decision": "win",
-      "median_speedup": 4.112239546479976,
+      "median_speedup": 4.020741505158603,
       "pairs": 15,
       "peer": "Teleproto 1.236.0"
     },
@@ -28,11 +28,11 @@
       },
       "case": "Plain ASCII",
       "ci95": [
-        27.416796862981055,
-        40.01875299337741
+        36.92175653832367,
+        78.70591463258009
       ],
       "decision": "win",
-      "median_speedup": 37.38513089905251,
+      "median_speedup": 38.55451446626515,
       "pairs": 15,
       "peer": "Telethon 1.46.0"
     },
@@ -44,11 +44,11 @@
       },
       "case": "Plain ASCII",
       "ci95": [
-        9.950407539538007,
-        18.699610019250816
+        12.738153709107813,
+        17.19429298849271
       ],
       "decision": "win",
-      "median_speedup": 12.106162644534535,
+      "median_speedup": 15.375337873630508,
       "pairs": 15,
       "peer": "mtcute HTML 0.32.8"
     },
@@ -56,15 +56,15 @@
       "adjusted_p": {
         "loss": 1,
         "practical tie": 1,
-        "win": 0.00311279296875
+        "win": 0.03662109375
       },
       "case": "Plain ASCII",
       "ci95": [
-        3.426230875795051,
-        5.452931720717199
+        3.1532776754861653,
+        4.149738423927697
       ],
       "decision": "win",
-      "median_speedup": 3.960704984874392,
+      "median_speedup": 3.403784190762123,
       "pairs": 15,
       "peer": "Ferogram parsers 0.6.8"
     },
@@ -76,11 +76,11 @@
       },
       "case": "Plain Unicode",
       "ci95": [
-        3.226969545193565,
-        4.849006354176259
+        2.632643285735687,
+        4.389998153438406
       ],
       "decision": "win",
-      "median_speedup": 3.676973356134039,
+      "median_speedup": 3.648879454073126,
       "pairs": 15,
       "peer": "Teleproto 1.236.0"
     },
@@ -92,11 +92,11 @@
       },
       "case": "Plain Unicode",
       "ci95": [
-        47.45139866450099,
-        55.10798076701865
+        54.11884577271451,
+        65.35013909891047
       ],
       "decision": "win",
-      "median_speedup": 51.71336816219606,
+      "median_speedup": 60.691918550757265,
       "pairs": 15,
       "peer": "Telethon 1.46.0"
     },
@@ -108,11 +108,11 @@
       },
       "case": "Plain Unicode",
       "ci95": [
-        9.057946219094026,
-        10.879631633930336
+        10.293000531179166,
+        16.378567516582486
       ],
       "decision": "win",
-      "median_speedup": 9.3530960249192,
+      "median_speedup": 12.068501951733946,
       "pairs": 15,
       "peer": "mtcute HTML 0.32.8"
     },
@@ -124,11 +124,11 @@
       },
       "case": "Plain Unicode",
       "ci95": [
-        2.6399465576510934,
-        3.4462415178865538
+        2.9670485396117017,
+        4.141648653639356
       ],
       "decision": "win",
-      "median_speedup": 3.207424022821911,
+      "median_speedup": 3.538443643131325,
       "pairs": 15,
       "peer": "Ferogram parsers 0.6.8"
     },
@@ -140,11 +140,11 @@
       },
       "case": "Bold and italic",
       "ci95": [
-        2.577260492946161,
-        4.946279997168409
+        3.361534021307883,
+        5.561327081960384
       ],
       "decision": "win",
-      "median_speedup": 3.3337213922855806,
+      "median_speedup": 4.024786641439047,
       "pairs": 15,
       "peer": "Teleproto 1.236.0"
     },
@@ -156,11 +156,11 @@
       },
       "case": "Bold and italic",
       "ci95": [
-        11.790612931753403,
-        16.300381478247875
+        17.324694736424153,
+        21.917983153683082
       ],
       "decision": "win",
-      "median_speedup": 13.955010676185706,
+      "median_speedup": 19.26707130768194,
       "pairs": 15,
       "peer": "Telethon 1.46.0"
     },
@@ -172,11 +172,11 @@
       },
       "case": "Bold and italic",
       "ci95": [
-        2.718358830897752,
-        7.065377661643548
+        2.9036515390279036,
+        7.840279935092027
       ],
       "decision": "win",
-      "median_speedup": 3.4188816424514763,
+      "median_speedup": 5.248822004296734,
       "pairs": 15,
       "peer": "mtcute HTML 0.32.8"
     },
@@ -188,11 +188,11 @@
       },
       "case": "Bold and italic",
       "ci95": [
-        0.8115241292144778,
-        1.1337792995443063
+        0.949310089401904,
+        1.2880816870609735
       ],
       "decision": "inconclusive",
-      "median_speedup": 1.018815386537579,
+      "median_speedup": 1.2151727030290138,
       "pairs": 15,
       "peer": "Ferogram parsers 0.6.8"
     },
@@ -204,11 +204,11 @@
       },
       "case": "UTF-16 offsets",
       "ci95": [
-        2.728318659720446,
-        3.5709035323098575
+        2.705121510787701,
+        3.7633603565674054
       ],
       "decision": "win",
-      "median_speedup": 3.3234563915626554,
+      "median_speedup": 3.132430207375323,
       "pairs": 15,
       "peer": "Teleproto 1.236.0"
     },
@@ -220,11 +220,11 @@
       },
       "case": "UTF-16 offsets",
       "ci95": [
-        19.95871675346377,
-        25.93263934083095
+        17.960021556226586,
+        23.005696989809064
       ],
       "decision": "win",
-      "median_speedup": 20.961996641454892,
+      "median_speedup": 20.6733900745221,
       "pairs": 15,
       "peer": "Telethon 1.46.0"
     },
@@ -236,11 +236,11 @@
       },
       "case": "UTF-16 offsets",
       "ci95": [
-        2.868011500739472,
-        5.7440290519238335
+        2.962167299870499,
+        4.580623855683426
       ],
       "decision": "win",
-      "median_speedup": 3.177372913422259,
+      "median_speedup": 3.5324088789827446,
       "pairs": 15,
       "peer": "mtcute HTML 0.32.8"
     },
@@ -248,15 +248,15 @@
       "adjusted_p": {
         "loss": 1,
         "practical tie": 1,
-        "win": 0.037109375
+        "win": 1
       },
       "case": "UTF-16 offsets",
       "ci95": [
-        1.0911483502239403,
-        1.36787571666851
+        1.0996182839411108,
+        1.574438822192567
       ],
-      "decision": "win",
-      "median_speedup": 1.1984891406285991,
+      "decision": "inconclusive",
+      "median_speedup": 1.1643486408716655,
       "pairs": 15,
       "peer": "Ferogram parsers 0.6.8"
     },
@@ -268,11 +268,11 @@
       },
       "case": "URL with entities",
       "ci95": [
-        3.381646620706754,
-        5.517889857058185
+        3.2801108061264492,
+        5.545422876600688
       ],
       "decision": "win",
-      "median_speedup": 3.7076704740065503,
+      "median_speedup": 3.665871075376385,
       "pairs": 15,
       "peer": "Teleproto 1.236.0"
     },
@@ -284,11 +284,11 @@
       },
       "case": "URL with entities",
       "ci95": [
-        16.353759058203284,
-        18.02873642466675
+        17.089353963897295,
+        20.844651156649412
       ],
       "decision": "win",
-      "median_speedup": 17.10350289447836,
+      "median_speedup": 18.58643220268854,
       "pairs": 15,
       "peer": "Telethon 1.46.0"
     },
@@ -300,11 +300,11 @@
       },
       "case": "URL with entities",
       "ci95": [
-        2.781445149384628,
-        10.83467691466567
+        3.487687331485589,
+        7.605844715020617
       ],
       "decision": "win",
-      "median_speedup": 3.8328575586315123,
+      "median_speedup": 3.6301250282688584,
       "pairs": 15,
       "peer": "mtcute HTML 0.32.8"
     },
@@ -316,11 +316,11 @@
       },
       "case": "Inline code",
       "ci95": [
-        2.8592320945127123,
-        3.9972175789962416
+        3.0896491703159015,
+        4.075740733341462
       ],
       "decision": "win",
-      "median_speedup": 3.352145258399651,
+      "median_speedup": 3.388770320158749,
       "pairs": 15,
       "peer": "Teleproto 1.236.0"
     },
@@ -332,11 +332,11 @@
       },
       "case": "Inline code",
       "ci95": [
-        11.298202566944095,
-        14.122894626968785
+        12.53097775001845,
+        14.936477141228563
       ],
       "decision": "win",
-      "median_speedup": 13.313627649966863,
+      "median_speedup": 14.379274850561977,
       "pairs": 15,
       "peer": "Telethon 1.46.0"
     },
@@ -348,11 +348,11 @@
       },
       "case": "Inline code",
       "ci95": [
-        2.88738371386397,
-        5.461715598705393
+        3.3144450521234337,
+        4.258340451086163
       ],
       "decision": "win",
-      "median_speedup": 3.4911425936471536,
+      "median_speedup": 3.510709526309413,
       "pairs": 15,
       "peer": "mtcute HTML 0.32.8"
     },
@@ -364,11 +364,11 @@
       },
       "case": "Inline code",
       "ci95": [
-        0.9469558335369689,
-        1.1899912835341808
+        0.8039562417415268,
+        1.013139561339907
       ],
       "decision": "inconclusive",
-      "median_speedup": 1.0349044582937097,
+      "median_speedup": 0.9136385137931963,
       "pairs": 15,
       "peer": "Ferogram parsers 0.6.8"
     },
@@ -380,11 +380,11 @@
       },
       "case": "Adjacent styles",
       "ci95": [
-        3.3184095291552715,
-        4.382939911442242
+        3.7574065691746523,
+        5.249457312263761
       ],
       "decision": "win",
-      "median_speedup": 3.6465173237030717,
+      "median_speedup": 5.028853229586518,
       "pairs": 15,
       "peer": "Teleproto 1.236.0"
     },
@@ -396,11 +396,11 @@
       },
       "case": "Adjacent styles",
       "ci95": [
-        13.949410136136441,
-        17.88630311434191
+        17.561971450575044,
+        22.348689492167754
       ],
       "decision": "win",
-      "median_speedup": 16.85320682549754,
+      "median_speedup": 19.610398013387186,
       "pairs": 15,
       "peer": "Telethon 1.46.0"
     },
@@ -412,27 +412,27 @@
       },
       "case": "Adjacent styles",
       "ci95": [
-        2.7224557640662947,
-        3.333541574147641
+        3.1719227186899484,
+        8.86223614919267
       ],
       "decision": "win",
-      "median_speedup": 2.9411936878009874,
+      "median_speedup": 3.883932690424761,
       "pairs": 15,
       "peer": "mtcute HTML 0.32.8"
     },
     {
       "adjusted_p": {
-        "loss": 1,
+        "loss": 0.265869140625,
         "practical tie": 1,
         "win": 1
       },
       "case": "Adjacent styles",
       "ci95": [
-        0.8035706906744154,
-        0.9616246522878058
+        0.7999407051486843,
+        0.9488963307451216
       ],
       "decision": "inconclusive",
-      "median_speedup": 0.8620453466548982,
+      "median_speedup": 0.8674939398821713,
       "pairs": 15,
       "peer": "Ferogram parsers 0.6.8"
     },
@@ -440,15 +440,15 @@
       "adjusted_p": {
         "loss": 1,
         "practical tie": 1,
-        "win": 0.037109375
+        "win": 0.00311279296875
       },
       "case": "Repeated report",
       "ci95": [
-        4.114759023126515,
-        6.535529179918801
+        3.7379821798979553,
+        6.851182655230882
       ],
       "decision": "win",
-      "median_speedup": 4.611074230456567,
+      "median_speedup": 4.369535516558543,
       "pairs": 15,
       "peer": "Teleproto 1.236.0"
     },
@@ -460,11 +460,11 @@
       },
       "case": "Repeated report",
       "ci95": [
-        21.713855280419857,
-        24.77434185671875
+        21.11725304682122,
+        27.625733456000265
       ],
       "decision": "win",
-      "median_speedup": 24.17221933268625,
+      "median_speedup": 26.467905626364505,
       "pairs": 15,
       "peer": "Telethon 1.46.0"
     },
@@ -472,15 +472,15 @@
       "adjusted_p": {
         "loss": 1,
         "practical tie": 1,
-        "win": 0.037109375
+        "win": 0.00311279296875
       },
       "case": "Repeated report",
       "ci95": [
-        2.9592702788605503,
-        4.8197019390178895
+        3.43040756683735,
+        4.499155076454553
       ],
       "decision": "win",
-      "median_speedup": 3.409725767107297,
+      "median_speedup": 4.030936283114289,
       "pairs": 15,
       "peer": "mtcute HTML 0.32.8"
     },
@@ -488,15 +488,15 @@
       "adjusted_p": {
         "loss": 1,
         "practical tie": 1,
-        "win": 0.037109375
+        "win": 0.03662109375
       },
       "case": "Repeated report",
       "ci95": [
-        1.5753357364133516,
-        1.8293394368211167
+        1.4706107022041852,
+        1.8710988338727867
       ],
       "decision": "win",
-      "median_speedup": 1.6593291645998303,
+      "median_speedup": 1.7940341962683353,
       "pairs": 15,
       "peer": "Ferogram parsers 0.6.8"
     },
@@ -508,11 +508,11 @@
       },
       "case": "Dense mixed status card",
       "ci95": [
-        3.1749055839549216,
-        4.9131006728296285
+        2.9422510248350506,
+        3.834534768064404
       ],
       "decision": "win",
-      "median_speedup": 3.5520095353100967,
+      "median_speedup": 3.2365184342770053,
       "pairs": 15,
       "peer": "Teleproto 1.236.0"
     },
@@ -524,11 +524,11 @@
       },
       "case": "Dense mixed status card",
       "ci95": [
-        24.323145863479347,
-        28.666401415272496
+        24.830748062156438,
+        30.946504051864505
       ],
       "decision": "win",
-      "median_speedup": 27.040624304752694,
+      "median_speedup": 27.81602477850088,
       "pairs": 15,
       "peer": "Telethon 1.46.0"
     },
@@ -536,15 +536,15 @@
       "adjusted_p": {
         "loss": 1,
         "practical tie": 1,
-        "win": 0.037109375
+        "win": 0.00311279296875
       },
       "case": "Dense mixed status card",
       "ci95": [
-        2.8222981954328925,
-        4.17429639917143
+        2.941786484472981,
+        4.171041979750797
       ],
       "decision": "win",
-      "median_speedup": 2.9191994195237423,
+      "median_speedup": 3.4883294087403396,
       "pairs": 15,
       "peer": "mtcute HTML 0.32.8"
     }

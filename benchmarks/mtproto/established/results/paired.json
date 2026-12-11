@@ -3,22 +3,22 @@
   "bootstrap_seed": 83536,
   "comparisons": [
     {
-      "adjusted_sign_test_p": 0.5449218749999999,
+      "adjusted_sign_test_p": 0.016113281249999997,
       "bootstrap_ci": [
-        0.44398166771278125,
-        0.7369222983527683
+        0.44172115396428935,
+        0.7134530110244791
       ],
-      "candidate": "GoyGram",
-      "candidate_median": 4432.574600673787,
+      "candidate": "GoyGram 0.8.37",
+      "candidate_median": 1958.15765640329,
       "case": "get-state/c1/0ms",
       "competitor": "Grammers",
-      "competitor_median": 8265.751857335106,
+      "competitor_median": 3341.1946073787276,
       "dataset": "Established encrypted MTProto: updates.getState",
-      "decision": "inconclusive",
+      "decision": "loss",
       "exclusion_reason": null,
       "expected_repeats": 15,
       "failed_attempts": [],
-      "median_speedup": 0.6009148067885253,
+      "median_speedup": 0.5350943232400925,
       "metric": "throughput",
       "paired_repeats": [
         0,
@@ -42,22 +42,22 @@
       "unpaired": []
     },
     {
-      "adjusted_sign_test_p": 0.5449218749999999,
+      "adjusted_sign_test_p": 0.016113281249999997,
       "bootstrap_ci": [
-        0.47516734541028877,
-        0.8612181714791178
+        0.12438354768692793,
+        0.25031360461584046
       ],
-      "candidate": "GoyGram",
-      "candidate_median": 0.450477,
+      "candidate": "GoyGram 0.8.37",
+      "candidate_median": 2.748185,
       "case": "get-state/c1/0ms",
       "competitor": "Grammers",
-      "competitor_median": 0.284228,
+      "competitor_median": 0.446247,
       "dataset": "Established encrypted MTProto: updates.getState",
-      "decision": "inconclusive",
+      "decision": "loss",
       "exclusion_reason": null,
       "expected_repeats": 15,
       "failed_attempts": [],
-      "median_speedup": 0.6020840131682639,
+      "median_speedup": 0.16712223431543394,
       "metric": "within_batch_p95",
       "paired_repeats": [
         0,
@@ -81,22 +81,22 @@
       "unpaired": []
     },
     {
-      "adjusted_sign_test_p": 0.016601562499999997,
+      "adjusted_sign_test_p": 0.016113281249999997,
       "bootstrap_ci": [
-        0.9937522479723062,
-        1.0055725122553993
+        0.9741723226259059,
+        1.0130104914573959
       ],
-      "candidate": "GoyGram",
-      "candidate_median": 48.27532834026472,
+      "candidate": "GoyGram 0.8.37",
+      "candidate_median": 47.13388258496986,
       "case": "get-state/c1/20ms",
       "competitor": "Grammers",
-      "competitor_median": 48.21215027761954,
+      "competitor_median": 46.61832589308426,
       "dataset": "Established encrypted MTProto: updates.getState",
       "decision": "practical_tie",
       "exclusion_reason": null,
       "expected_repeats": 15,
       "failed_attempts": [],
-      "median_speedup": 0.9998963804830436,
+      "median_speedup": 0.9968786954741861,
       "metric": "throughput",
       "paired_repeats": [
         0,
@@ -120,22 +120,22 @@
       "unpaired": []
     },
     {
-      "adjusted_sign_test_p": 0.5449218749999999,
+      "adjusted_sign_test_p": null,
       "bootstrap_ci": [
-        0.9789728774796299,
-        1.0112966746261933
+        0.9146366478579036,
+        1.0598302998889402
       ],
-      "candidate": "GoyGram",
-      "candidate_median": 21.430636,
+      "candidate": "GoyGram 0.8.37",
+      "candidate_median": 23.971844,
       "case": "get-state/c1/20ms",
       "competitor": "Grammers",
-      "competitor_median": 21.683447,
+      "competitor_median": 22.828099,
       "dataset": "Established encrypted MTProto: updates.getState",
       "decision": "inconclusive",
       "exclusion_reason": null,
       "expected_repeats": 15,
       "failed_attempts": [],
-      "median_speedup": 0.9934349844529009,
+      "median_speedup": 1.0445711206421928,
       "metric": "within_batch_p95",
       "paired_repeats": [
         0,
@@ -161,20 +161,20 @@
     {
       "adjusted_sign_test_p": null,
       "bootstrap_ci": [
-        0.6833394222717548,
-        1.0574242623521932
+        0.6658511857645082,
+        1.61969827879744
       ],
-      "candidate": "GoyGram",
-      "candidate_median": 14711.90990897153,
+      "candidate": "GoyGram 0.8.37",
+      "candidate_median": 5382.968610295143,
       "case": "get-state/c20/0ms",
       "competitor": "Grammers",
-      "competitor_median": 17226.834515754545,
+      "competitor_median": 6925.709918163734,
       "dataset": "Established encrypted MTProto: updates.getState",
       "decision": "inconclusive",
       "exclusion_reason": null,
       "expected_repeats": 15,
       "failed_attempts": [],
-      "median_speedup": 0.8122185608033015,
+      "median_speedup": 1.017977405007398,
       "metric": "throughput",
       "paired_repeats": [
         0,
@@ -198,22 +198,22 @@
       "unpaired": []
     },
     {
-      "adjusted_sign_test_p": null,
+      "adjusted_sign_test_p": 1.0,
       "bootstrap_ci": [
-        0.8079750412055569,
-        1.3471393270697793
+        1.153030972879374,
+        2.411724765691481
       ],
-      "candidate": "GoyGram",
-      "candidate_median": 1.425494,
+      "candidate": "GoyGram 0.8.37",
+      "candidate_median": 5.450467,
       "case": "get-state/c20/0ms",
       "competitor": "Grammers",
-      "competitor_median": 1.413622,
+      "competitor_median": 6.956463,
       "dataset": "Established encrypted MTProto: updates.getState",
       "decision": "inconclusive",
       "exclusion_reason": null,
       "expected_repeats": 15,
       "failed_attempts": [],
-      "median_speedup": 0.8330803216288528,
+      "median_speedup": 1.5656010756450318,
       "metric": "within_batch_p95",
       "paired_repeats": [
         0,
@@ -239,20 +239,20 @@
     {
       "adjusted_sign_test_p": 0.0010986328124999998,
       "bootstrap_ci": [
-        1.1591054295971293,
-        1.187214462870951
+        1.1552515274139918,
+        1.1950270351004901
       ],
-      "candidate": "GoyGram",
-      "candidate_median": 912.2430987737692,
+      "candidate": "GoyGram 0.8.37",
+      "candidate_median": 910.7981505442051,
       "case": "get-state/c20/20ms",
       "competitor": "Grammers",
-      "competitor_median": 781.7748213173514,
+      "competitor_median": 780.3686163242704,
       "dataset": "Established encrypted MTProto: updates.getState",
       "decision": "win",
       "exclusion_reason": null,
       "expected_repeats": 15,
       "failed_attempts": [],
-      "median_speedup": 1.1807156272891426,
+      "median_speedup": 1.1641583115468601,
       "metric": "throughput",
       "paired_repeats": [
         0,
@@ -278,20 +278,20 @@
     {
       "adjusted_sign_test_p": 0.0010986328124999998,
       "bootstrap_ci": [
-        1.8079719394024258,
-        1.9436626388066363
+        1.8137210174429388,
+        1.9587214276800011
       ],
-      "candidate": "GoyGram",
-      "candidate_median": 22.582784,
+      "candidate": "GoyGram 0.8.37",
+      "candidate_median": 21.913519,
       "case": "get-state/c20/20ms",
       "competitor": "Grammers",
-      "competitor_median": 41.603258,
+      "competitor_median": 41.856579,
       "dataset": "Established encrypted MTProto: updates.getState",
       "decision": "win",
       "exclusion_reason": null,
       "expected_repeats": 15,
       "failed_attempts": [],
-      "median_speedup": 1.8692653455224388,
+      "median_speedup": 1.9048986609590177,
       "metric": "within_batch_p95",
       "paired_repeats": [
         0,
@@ -315,22 +315,100 @@
       "unpaired": []
     },
     {
-      "adjusted_sign_test_p": 0.12185668945312499,
+      "adjusted_sign_test_p": 0.0010986328124999998,
       "bootstrap_ci": [
-        0.5630706930867767,
-        0.885275692159991
+        0.37034302893161347,
+        0.5710150786943671
       ],
-      "candidate": "GoyGram",
-      "candidate_median": 9788.763380627744,
+      "candidate": "GoyGram 0.8.37",
+      "candidate_median": 3559.32483309614,
       "case": "get-state/c5/0ms",
       "competitor": "Grammers",
-      "competitor_median": 13689.416971837994,
+      "competitor_median": 7496.50587860998,
+      "dataset": "Established encrypted MTProto: updates.getState",
+      "decision": "loss",
+      "exclusion_reason": null,
+      "expected_repeats": 15,
+      "failed_attempts": [],
+      "median_speedup": 0.4745123139962103,
+      "metric": "throughput",
+      "paired_repeats": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
+      ],
+      "pairs": 15,
+      "unit": "requests/s",
+      "unpaired": []
+    },
+    {
+      "adjusted_sign_test_p": 0.11077880859374999,
+      "bootstrap_ci": [
+        0.10883613613734344,
+        0.6044709757268475
+      ],
+      "candidate": "GoyGram 0.8.37",
+      "candidate_median": 4.405196,
+      "case": "get-state/c5/0ms",
+      "competitor": "Grammers",
+      "competitor_median": 0.876363,
       "dataset": "Established encrypted MTProto: updates.getState",
       "decision": "inconclusive",
       "exclusion_reason": null,
       "expected_repeats": 15,
       "failed_attempts": [],
-      "median_speedup": 0.7067019631031294,
+      "median_speedup": 0.1917451531636415,
+      "metric": "within_batch_p95",
+      "paired_repeats": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14
+      ],
+      "pairs": 15,
+      "unit": "ms",
+      "unpaired": []
+    },
+    {
+      "adjusted_sign_test_p": 0.11077880859374999,
+      "bootstrap_ci": [
+        1.0048823038274137,
+        1.0435157605817855
+      ],
+      "candidate": "GoyGram 0.8.37",
+      "candidate_median": 239.12157122174185,
+      "case": "get-state/c5/20ms",
+      "competitor": "Grammers",
+      "competitor_median": 229.99076757261363,
+      "dataset": "Established encrypted MTProto: updates.getState",
+      "decision": "inconclusive",
+      "exclusion_reason": null,
+      "expected_repeats": 15,
+      "failed_attempts": [],
+      "median_speedup": 1.041249204535523,
       "metric": "throughput",
       "paired_repeats": [
         0,
@@ -356,98 +434,20 @@
     {
       "adjusted_sign_test_p": null,
       "bootstrap_ci": [
-        0.6064906667894217,
-        1.2595583534156296
+        0.9855328084658806,
+        1.0697067323879466
       ],
-      "candidate": "GoyGram",
-      "candidate_median": 0.651705,
-      "case": "get-state/c5/0ms",
-      "competitor": "Grammers",
-      "competitor_median": 0.520866,
-      "dataset": "Established encrypted MTProto: updates.getState",
-      "decision": "inconclusive",
-      "exclusion_reason": null,
-      "expected_repeats": 15,
-      "failed_attempts": [],
-      "median_speedup": 0.7641450274331429,
-      "metric": "within_batch_p95",
-      "paired_repeats": [
-        0,
-        1,
-        2,
-        3,
-        4,
-        5,
-        6,
-        7,
-        8,
-        9,
-        10,
-        11,
-        12,
-        13,
-        14
-      ],
-      "pairs": 15,
-      "unit": "ms",
-      "unpaired": []
-    },
-    {
-      "adjusted_sign_test_p": 0.12185668945312499,
-      "bootstrap_ci": [
-        1.021558177286449,
-        1.045398218016525
-      ],
-      "candidate": "GoyGram",
-      "candidate_median": 239.21479752117972,
+      "candidate": "GoyGram 0.8.37",
+      "candidate_median": 21.194153,
       "case": "get-state/c5/20ms",
       "competitor": "Grammers",
-      "competitor_median": 230.9153038826695,
+      "competitor_median": 21.885753,
       "dataset": "Established encrypted MTProto: updates.getState",
       "decision": "inconclusive",
       "exclusion_reason": null,
       "expected_repeats": 15,
       "failed_attempts": [],
-      "median_speedup": 1.0407878823093,
-      "metric": "throughput",
-      "paired_repeats": [
-        0,
-        1,
-        2,
-        3,
-        4,
-        5,
-        6,
-        7,
-        8,
-        9,
-        10,
-        11,
-        12,
-        13,
-        14
-      ],
-      "pairs": 15,
-      "unit": "requests/s",
-      "unpaired": []
-    },
-    {
-      "adjusted_sign_test_p": null,
-      "bootstrap_ci": [
-        0.9482645757095397,
-        1.083289420653828
-      ],
-      "candidate": "GoyGram",
-      "candidate_median": 21.323283,
-      "case": "get-state/c5/20ms",
-      "competitor": "Grammers",
-      "competitor_median": 21.117216,
-      "dataset": "Established encrypted MTProto: updates.getState",
-      "decision": "inconclusive",
-      "exclusion_reason": null,
-      "expected_repeats": 15,
-      "failed_attempts": [],
-      "median_speedup": 1.0116153252908573,
+      "median_speedup": 1.0195774946474172,
       "metric": "within_batch_p95",
       "paired_repeats": [
         0,

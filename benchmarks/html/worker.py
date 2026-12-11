@@ -34,9 +34,11 @@ def main():
         from goygram import ext, sugar
 
         parse = sugar.html_to_entities
-        name, lang = f"GoyGram {metadata['version']} dev", "Python/Rust"
+        name, lang = f"GoyGram {metadata['version']}", "Python/Rust"
         if os.environ.get("GOYGRAM_BUILD_REF"):
-            name += f" ({os.environ['GOYGRAM_BUILD_REF']})"
+            metadata["build_ref"] = os.environ["GOYGRAM_BUILD_REF"]
+        if os.environ.get("GOYGRAM_WHEEL_SHA256"):
+            metadata["wheel_sha256"] = os.environ["GOYGRAM_WHEEL_SHA256"]
         metadata.update(source=str(Path(sugar.__file__).resolve()), extension=str(Path(ext.__file__).resolve()),
                         source_sha256=hashlib.sha256(Path(sugar.__file__).read_bytes()).hexdigest(),
                         extension_sha256=hashlib.sha256(Path(ext.__file__).read_bytes()).hexdigest())

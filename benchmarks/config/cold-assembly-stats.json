@@ -5,7 +5,7 @@
       "kind": "cold",
       "input": "benchmarks/results/mtproto-assembly-live.json.gz",
       "failures": "benchmarks/results/mtproto-assembly-live-failures.json",
-      "candidate": "GoyGram assembly DH",
+      "candidate": "GoyGram v0.8.37",
       "expected_repeats": 24,
       "include_process_wall": true
     },
@@ -14,7 +14,7 @@
       "kind": "cold",
       "input": "benchmarks/results/mtproto-assembly-diagnostic.json.gz",
       "failures": "benchmarks/results/mtproto-assembly-diagnostic-failures.json",
-      "candidate": "GoyGram assembly DH",
+      "candidate": "GoyGram v0.8.37",
       "expected_repeats": 24,
       "include_process_wall": true
     }

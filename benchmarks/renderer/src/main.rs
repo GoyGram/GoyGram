@@ -222,6 +222,42 @@ fn bot_rates(rows: &[Value], write_to: &Path, file: &str, first: bool) -> Result
     Ok(rates)
 }
 fn bots(f: &Fonts, root: &Path, out: &Path, write_to: &Path) -> Result<(), Error> {
+    if root.join("botapi-v0.8.37.json.gz").exists() {
+        let input = data(root, "botapi-v0.8.37.json.gz")?;
+        let rows = arr(&input);
+        one_goygram(rows, "client")?;
+        let rates = bot_rates(rows, write_to, "botapi-v0.8.37-summary.csv", true)?;
+        for (case, title, name) in [
+            (
+                "get-me/c1/0ms",
+                "Bot API: getMe throughput",
+                "32-botapi-getme",
+            ),
+            (
+                "send-ascii/c1/0ms",
+                "Bot API: sendMessage throughput",
+                "33-botapi-send",
+            ),
+        ] {
+            let samples = bar_order(
+                rates
+                    .iter()
+                    .filter(|((k, _), _)| k == case)
+                    .map(|((_, client), value)| (client.clone(), *value)),
+            );
+            chart(
+                bars(
+                    f,
+                    title,
+                    "One worker on loopback. Higher median is better.",
+                    &samples,
+                    "Requests per second",
+                ),
+                out,
+                name,
+            )?;
+        }
+    }
     if root.join("botapi-getme-release.json.gz").exists() {
         let release = data(root, "botapi-getme-release.json.gz")?;
         let rows = arr(&release);

@@ -1,37 +1,37 @@
 implementation,context,operation,input_bytes,ns_per_call
-GoyGram development build,fresh,decrypt,256,546.7358888888889
-OpenSSL (cryptography 51.0.1),fresh,decrypt,256,1100.4809444444445
-Go standard library,fresh,decrypt,256,677.8267777777778
-GoyGram development build,reused,decrypt,256,353.1685555555556
-OpenSSL (cryptography 51.0.1),reused,decrypt,256,505.9835
-Go standard library,reused,decrypt,256,193.08127777777779
-GoyGram development build,fresh,encrypt,256,579.9216111111111
-OpenSSL (cryptography 51.0.1),fresh,encrypt,256,1121.0538333333334
-Go standard library,fresh,encrypt,256,820.6258888888889
-GoyGram development build,reused,encrypt,256,356.6203888888889
-OpenSSL (cryptography 51.0.1),reused,encrypt,256,538.6188888888889
-Go standard library,reused,encrypt,256,265.05466666666666
-GoyGram development build,fresh,decrypt,4096,1871.5154166666666
-OpenSSL (cryptography 51.0.1),fresh,decrypt,4096,1675.6720833333334
-Go standard library,fresh,decrypt,4096,2149.1475
-GoyGram development build,reused,decrypt,4096,1624.2737499999998
-OpenSSL (cryptography 51.0.1),reused,decrypt,4096,1082.6374999999998
-Go standard library,reused,decrypt,4096,1888.8508333333332
-GoyGram development build,fresh,encrypt,4096,1770.2895833333332
-OpenSSL (cryptography 51.0.1),fresh,encrypt,4096,1603.81375
-Go standard library,fresh,encrypt,4096,2143.5841666666665
-GoyGram development build,reused,encrypt,4096,1554.3075
-OpenSSL (cryptography 51.0.1),reused,encrypt,4096,1049.0091666666667
-Go standard library,reused,encrypt,4096,1669.8020833333333
-GoyGram development build,fresh,decrypt,65536,30879.105555555554
-OpenSSL (cryptography 51.0.1),fresh,decrypt,65536,11609.62777777778
-Go standard library,fresh,decrypt,65536,36856.044444444444
-GoyGram development build,reused,decrypt,65536,31915.800000000003
-OpenSSL (cryptography 51.0.1),reused,decrypt,65536,9934.155555555557
-Go standard library,reused,decrypt,65536,31970.32222222222
-GoyGram development build,fresh,encrypt,65536,30290.827777777777
-OpenSSL (cryptography 51.0.1),fresh,encrypt,65536,12041.616666666665
-Go standard library,fresh,encrypt,65536,37303.25555555556
-GoyGram development build,reused,encrypt,65536,30810.916666666664
-OpenSSL (cryptography 51.0.1),reused,encrypt,65536,9901.02777777778
-Go standard library,reused,encrypt,65536,32484.716666666667
+GoyGram v0.8.37,fresh,decrypt,256,649.6096666666666
+GoyGram v0.8.37,reused,decrypt,256,220.596
+OpenSSL (Python cryptography),fresh,decrypt,256,1302.9741111111111
+OpenSSL (Python cryptography),reused,decrypt,256,545.3881111111111
+Go standard library,fresh,decrypt,256,935.0876666666668
+Go standard library,reused,decrypt,256,257.48594444444444
+GoyGram v0.8.37,fresh,encrypt,256,611.6164444444445
+GoyGram v0.8.37,reused,encrypt,256,214.39116666666666
+OpenSSL (Python cryptography),fresh,encrypt,256,1110.285388888889
+OpenSSL (Python cryptography),reused,encrypt,256,553.2192222222222
+Go standard library,fresh,encrypt,256,757.8357777777778
+Go standard library,reused,encrypt,256,213.2211111111111
+GoyGram v0.8.37,fresh,decrypt,4096,2516.262083333333
+GoyGram v0.8.37,reused,decrypt,4096,879.50875
+OpenSSL (Python cryptography),fresh,decrypt,4096,2743.1366666666668
+OpenSSL (Python cryptography),reused,decrypt,4096,1676.6441666666667
+Go standard library,fresh,decrypt,4096,2980.1520833333334
+Go standard library,reused,decrypt,4096,2264.8754166666668
+GoyGram v0.8.37,fresh,encrypt,4096,2663.4854166666664
+GoyGram v0.8.37,reused,encrypt,4096,975.3570833333334
+OpenSSL (Python cryptography),fresh,encrypt,4096,2755.54125
+OpenSSL (Python cryptography),reused,encrypt,4096,1693.24125
+Go standard library,fresh,encrypt,4096,3179.614583333333
+Go standard library,reused,encrypt,4096,2468.2991666666667
+GoyGram v0.8.37,fresh,decrypt,65536,7752.222222222223
+GoyGram v0.8.37,reused,decrypt,65536,7416.322222222222
+OpenSSL (Python cryptography),fresh,decrypt,65536,8549.611111111111
+OpenSSL (Python cryptography),reused,decrypt,65536,8411
+Go standard library,fresh,decrypt,65536,24254.955555555556
+Go standard library,reused,decrypt,65536,24034.555555555555
+GoyGram v0.8.37,fresh,encrypt,65536,10381.511111111111
+GoyGram v0.8.37,reused,encrypt,65536,9334.738888888889
+OpenSSL (Python cryptography),fresh,encrypt,65536,11934.622222222222
+OpenSSL (Python cryptography),reused,encrypt,65536,11247.43888888889
+Go standard library,fresh,encrypt,65536,39103.26666666666
+Go standard library,reused,encrypt,65536,32661.538888888892

@@ -99,12 +99,11 @@ If your Bot API connection is direct and does not use environment proxies or `.n
 
 - **Ready**: `pip install goygram`. Python 3.13 and newer, with wheels for Linux, Windows, macOS and Android.
 - **Two transports**: Bot API and MTProto in one app. Switch per call with `via="api"` or `via="mtproto"`, and a reply goes back the way the original message arrived.
-- **Fast to start**: 77 ms to import, about 11 MB of memory. Telethon takes 342 ms and 48 MB for the same job.
-- **Rust core**: AES-256-IGE for MTProto packets, AES-256-GCM for vaults, using the CPU's own AES instructions, picked at runtime (AES-NI on x86, ARMv8 crypto on ARM).
-- **No generated wrappers**: any Bot API method works right away, in snake_case or camelCase. MTProto methods go through the `mt_` prefix. A method Telegram adds tomorrow works without a new release of GoyGram.
+- **Rust core**: MTProto packet encryption and TL, vault AES-GCM, and common HTML markup parsing. Supported hardware uses native crypto instructions; other systems keep the portable path.
+- **No generated wrappers**: any Bot API method works right away, in snake_case or camelCase. MTProto methods go through the `mt_` prefix. MTProto methods use the installed or cached Telegram schema.
 - **One event object**: `MsgObj`, `CbObj`, `PollObj`, `MemberObj` and `InlineObj` are aliases of a single dynamic `Obj`. Fields are read on demand, so you only pay for the ones you touch.
 - **Sessions in one place**: a `Session` is your in-memory state, the `.vault` file and a portable encrypted string at once. No separate MemorySession, StringSession and SQLiteSession classes to keep in sync.
-- **OpSec**: the vault key comes out of PBKDF2-SHA256 at 600,000 rounds over your machine id. Memory is zeroized on shutdown, and a wrong key raises instead of quietly falling back to plaintext.
+- **Encrypted session vault**: use `GOYGRAM_VAULT_KEY` for a separate secret. See the vault setup below before migrating an existing session.
 - **Light**: `aiohttp`, `rich` and `qrcode`. That is the whole dependency list.
 - **Streaming MTProto uploads**: upload up to four parts at once on one connection without buffering the entire file. Pass `concurrency=1` to `upload_file` for sequential uploads.
 - **Bots over MTProto**: pass `bot_token` together with `api_id` and `api_hash`, and the bot speaks raw MTProto instead of HTTP.
@@ -113,17 +112,7 @@ If your Bot API connection is direct and does not use environment proxies or `.n
 
 ### Benchmarks
 
-Cold import, memory footprint and MTProto crypto, measured against telethon, pyrogram, aiogram and python-telegram-bot.
-
-| | goygram | telethon | pyrogram | aiogram | python-telegram-bot |
-|---|---|---|---|---|---|
-| cold import (ms) | **77.2** | 342.0 | 461.5 | 3016.3 | 142.8 |
-| RSS delta (MB) | **10.8** | 48.4 | 35.6 | 152.2 | 18.8 |
-| AES-256-IGE (MB/s, 64 KiB) | **1062.5** | 10.8 | 202.4 | — | — |
-| loads `message` (ops/s) | **577,821** | — | — | — | — |
-| loads `updateNewMessage` (ops/s) | **225,347** | — | — | — | — |
-
-There is no C extension to install separately, the crypto is already in the package. For scale, tgcrypto reaches 204.3 MB/s on the same hardware. Parsing a realistic `updateNewMessage` costs 3.8 µs at p50 and 8.9 µs at p99. How the numbers were taken is written up in [`benchmarks/`](./benchmarks).
+See [GoyGram benchmarks](./benchmarks) for independent comparisons of fresh MTProto connections, complete process startup, established RPCs, Bot API, parsing, and cryptography. The report includes the fixture setup, raw timings, failures, and cases where another library is faster.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -132,7 +121,7 @@ There is no C extension to install separately, the crypto is already in the pack
 
 ### Prerequisites
 
-Python 3.13 or newer. The prebuilt wheels pull nothing else in, and Rust is only needed when you build from source.
+Python 3.13 or newer. The prebuilt wheels include the Rust extension. Pip installs the Python dependencies; you need a Rust toolchain only to build from source.
 
 A bot needs a token from [@BotFather](https://t.me/BotFather). A user account needs an `api_id` and an `api_hash` from [my.telegram.org](https://my.telegram.org).
 

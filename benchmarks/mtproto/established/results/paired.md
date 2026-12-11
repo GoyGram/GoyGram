@@ -2,18 +2,18 @@
 
 | Dataset | Scenario | External SDK | Metric | Pairs | Median speedup (95% CI) | Holm p | Decision |
 | --- | --- | --- | --- | ---: | ---: | ---: | --- |
-| Established encrypted MTProto: updates.getState | get-state/c1/0ms | Grammers | throughput | 15/15 | 0.601× (0.444–0.737) | 0.5449 | inconclusive |
-| Established encrypted MTProto: updates.getState | get-state/c1/0ms | Grammers | within_batch_p95 | 15/15 | 0.602× (0.475–0.861) | 0.5449 | inconclusive |
-| Established encrypted MTProto: updates.getState | get-state/c1/20ms | Grammers | throughput | 15/15 | 1.000× (0.994–1.006) | 0.0166 | practical tie |
-| Established encrypted MTProto: updates.getState | get-state/c1/20ms | Grammers | within_batch_p95 | 15/15 | 0.993× (0.979–1.011) | 0.5449 | inconclusive |
-| Established encrypted MTProto: updates.getState | get-state/c20/0ms | Grammers | throughput | 15/15 | 0.812× (0.683–1.057) | — | inconclusive |
-| Established encrypted MTProto: updates.getState | get-state/c20/0ms | Grammers | within_batch_p95 | 15/15 | 0.833× (0.808–1.347) | — | inconclusive |
-| Established encrypted MTProto: updates.getState | get-state/c20/20ms | Grammers | throughput | 15/15 | 1.181× (1.159–1.187) | 0.0011 | win |
-| Established encrypted MTProto: updates.getState | get-state/c20/20ms | Grammers | within_batch_p95 | 15/15 | 1.869× (1.808–1.944) | 0.0011 | win |
-| Established encrypted MTProto: updates.getState | get-state/c5/0ms | Grammers | throughput | 15/15 | 0.707× (0.563–0.885) | 0.1219 | inconclusive |
-| Established encrypted MTProto: updates.getState | get-state/c5/0ms | Grammers | within_batch_p95 | 15/15 | 0.764× (0.606–1.260) | — | inconclusive |
-| Established encrypted MTProto: updates.getState | get-state/c5/20ms | Grammers | throughput | 15/15 | 1.041× (1.022–1.045) | 0.1219 | inconclusive |
-| Established encrypted MTProto: updates.getState | get-state/c5/20ms | Grammers | within_batch_p95 | 15/15 | 1.012× (0.948–1.083) | — | inconclusive |
+| Established encrypted MTProto: updates.getState | get-state/c1/0ms | Grammers | throughput | 15/15 | 0.535× (0.442–0.713) | 0.0161 | loss |
+| Established encrypted MTProto: updates.getState | get-state/c1/0ms | Grammers | within_batch_p95 | 15/15 | 0.167× (0.124–0.250) | 0.0161 | loss |
+| Established encrypted MTProto: updates.getState | get-state/c1/20ms | Grammers | throughput | 15/15 | 0.997× (0.974–1.013) | 0.0161 | practical tie |
+| Established encrypted MTProto: updates.getState | get-state/c1/20ms | Grammers | within_batch_p95 | 15/15 | 1.045× (0.915–1.060) | — | inconclusive |
+| Established encrypted MTProto: updates.getState | get-state/c20/0ms | Grammers | throughput | 15/15 | 1.018× (0.666–1.620) | — | inconclusive |
+| Established encrypted MTProto: updates.getState | get-state/c20/0ms | Grammers | within_batch_p95 | 15/15 | 1.566× (1.153–2.412) | 1.0000 | inconclusive |
+| Established encrypted MTProto: updates.getState | get-state/c20/20ms | Grammers | throughput | 15/15 | 1.164× (1.155–1.195) | 0.0011 | win |
+| Established encrypted MTProto: updates.getState | get-state/c20/20ms | Grammers | within_batch_p95 | 15/15 | 1.905× (1.814–1.959) | 0.0011 | win |
+| Established encrypted MTProto: updates.getState | get-state/c5/0ms | Grammers | throughput | 15/15 | 0.475× (0.370–0.571) | 0.0011 | loss |
+| Established encrypted MTProto: updates.getState | get-state/c5/0ms | Grammers | within_batch_p95 | 15/15 | 0.192× (0.109–0.604) | 0.1108 | inconclusive |
+| Established encrypted MTProto: updates.getState | get-state/c5/20ms | Grammers | throughput | 15/15 | 1.041× (1.005–1.044) | 0.1108 | inconclusive |
+| Established encrypted MTProto: updates.getState | get-state/c5/20ms | Grammers | within_batch_p95 | 15/15 | 1.020× (0.986–1.070) | — | inconclusive |
 
 ## Method
 

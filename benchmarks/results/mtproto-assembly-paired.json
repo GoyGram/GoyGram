@@ -3,22 +3,22 @@
   "bootstrap_seed": 83536,
   "comparisons": [
     {
-      "adjusted_sign_test_p": 0.00006258487701416016,
+      "adjusted_sign_test_p": 0.03242146968841553,
       "bootstrap_ci": [
-        1.264585169001955,
-        1.3815551359405307
+        1.2005531612426845,
+        1.3925322287123036
       ],
-      "candidate": "GoyGram assembly DH",
-      "candidate_median": 16.849218999999998,
+      "candidate": "GoyGram v0.8.37",
+      "candidate_median": 20.92913,
       "case": "send / 0 ms",
       "competitor": "Grammers",
-      "competitor_median": 22.0802375,
+      "competitor_median": 27.857606500000003,
       "dataset": "Live fixture",
       "decision": "win",
       "exclusion_reason": null,
       "expected_repeats": 24,
       "failed_attempts": [],
-      "median_speedup": 1.3343165199550593,
+      "median_speedup": 1.3001168574838418,
       "metric": "time_to_ready",
       "paired_repeats": [
         0,
@@ -51,22 +51,22 @@
       "unpaired": []
     },
     {
-      "adjusted_sign_test_p": 0.00006258487701416016,
+      "adjusted_sign_test_p": 0.03242146968841553,
       "bootstrap_ci": [
-        1.2669292997265151,
-        1.3931722620436267
+        1.217684924193536,
+        1.3789058408226647
       ],
-      "candidate": "GoyGram assembly DH",
-      "candidate_median": 16.389751500000003,
+      "candidate": "GoyGram v0.8.37",
+      "candidate_median": 20.3680565,
       "case": "send / 0 ms",
       "competitor": "Grammers",
-      "competitor_median": 21.667846,
+      "competitor_median": 27.270260999999998,
       "dataset": "Live fixture",
       "decision": "win",
       "exclusion_reason": null,
       "expected_repeats": 24,
       "failed_attempts": [],
-      "median_speedup": 1.346575910766418,
+      "median_speedup": 1.3069595509605423,
       "metric": "handshake",
       "paired_repeats": [
         0,
@@ -101,20 +101,20 @@
     {
       "adjusted_sign_test_p": 3.2186508178710938e-6,
       "bootstrap_ci": [
-        0.20799844567196685,
-        0.2202238236451419
+        0.1957887033384869,
+        0.24860168149900444
       ],
-      "candidate": "GoyGram assembly DH",
-      "candidate_median": 123.50174150000001,
+      "candidate": "GoyGram v0.8.37",
+      "candidate_median": 136.276737,
       "case": "send / 0 ms",
       "competitor": "Grammers",
-      "competitor_median": 26.325413,
+      "competitor_median": 31.6643355,
       "dataset": "Live fixture",
       "decision": "loss",
       "exclusion_reason": null,
       "expected_repeats": 24,
       "failed_attempts": [],
-      "median_speedup": 0.21369164646776134,
+      "median_speedup": 0.21744672488345065,
       "metric": "process_wall",
       "paired_repeats": [
         0,
@@ -147,22 +147,22 @@
       "unpaired": []
     },
     {
-      "adjusted_sign_test_p": 0.00006258487701416016,
+      "adjusted_sign_test_p": 0.0008252859115600586,
       "bootstrap_ci": [
-        1.2699923854565733,
-        1.3266776890199157
+        1.2496728853109382,
+        1.2752608933924918
       ],
-      "candidate": "GoyGram assembly DH",
-      "candidate_median": 98.90228350000001,
+      "candidate": "GoyGram v0.8.37",
+      "candidate_median": 103.457852,
       "case": "send / 20 ms",
       "competitor": "Grammers",
-      "competitor_median": 130.4792195,
+      "competitor_median": 130.2240615,
       "dataset": "Live fixture",
       "decision": "win",
       "exclusion_reason": null,
       "expected_repeats": 24,
       "failed_attempts": [],
-      "median_speedup": 1.3006452913403495,
+      "median_speedup": 1.2642774279124378,
       "metric": "time_to_ready",
       "paired_repeats": [
         0,
@@ -195,22 +195,22 @@
       "unpaired": []
     },
     {
-      "adjusted_sign_test_p": 0.0006996989250183105,
+      "adjusted_sign_test_p": 0.13221502304077148,
       "bootstrap_ci": [
-        1.0847160181686333,
-        1.147090118041499
+        1.0675110447751845,
+        1.1325226364018501
       ],
-      "candidate": "GoyGram assembly DH",
-      "candidate_median": 78.066695,
+      "candidate": "GoyGram v0.8.37",
+      "candidate_median": 78.944263,
       "case": "send / 20 ms",
       "competitor": "Grammers",
-      "competitor_median": 89.5153895,
+      "competitor_median": 88.7315555,
       "dataset": "Live fixture",
-      "decision": "win",
+      "decision": "inconclusive",
       "exclusion_reason": null,
       "expected_repeats": 24,
       "failed_attempts": [],
-      "median_speedup": 1.1267560966038523,
+      "median_speedup": 1.078364662597301,
       "metric": "handshake",
       "paired_repeats": [
         0,
@@ -245,20 +245,20 @@
     {
       "adjusted_sign_test_p": 3.2186508178710938e-6,
       "bootstrap_ci": [
-        0.5303359912284978,
-        0.6131821360487644
+        0.5946818582600598,
+        0.6263752223897252
       ],
-      "candidate": "GoyGram assembly DH",
-      "candidate_median": 234.42319700000002,
+      "candidate": "GoyGram v0.8.37",
+      "candidate_median": 218.9672745,
       "case": "send / 20 ms",
       "competitor": "Grammers",
-      "competitor_median": 136.554877,
+      "competitor_median": 135.3861625,
       "dataset": "Live fixture",
       "decision": "loss",
       "exclusion_reason": null,
       "expected_repeats": 24,
       "failed_attempts": [],
-      "median_speedup": 0.5869842191202113,
+      "median_speedup": 0.6120357749127089,
       "metric": "process_wall",
       "paired_repeats": [
         0,
@@ -291,22 +291,22 @@
       "unpaired": []
     },
     {
-      "adjusted_sign_test_p": 3.2186508178710938e-6,
+      "adjusted_sign_test_p": 0.13221502304077148,
       "bootstrap_ci": [
-        1.2794426418647256,
-        1.3925810742322824
+        1.1739820937955205,
+        1.3589157302199626
       ],
-      "candidate": "GoyGram assembly DH",
-      "candidate_median": 17.1152545,
+      "candidate": "GoyGram v0.8.37",
+      "candidate_median": 28.954582000000002,
       "case": "state / 0 ms",
       "competitor": "Grammers",
-      "competitor_median": 22.6253615,
+      "competitor_median": 33.2660185,
       "dataset": "Live fixture",
-      "decision": "win",
+      "decision": "inconclusive",
       "exclusion_reason": null,
       "expected_repeats": 24,
       "failed_attempts": [],
-      "median_speedup": 1.3111120880246203,
+      "median_speedup": 1.2375788223016777,
       "metric": "time_to_ready",
       "paired_repeats": [
         0,
@@ -339,22 +339,22 @@
       "unpaired": []
     },
     {
-      "adjusted_sign_test_p": 3.2186508178710938e-6,
+      "adjusted_sign_test_p": 0.13221502304077148,
       "bootstrap_ci": [
-        1.2887284154919523,
-        1.3979361395003858
+        1.2062580420218507,
+        1.365466346375736
       ],
-      "candidate": "GoyGram assembly DH",
-      "candidate_median": 16.733455499999998,
+      "candidate": "GoyGram v0.8.37",
+      "candidate_median": 28.355775,
       "case": "state / 0 ms",
       "competitor": "Grammers",
-      "competitor_median": 22.246038499999997,
+      "competitor_median": 32.7517035,
       "dataset": "Live fixture",
-      "decision": "win",
+      "decision": "inconclusive",
       "exclusion_reason": null,
       "expected_repeats": 24,
       "failed_attempts": [],
-      "median_speedup": 1.32310395949473,
+      "median_speedup": 1.2429515917469658,
       "metric": "handshake",
       "paired_repeats": [
         0,
@@ -389,20 +389,20 @@
     {
       "adjusted_sign_test_p": 3.2186508178710938e-6,
       "bootstrap_ci": [
-        0.21326319505213237,
-        0.22228992474102188
+        0.2256858413544647,
+        0.29361975993794925
       ],
-      "candidate": "GoyGram assembly DH",
-      "candidate_median": 123.22572,
+      "candidate": "GoyGram v0.8.37",
+      "candidate_median": 165.773185,
       "case": "state / 0 ms",
       "competitor": "Grammers",
-      "competitor_median": 26.9361945,
+      "competitor_median": 37.822768999999994,
       "dataset": "Live fixture",
       "decision": "loss",
       "exclusion_reason": null,
       "expected_repeats": 24,
       "failed_attempts": [],
-      "median_speedup": 0.21512631427841686,
+      "median_speedup": 0.26310463298318637,
       "metric": "process_wall",
       "paired_repeats": [
         0,
@@ -435,22 +435,22 @@
       "unpaired": []
     },
     {
-      "adjusted_sign_test_p": 0.0006996989250183105,
+      "adjusted_sign_test_p": 0.005958974361419678,
       "bootstrap_ci": [
-        1.235275575811353,
-        1.2743779098354586
+        1.1756103651273428,
+        1.2516012620624462
       ],
-      "candidate": "GoyGram assembly DH",
-      "candidate_median": 98.391947,
+      "candidate": "GoyGram v0.8.37",
+      "candidate_median": 104.309989,
       "case": "state / 20 ms",
       "competitor": "Grammers",
-      "competitor_median": 123.513024,
+      "competitor_median": 124.2106985,
       "dataset": "Live fixture",
       "decision": "win",
       "exclusion_reason": null,
       "expected_repeats": 24,
       "failed_attempts": [],
-      "median_speedup": 1.2566789926112036,
+      "median_speedup": 1.2229339349007184,
       "metric": "time_to_ready",
       "paired_repeats": [
         0,
@@ -485,20 +485,20 @@
     {
       "adjusted_sign_test_p": null,
       "bootstrap_ci": [
-        1.046711818405755,
-        1.0848109035223232
+        0.998950238051628,
+        1.0673043729443743
       ],
-      "candidate": "GoyGram assembly DH",
-      "candidate_median": 77.46595450000001,
+      "candidate": "GoyGram v0.8.37",
+      "candidate_median": 81.8364195,
       "case": "state / 20 ms",
       "competitor": "Grammers",
-      "competitor_median": 82.614423,
+      "competitor_median": 83.020884,
       "dataset": "Live fixture",
       "decision": "inconclusive",
       "exclusion_reason": null,
       "expected_repeats": 24,
       "failed_attempts": [],
-      "median_speedup": 1.0648117163682582,
+      "median_speedup": 1.044129330143029,
       "metric": "handshake",
       "paired_repeats": [
         0,
@@ -533,20 +533,20 @@
     {
       "adjusted_sign_test_p": 3.2186508178710938e-6,
       "bootstrap_ci": [
-        0.5834003388425861,
-        0.6181742811669302
+        0.5293667290413743,
+        0.5953853021889152
       ],
-      "candidate": "GoyGram assembly DH",
-      "candidate_median": 214.675366,
+      "candidate": "GoyGram v0.8.37",
+      "candidate_median": 223.2559015,
       "case": "state / 20 ms",
       "competitor": "Grammers",
-      "competitor_median": 128.5217925,
+      "competitor_median": 128.733206,
       "dataset": "Live fixture",
       "decision": "loss",
       "exclusion_reason": null,
       "expected_repeats": 24,
       "failed_attempts": [],
-      "median_speedup": 0.5981264130759905,
+      "median_speedup": 0.5769734291739784,
       "metric": "process_wall",
       "paired_repeats": [
         0,
@@ -579,22 +579,22 @@
       "unpaired": []
     },
     {
-      "adjusted_sign_test_p": 3.2186508178710938e-6,
+      "adjusted_sign_test_p": 0.0008252859115600586,
       "bootstrap_ci": [
-        1.42091744139756,
-        1.4675219863650693
+        1.2810594992538185,
+        1.6397634025064913
       ],
-      "candidate": "GoyGram assembly DH",
-      "candidate_median": 12.329436000000001,
+      "candidate": "GoyGram v0.8.37",
+      "candidate_median": 17.394118,
       "case": "send / 0 ms",
       "competitor": "Grammers",
-      "competitor_median": 18.0537215,
+      "competitor_median": 23.865983,
       "dataset": "Server public value precomputed",
       "decision": "win",
       "exclusion_reason": null,
       "expected_repeats": 24,
       "failed_attempts": [],
-      "median_speedup": 1.4443251623927993,
+      "median_speedup": 1.3744522674594,
       "metric": "time_to_ready",
       "paired_repeats": [
         0,
@@ -627,22 +627,22 @@
       "unpaired": []
     },
     {
-      "adjusted_sign_test_p": 3.2186508178710938e-6,
+      "adjusted_sign_test_p": 0.0008252859115600586,
       "bootstrap_ci": [
-        1.4368798706937032,
-        1.4935834614225234
+        1.298838975329294,
+        1.5599087815011539
       ],
-      "candidate": "GoyGram assembly DH",
-      "candidate_median": 11.90902,
+      "candidate": "GoyGram v0.8.37",
+      "candidate_median": 16.919515,
       "case": "send / 0 ms",
       "competitor": "Grammers",
-      "competitor_median": 17.6099275,
+      "competitor_median": 23.3215455,
       "dataset": "Server public value precomputed",
       "decision": "win",
       "exclusion_reason": null,
       "expected_repeats": 24,
       "failed_attempts": [],
-      "median_speedup": 1.4572009044593484,
+      "median_speedup": 1.3970216021618194,
       "metric": "handshake",
       "paired_repeats": [
         0,
@@ -677,20 +677,20 @@
     {
       "adjusted_sign_test_p": 3.2186508178710938e-6,
       "bootstrap_ci": [
-        0.1793481686618165,
-        0.1924582137290855
+        0.19781720322243793,
+        0.21972399369559714
       ],
-      "candidate": "GoyGram assembly DH",
-      "candidate_median": 118.4423375,
+      "candidate": "GoyGram v0.8.37",
+      "candidate_median": 138.841134,
       "case": "send / 0 ms",
       "competitor": "Grammers",
-      "competitor_median": 22.262211,
+      "competitor_median": 28.267754,
       "dataset": "Server public value precomputed",
       "decision": "loss",
       "exclusion_reason": null,
       "expected_repeats": 24,
       "failed_attempts": [],
-      "median_speedup": 0.18781445971710214,
+      "median_speedup": 0.21281472043771912,
       "metric": "process_wall",
       "paired_repeats": [
         0,
@@ -725,20 +725,20 @@
     {
       "adjusted_sign_test_p": 3.2186508178710938e-6,
       "bootstrap_ci": [
-        1.4163859517338024,
-        1.5108385486686795
+        1.3924515650073421,
+        1.6020202749370729
       ],
-      "candidate": "GoyGram assembly DH",
-      "candidate_median": 12.0472815,
+      "candidate": "GoyGram v0.8.37",
+      "candidate_median": 12.749852,
       "case": "state / 0 ms",
       "competitor": "Grammers",
-      "competitor_median": 17.8647645,
+      "competitor_median": 19.863778,
       "dataset": "Server public value precomputed",
       "decision": "win",
       "exclusion_reason": null,
       "expected_repeats": 24,
       "failed_attempts": [],
-      "median_speedup": 1.4743999183037457,
+      "median_speedup": 1.4732717769190744,
       "metric": "time_to_ready",
       "paired_repeats": [
         0,
@@ -773,20 +773,20 @@
     {
       "adjusted_sign_test_p": 3.2186508178710938e-6,
       "bootstrap_ci": [
-        1.4675550927187568,
-        1.5107483590715594
+        1.4067530988662735,
+        1.6389109425258945
       ],
-      "candidate": "GoyGram assembly DH",
-      "candidate_median": 11.699488500000001,
+      "candidate": "GoyGram v0.8.37",
+      "candidate_median": 12.23635,
       "case": "state / 0 ms",
       "competitor": "Grammers",
-      "competitor_median": 17.4385135,
+      "competitor_median": 19.341797999999997,
       "dataset": "Server public value precomputed",
       "decision": "win",
       "exclusion_reason": null,
       "expected_repeats": 24,
       "failed_attempts": [],
-      "median_speedup": 1.4833741717277737,
+      "median_speedup": 1.5033258759601955,
       "metric": "handshake",
       "paired_repeats": [
         0,
@@ -821,20 +821,20 @@
     {
       "adjusted_sign_test_p": 3.2186508178710938e-6,
       "bootstrap_ci": [
-        0.18336367674703996,
-        0.1914248676174812
+        0.17551707584326712,
+        0.20267968233177344
       ],
-      "candidate": "GoyGram assembly DH",
-      "candidate_median": 118.31916749999999,
+      "candidate": "GoyGram v0.8.37",
+      "candidate_median": 128.3915505,
       "case": "state / 0 ms",
       "competitor": "Grammers",
-      "competitor_median": 22.052739,
+      "competitor_median": 23.8968225,
       "dataset": "Server public value precomputed",
       "decision": "loss",
       "exclusion_reason": null,
       "expected_repeats": 24,
       "failed_attempts": [],
-      "median_speedup": 0.18689790586523466,
+      "median_speedup": 0.18597513684010436,
       "metric": "process_wall",
       "paired_repeats": [
         0,

@@ -13,7 +13,7 @@
       "profiles": ["state", "send"]
     },
     {
-      "name": "GoyGram assembly DH",
+      "name": "GoyGram v0.8.37",
       "command": [
         ".venv/bin/python",
         "benchmarks/mtproto/cold/bench.py",

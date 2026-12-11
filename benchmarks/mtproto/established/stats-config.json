@@ -6,7 +6,7 @@
       "kind": "bot",
       "input": "results/raw.json.gz",
       "failures": "results/failures.json",
-      "candidate": "GoyGram",
+      "candidate": "GoyGram 0.8.37",
       "expected_repeats": 15
     }
   ]

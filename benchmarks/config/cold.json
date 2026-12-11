@@ -21,7 +21,7 @@
   ],
   "adapters": [
     {
-      "name": "GoyGram 0.8.36",
+      "name": "GoyGram v0.8.37",
       "command": [
         "/path/to/bench-venv/bin/python",
         "benchmarks/mtproto/cold/bench.py",
