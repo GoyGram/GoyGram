@@ -11,6 +11,12 @@ from goygram.api.types import mtname
 import re as _re
 
 log = logging.getLogger("goygram.mtproto")
+_RPC_TIMEOUT = 30.0
+
+
+def _expire_rpc(future: asyncio.Future[dict[str, Any]]) -> None:
+    if not future.done():
+        future.set_exception(TimeoutError())
 
 
 def _inline_dc(obj: Any) -> int | None:
@@ -649,12 +655,15 @@ class MTNet:
         if reader is None:
             raise ConnectionError('mt socket is not open')
         while True:
-            for p in self.cut(1): return p
+            if self.buf:
+                for p in self.cut(1): return p
             raw=await reader.read(65536)
             if not raw:
                 self._log_socket_close()
                 raise ConnectionError('mt socket closed')
             log.debug("[RX] <<< %s bytes", len(raw))
+            if not self.buf and len(raw) >= 4 and struct.unpack_from("<I", raw)[0] == len(raw) - 4:
+                return raw[4:]
             self.buf.extend(raw)
 
     async def invoke_unencrypted(self, body:bytes)->bytes:
@@ -2394,8 +2403,12 @@ class MTNet:
         self.pending[req_msg_id] = (fut, obj, dispatch_chat_id, dispatch_message_text)
         try:
             await self.send(obj, req_msg_id=req_msg_id)
-            return await asyncio.wait_for(fut, timeout=30.0)
-        except asyncio.TimeoutError:
+            timer = loop.call_later(_RPC_TIMEOUT, _expire_rpc, fut)
+            try:
+                return await fut
+            finally:
+                timer.cancel()
+        except TimeoutError:
             raise TimeoutError(f"no response for act={act} msg_id={req_msg_id}")
         finally:
             pending_id = self._retry_msg_ids.pop(fut, req_msg_id)

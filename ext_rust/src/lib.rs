@@ -1,6 +1,6 @@
 // CopyLeft 2026 github.com/sepiol026-wq | telegram:@goymods. Licensed under AGPLv3.
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyList, PyModule};
+use pyo3::types::{PyBytes, PyDict, PyInt, PyList, PyModule};
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::exceptions::PyValueError;
 use pyo3::ToPyObject;
@@ -523,18 +523,17 @@ fn serialize_tl_py(name: &str, args: &Bound<'_, PyDict>, cid: u32, fields: &[TlF
                 buf.extend_from_slice(&fv.to_le_bytes());
                 continue;
             }
-            let val = args.get_item(&f.name).ok().flatten();
             if let Some(bit) = f.flag_bit {
                 let group = f.flags_group.as_deref().unwrap_or("flags");
                 if buckets[flag_index(group)] & (1 << bit) == 0 || f.is_bare {
                     continue;
                 }
-                let v = val.filter(|v| !v.is_none()).ok_or_else(|| PyValueError::new_err(format!("{}: missing field {} for {}.{}", name, f.name, group, bit)))?;
+                let v = args.get_item(&f.name).ok().flatten().filter(|v| !v.is_none()).ok_or_else(|| PyValueError::new_err(format!("{}: missing field {} for {}.{}", name, f.name, group, bit)))?;
                 let fb = encode_field_py(f, &v)
                     .map_err(|e| PyValueError::new_err(format!("{}:{}: {}", name, f.name, e)))?;
                 buf.extend_from_slice(&fb);
             } else {
-                let v = val.ok_or_else(|| PyValueError::new_err(format!("{}: missing required field {}", name, f.name)))?;
+                let v = args.get_item(&f.name).ok().flatten().ok_or_else(|| PyValueError::new_err(format!("{}: missing required field {}", name, f.name)))?;
                 let fb = encode_field_py(f, &v)
                     .map_err(|e| PyValueError::new_err(format!("{}:{}: {}", name, f.name, e)))?;
                 buf.extend_from_slice(&fb);
@@ -559,6 +558,9 @@ fn encode_field_py(f: &TlFieldDef, val: &Bound<'_, PyAny>) -> Result<Vec<u8>, St
             Ok(n.to_le_bytes().to_vec())
         }
         "long" | "Long" => {
+            if val.downcast::<PyInt>().is_ok() {
+                return Ok(py_i64(val)?.to_le_bytes().to_vec());
+            }
             if val.downcast::<PyBytes>().is_ok() || (val.extract::<String>().map(|s| s.len() == 16 && s.bytes().all(|c| c.is_ascii_hexdigit())).unwrap_or(false)) {
                 let b = py_raw_bytes(val)?;
                 if b.len() == 8 {

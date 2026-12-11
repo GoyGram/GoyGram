@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from hashlib import md5, sha1, sha256
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from goygram import ext
 from goygram.protocol.tl_core import kdf_msg, tl_bytes
@@ -49,6 +49,44 @@ class FastPaths(unittest.IsolatedAsyncioTestCase):
         self.net._dispatch_updates({"ok": True, "result": {"users": [{"id": 1, "username": "fixture"}]}})
         self.assertTrue(self.net.entity_cache_dirty)
         flush.assert_called_once_with()
+
+    def test_tl_long_preserves_signed_unsigned_and_hex_wire_values(self):
+        expected = struct.pack("<IQQ", 3723011404, 7, 2**64 - 1)
+        for value in (-1, 2**64 - 1, "ffffffffffffffff", bytes.fromhex("ffffffffffffffff")):
+            self.assertEqual(ext.serialize_constructor("inputPeerUser", {"user_id": 7, "access_hash": value}), expected)
+
+    def test_tl_flags_preserve_shared_flag_validation(self):
+        expected = struct.pack("<II", 2904898936, 1)
+        self.assertEqual(ext.serialize_constructor("codeSettings", {"allow_flashcall": True}), expected)
+        with self.assertRaisesRegex(ValueError, "missing field app_sandbox"):
+            ext.serialize_constructor("codeSettings", {"token": "x"})
+        full = struct.pack("<II", 2904898936, 256) + tl_bytes(b"x") + struct.pack("<I", 0xbc799737)
+        self.assertEqual(ext.serialize_constructor("codeSettings", {"token": "x", "app_sandbox": False}), full)
+
+    async def test_single_frame_does_not_enter_partial_buffer(self):
+        raw = self.net.pack(b"abcd")
+        self.net.rd = asyncio.StreamReader()
+        self.net.rd.feed_data(raw)
+        with patch.object(self.net, "cut", side_effect=AssertionError("unexpected buffered path")):
+            self.assertEqual(await self.net.read_packet(), b"abcd")
+        self.assertFalse(self.net.buf)
+
+    async def test_reader_preserves_split_frame_and_following_frame(self):
+        combined = self.net.pack(b"abcdefgh") + self.net.pack(b"ijkl")
+        reader = asyncio.StreamReader()
+        self.net.rd = reader
+        reader.feed_data(combined[:7])
+        loop = asyncio.get_running_loop()
+        loop.call_soon(reader.feed_data, combined[7:])
+        self.assertEqual(await self.net.read_packet(), b"abcdefgh")
+        self.assertEqual(await self.net.read_packet(), b"ijkl")
+
+    async def test_rpc_timeout_drops_the_pending_request(self):
+        self.net.auth_key = b"x"
+        with patch("goygram.transports.mtproto._RPC_TIMEOUT", 0.01), patch.object(self.net, "ensure_reader", AsyncMock()), patch.object(self.net, "send", AsyncMock()):
+            with self.assertRaisesRegex(TimeoutError, "no response for act=help.getConfig"):
+                await self.net._rpc_call("help.getConfig")
+        self.assertFalse(self.net.pending)
 
     def test_split_and_batched_frames(self):
         one = self.net.pack(b"abcd")
