@@ -1,0 +1,72 @@
+{
+  "date_utc": "2026-12-11",
+  "hardware": "Intel Xeon Platinum 8573C, shared x86_64 Linux cloud host",
+  "linux_kernel": "6.18.64",
+  "python": "CPython 3.13.5",
+  "node": "24.24.0",
+  "native_go": "1.24.6",
+  "mtproto_go": "1.27.4",
+  "rust": "1.100.1",
+  "cpp": "g++ 14.2.0",
+  "openssl": "3.5.10",
+  "application_source_before_release_version_bump": "cd4f0d970265d5fa80c452ed28d2decba8c6d7a2",
+  "candidate": "GoyGram 0.8.35 built from benchmark checkout",
+  "baseline": "GoyGram 0.8.34 installed from PyPI",
+  "schema": {
+    "layer": 236,
+    "api_sha256": "8a1c4c46f42ec4dc4ce837284494a98b019ae6e8cbcfcf710a39fccdb21dcf41",
+    "mtproto_sha256": "40c10255afb6cfcbcfc190a457a53b66ec9e410f6418cd97cc4c276709a739a9"
+  },
+  "comparators": {
+    "GTG": "a425eaf57f7c84fc58261dc1b41d87fe6b5bc6f9",
+    "Telethon": "1.46.0",
+    "cryptg": "0.6.1",
+    "Pyrogram": "2.0.106",
+    "TgCrypto": "1.2.5",
+    "Kurigram": "2.2.28",
+    "kuricrypt": "0.1.2",
+    "aiogram": "3.34.0",
+    "python-telegram-bot": "22.8",
+    "Teleproto": "1.236.0",
+    "grammY": "1.48.0",
+    "Telegraf": "4.16.3",
+    "Grammers": "0.12.0",
+    "go-telegram/bot": "1.31.1",
+    "tgbot-cpp": "1.14 (aa6d3fd2)"
+  },
+  "fresh_mtproto": {
+    "repeats": 3,
+    "fixture_delays_ms": [
+      0,
+      20,
+      80
+    ],
+    "schema_network_in_timing": false,
+    "preloaded_session": false,
+    "client_cpu_server_cpu": {
+      "primary": [
+        0,
+        1
+      ],
+      "dialog_and_file": [
+        5,
+        8
+      ]
+    },
+    "public_dh_group": "Telegram protocol example, 2048-bit, g=3"
+  },
+  "botapi": {
+    "requests_per_sample": 30,
+    "repeats": 5,
+    "prewarmed_requests": 0,
+    "client_and_server_cpu": {
+      "main": 3,
+      "go": 7,
+      "cpp": 7
+    }
+  },
+  "not_measured": {
+    "gotd/td": "v0.179.0 generated code did not fit this build environment",
+    "TDLib": "not the same public raw RPC contract"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "dependencies": {
+    "grammy": "1.48.0",
+    "telegraf": "4.16.3",
+    "teleproto": "1.236.0"
+  }
+}

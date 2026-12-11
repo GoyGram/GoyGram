@@ -1,51 +1,49 @@
-import time
-from telethon.crypto.aes import AES as TelethonAES
-import tgcrypto
-from pyrogram.crypto import aes as pyro_aes
-import goygram.ext as rx
+from time import perf_counter_ns
 
-key = bytes(range(32))
-iv = bytes(range(32, 64))
-
-impls = {
-    "goygram (Rust, built-in)": lambda d: rx.aes_ige_enc(d, key, iv),
-    "telethon (default)": lambda d: TelethonAES.encrypt_ige(d, key, iv),
-    "tgcrypto (C, separate install)": lambda d: tgcrypto.ige256_encrypt(d, key, iv),
-    "pyrogram": lambda d: pyro_aes.ige256_encrypt(d, key, iv),
-}
-
-msg = bytes(range(64))
-outs = {name: bytes(fn(msg)) for name, fn in impls.items()}
-assert all(o == outs["goygram (Rust, built-in)"] for o in outs.values()), "outputs differ"
+from bench_common import args, emit, row, throughput
 
 
-def bench(fn, data, budget=1.0):
-    for _ in range(50):
-        fn(data)
-    iters = 0
-    t0 = time.perf_counter()
-    while time.perf_counter() - t0 < budget:
-        fn(data)
-        iters += 1
-    dt = time.perf_counter() - t0
-    return (iters * len(data)) / dt / 1e6
+def main():
+    options = args(timing=True)
+    import goygram.ext as rx
+    import tgcrypto
+    from pyrogram.crypto import aes as pyro_aes
+    from telethon.crypto import aes as tele_aes
+
+    key = bytes(range(32))
+    iv = bytes(range(32, 64))
+    tele_backend = "cryptg" if tele_aes.cryptg else "OpenSSL/ctypes" if tele_aes.libssl.encrypt_ige else "pyaes"
+    implementations = {
+        "goygram": ("native Rust (default runtime dispatch)", lambda data: rx.aes_ige_enc(data, key, iv)),
+        "telethon": (tele_backend, lambda data: tele_aes.AES.encrypt_ige(data, key, iv)),
+        "tgcrypto": ("tgcrypto", lambda data: tgcrypto.ige256_encrypt(data, key, iv)),
+        "pyrogram": ("tgcrypto (API wrapper)", lambda data: pyro_aes.ige256_encrypt(data, key, iv)),
+    }
+    rows = []
+    for size in (256, 4096, 65536):
+        data = bytes(range(256)) * (size // 256)
+        outputs = {name: bytes(fn(data)) for name, (_, fn) in implementations.items()}
+        if len(set(outputs.values())) != 1 or rx.aes_ige_dec(outputs["goygram"], key, iv) != data:
+            raise RuntimeError(f"AES-IGE correctness check failed for {size} B")
+        names = list(implementations)
+        samples = {name: [] for name in names}
+        latency = {name: [] for name in names}
+        for repeat in range(options.runs):
+            offset = repeat % len(names)
+            for name in names[offset:] + names[:offset]:
+                fn = implementations[name][1]
+                samples[name].append(throughput(lambda: fn(data), options.seconds) * size / 1e6)
+                if size == 256:
+                    start = perf_counter_ns()
+                    for _ in range(200):
+                        fn(data)
+                    latency[name].append((perf_counter_ns() - start) / 200 / 1000)
+        for name, (backend, _) in implementations.items():
+            rows.append(row("ige_encrypt", name, "throughput", "MB/s", samples[name], backend=backend, size_bytes=size))
+            if size == 256:
+                rows.append(row("ige_encrypt", name, "batch_mean_latency", "us", latency[name], backend=backend, size_bytes=size))
+    emit("crypto", options, ("goygram", "tgcrypto", "pyrogram", "telethon", "cryptg", "pyaes"), rows)
 
 
-print("AES-256-IGE throughput (MB/s)")
-header = " | ".join(f"{n:>24}" for n in impls)
-print(f"{'size':>6} | {header}")
-for size in (256, 4096, 65536):
-    data = bytes(size)
-    vals = [bench(fn, data) for fn in impls.values()]
-    print(f"{size:>6} | " + " | ".join(f"{v:>24.1f}" for v in vals))
-
-print("\nper-op latency, 256 B")
-data = bytes(256)
-for name, fn in impls.items():
-    for _ in range(20):
-        fn(data)
-    t0 = time.perf_counter()
-    for _ in range(200):
-        fn(data)
-    dt = (time.perf_counter() - t0) / 200
-    print(f"  {name:24s} {dt*1e6:8.1f} µs/op")
+if __name__ == "__main__":
+    main()

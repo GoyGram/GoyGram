@@ -1,0 +1,49 @@
+implementation,context,operation,input_bytes,ns_per_call
+C++ OpenSSL,fresh,encrypt,256,721.417
+C++ OpenSSL,fresh,decrypt,256,681.361
+C++ OpenSSL,reused,encrypt,256,139.483
+C++ OpenSSL,reused,decrypt,256,120.327
+C++ OpenSSL,fresh,encrypt,4096,1141.68
+C++ OpenSSL,fresh,decrypt,4096,1139.42
+C++ OpenSSL,reused,encrypt,4096,532.392
+C++ OpenSSL,reused,decrypt,4096,531.847
+C++ OpenSSL,fresh,encrypt,65536,7292.65
+C++ OpenSSL,fresh,decrypt,65536,6859.32
+C++ OpenSSL,reused,encrypt,65536,6493.22
+C++ OpenSSL,reused,decrypt,65536,6048.89
+go_std,fresh,encrypt,256,566.1552
+go_std,fresh,decrypt,256,529.6074
+go_std,reused,encrypt,256,218.721
+go_std,reused,decrypt,256,188.9694
+go_std,fresh,encrypt,4096,1917.4796
+go_std,fresh,decrypt,4096,1989.1892
+go_std,reused,encrypt,4096,1745.0998
+go_std,reused,decrypt,4096,1771.8826
+go_std,fresh,encrypt,65536,23761.3836
+go_std,fresh,decrypt,65536,21245.2672
+go_std,reused,encrypt,65536,22418.801
+go_std,reused,decrypt,65536,20881.3272
+Node crypto,fresh,encrypt,256,4617.7968
+Node crypto,fresh,decrypt,256,4744.021
+Node crypto,fresh,encrypt,4096,5871.3838
+Node crypto,fresh,decrypt,4096,5640.6752
+Node crypto,fresh,encrypt,65536,40290.8534
+Node crypto,fresh,decrypt,65536,43576.426
+Rust aes-gcm,fresh,encrypt,256,469.2836
+Rust aes-gcm,fresh,decrypt,256,474.181
+Rust aes-gcm,reused,encrypt,256,333.0854
+Rust aes-gcm,reused,decrypt,256,391.72800000000007
+Rust aes-gcm,fresh,encrypt,4096,4322.282
+Rust aes-gcm,fresh,decrypt,4096,4509.6916
+Rust aes-gcm,reused,encrypt,4096,4264.2252
+Rust aes-gcm,reused,decrypt,4096,4054.7566
+Rust aes-gcm,fresh,encrypt,65536,66196.0796
+Rust aes-gcm,fresh,decrypt,65536,67374.921
+Rust aes-gcm,reused,encrypt,65536,65943.201
+Rust aes-gcm,reused,decrypt,65536,66056.5866
+GoyGram (Python/Rust),fresh public API,encrypt,256,625.5981910684002
+GoyGram (Python/Rust),fresh public API,decrypt,256,604.4046150028947
+GoyGram (Python/Rust),fresh public API,encrypt,4096,4455.32437493116
+GoyGram (Python/Rust),fresh public API,decrypt,4096,4460.841287932754
+GoyGram (Python/Rust),fresh public API,encrypt,65536,67120.19727891157
+GoyGram (Python/Rust),fresh public API,decrypt,65536,69774.56431535269

@@ -1,0 +1,73 @@
+--- a/internal/bootstrap/fake.go
++++ b/internal/bootstrap/fake.go
+@@ -699,6 +699,15 @@
+ 	return err
+ }
+ 
++func fakeConcurrentChild(body []byte) bool {
++	switch binary.LittleEndian.Uint32(body) {
++	case constructorMessageContainer, 0x62d6b459, 0xb921bd04, 0x7abe77ec, constructorPingDelayDisconnect:
++		return false
++	default:
++		return true
++	}
++}
++
+ func (x *FakeServer) dispatch(connection *Connection, session [8]byte, outer uint64, body []byte, handler FakeHandler) error {
+ 	if len(body) < 4 {
+ 		return nil
+@@ -706,12 +715,41 @@
+ 	constructor := binary.LittleEndian.Uint32(body[:4])
+ 	switch constructor {
+ 	case constructorMessageContainer:
+-		for _, item := range unpackMessages(body) {
+-			err := x.dispatch(connection, session, outer, item, handler)
+-			clear(item)
+-			if err != nil {
++		if len(body) < 8 {
++			return ErrEncrypted
++		}
++		count := int(binary.LittleEndian.Uint32(body[4:8]))
++		remaining := body[8:]
++		if count > 1024 {
++			return ErrEncrypted
++		}
++		for range count {
++			if len(remaining) < 16 {
++				return ErrEncrypted
++			}
++			inner := binary.LittleEndian.Uint64(remaining[:8])
++			size := int(binary.LittleEndian.Uint32(remaining[12:16]))
++			if size < 4 || size > len(remaining)-16 {
++				return ErrEncrypted
++			}
++			part := remaining[16 : 16+size]
++			if x.config.ConcurrentHandlers && fakeConcurrentChild(part) {
++				part := append([]byte(nil), part...)
++				x.wg.Add(1)
++				go func() {
++					defer x.wg.Done()
++					defer clear(part)
++					if err := x.dispatch(connection, session, inner, part, handler); err != nil {
++						_ = connection.Close()
++					}
++				}()
++			} else if err := x.dispatch(connection, session, inner, part, handler); err != nil {
+ 				return err
+ 			}
++			remaining = remaining[16+size:]
++		}
++		if len(remaining) != 0 {
++			return ErrEncrypted
+ 		}
+ 		return nil
+ 	case 0x62d6b459:
+@@ -941,7 +979,7 @@
+ 
+ func fakeUnwrap(value tl.Dynamic) tl.Dynamic {
+ 	for index := 0; index < 4; index++ {
+-		if value.Name != "invokeWithLayer" && value.Name != "initConnection" {
++		if value.Name != "invokeWithLayer" && value.Name != "initConnection" && value.Name != "invokeAfterMsg" && value.Name != "invokeAfterMsgs" && value.Name != "invokeWithoutUpdates" {
+ 			break
+ 		}
+ 		query, ok := value.Fields["query"].(tl.Dynamic)

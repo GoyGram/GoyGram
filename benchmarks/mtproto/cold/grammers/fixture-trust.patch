@@ -1,0 +1,26 @@
+--- a/src/authentication.rs
++++ b/src/authentication.rs
+@@ -723,9 +723,23 @@
+     }
+ }
+ 
++static LOOPBACK_RSA: std::sync::OnceLock<(i64, String, String)> = std::sync::OnceLock::new();
++
++/// Select the single trusted fixture RSA key for this benchmark process.
++pub fn configure_loopback_fixture_rsa(fingerprint: i64, modulus: String, exponent: String) {
++    assert!(LOOPBACK_RSA.set((fingerprint, modulus, exponent)).is_ok());
++}
++
+ /// Find the RSA key's `(n, e)` pair for a certain fingerprint.
+ #[allow(clippy::unreadable_literal)]
+ fn key_for_fingerprint(fingerprint: i64) -> Option<rsa::Key> {
++    if let Some((fixture, modulus, exponent)) = LOOPBACK_RSA.get() {
++        return if fingerprint == *fixture {
++            rsa::Key::new(modulus, exponent)
++        } else {
++            None
++        };
++    }
+     Some(match fingerprint {
+         // Production
+         -3414540481677951611 => rsa::Key::new("29379598170669337022986177149456128565388431120058863768162556424047512191330847455146576344487764408661701890505066208632169112269581063774293102577308490531282748465986139880977280302242772832972539403531316010870401287642763009136156734339538042419388722777357134487746169093539093850251243897188928735903389451772730245253062963384108812842079887538976360465290946139638691491496062099570836476454855996319192747663615955633778034897140982517446405334423701359108810182097749467210509584293428076654573384828809574217079944388301239431309115013843331317877374435868468779972014486325557807783825502498215169806323", "65537").unwrap(),
