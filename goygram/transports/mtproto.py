@@ -79,7 +79,9 @@ class _Rx(Protocol):
     def aes_ige_enc(self, data: bytes, key: bytes, iv: bytes) -> bytes: ...
     def aes_ige_dec(self, data: bytes, key: bytes, iv: bytes) -> bytes: ...
     def mtproto_seal(self, auth: bytes, auth_key_id: bytes, salt: bytes, session_id: bytes, msg_id: int, seq: int, body: bytes, padding: bytes) -> bytes: ...
+    def mtproto_seal_rpc(self, auth: bytes, auth_key_id: bytes, salt: bytes, session_id: bytes, msg_id: int, seq: int, method: str, args: dict[str, Any], random_padding: bytes) -> bytes: ...
     def mtproto_open(self, packet: bytes, auth: bytes, auth_key_id: bytes, session_id: bytes) -> tuple[int, int, bytes]: ...
+    def mtproto_open_frames(self, data: bytes, auth: bytes, auth_key_id: bytes, session_id: bytes) -> tuple[int, list[tuple[int, int, int | None, bool, bytes]], int]: ...
 
 
 class _PendingContainer(TypedDict):
@@ -1419,247 +1421,256 @@ class MTNet:
         except ValueError as exc:
             log.warning("MTProto packet rejected: %s", exc)
             return
-        def _consume(inner: bytes, inner_id: int | None = None, seq: int = 0) -> None:
-            if len(inner) < 4:
+        self._consume_message(msg, msg_id, _seq)
+
+    def _track_message(self, inner_id: int, seq: int, cid: int) -> bool:
+        if seq & 1:
+            self._pending_acks.add(inner_id)
+        if inner_id in self._seen_server_msg_ids and cid != 0x73f1f8dc:
+            return False
+        self._seen_server_msg_ids.add(inner_id)
+        if len(self._seen_server_msg_ids) > 4096:
+            self._seen_server_msg_ids = set(list(self._seen_server_msg_ids)[-2048:])
+        return True
+
+    def _finish_rpc(self, req_msg_id: int, result: bytes) -> None:
+        entry = self.pending.pop(req_msg_id, None)
+        if not isinstance(entry, tuple):
+            return
+        fut = entry[0]
+        if fut.done():
+            return
+        try:
+            parsed = self._parse_rpc_result(result)
+            dispatch_chat_id = entry[2] if len(entry) > 2 else None
+            dispatch_message_text = entry[3] if len(entry) > 3 else None
+            if dispatch_chat_id is not None or dispatch_message_text is not None:
+                self._annotate_short_sent(parsed, dispatch_chat_id, dispatch_message_text)
+            self._dispatch_updates(parsed.get("result") if len(parsed) == 2 and parsed.get("ok") is True else parsed)
+            fut.set_result(parsed)
+            if self._pending_containers:
+                for container_id in tuple(self._pending_containers):
+                    container = self.pending.get(container_id)
+                    if not isinstance(container, dict) or all(sub_id not in self.pending for sub_id in container["msg_ids"]):
+                        self.pending.pop(container_id, None)
+                        self._pending_containers.discard(container_id)
+        except GoyGramError as exc:
+            fut.set_exception(exc)
+        except Exception as exc:
+            fut.set_exception(exc)
+        return
+
+    def _consume_message(self, inner: bytes, inner_id: int | None = None, seq: int = 0) -> None:
+        if len(inner) < 4:
+            return
+        cid = struct.unpack_from("<I", inner)[0]
+        if inner_id is not None and not self._track_message(inner_id, seq, cid):
+            return
+        if b'\x91\xe6\x4f\x56' in inner:
+            self.qr_update_ev.set()
+        if cid == 0xf35c6d01:
+            if len(inner) < 12:
                 return
-            cid = struct.unpack_from("<I", inner)[0]
-            if inner_id is not None:
-                if seq & 1:
-                    self._pending_acks.add(inner_id)
-                if inner_id in self._seen_server_msg_ids and cid != 0x73f1f8dc:
+            req_msg_id = struct.unpack_from("<q", inner, 4)[0]
+            result = inner[12:]
+            self._finish_rpc(req_msg_id, result)
+            return
+        try:
+            decoded = _require_rx().deserialize_constructor(inner)
+            if isinstance(decoded, dict):
+                decoded_type = str(decoded.get("_", ""))
+                if decoded_type == "pong":
+                    pong_msg_id = decoded.get("msg_id")
+                    entry = self.pending.pop(pong_msg_id, None) if isinstance(pong_msg_id, int) else None
+                    if isinstance(entry, tuple) and not entry[0].done():
+                        entry[0].set_result({"ok": True, "result": decoded})
                     return
-                self._seen_server_msg_ids.add(inner_id)
-                if len(self._seen_server_msg_ids) > 4096:
-                    self._seen_server_msg_ids = set(list(self._seen_server_msg_ids)[-2048:])
-            if b'\x91\xe6\x4f\x56' in inner:
-                self.qr_update_ev.set()
-            if cid == 0xf35c6d01:
-                if len(inner) < 12:
+                if decoded_type in {"updates", "updatesCombined", "updateShort", "updatesTooLong"}:
+                    self._dispatch_updates(decoded)
                     return
-                req_msg_id = struct.unpack_from("<q", inner, 4)[0]
-                result = inner[12:]
-                entry = self.pending.pop(req_msg_id, None)
-                if not isinstance(entry, tuple):
+                if decoded_type.startswith("update"):
+                    self._dispatch_update(decoded)
                     return
-                fut = entry[0]
-                if fut.done():
-                    return
+        except Exception:
+            pass
+        rm = Reader(inner)
+        rm.p = 4
+        if cid == 0x73f1f8dc:
+            try:
+                cnt = rm.i32()
+            except Exception:
+                return
+            for _ in range(max(cnt, 0)):
                 try:
-                    parsed = self._parse_rpc_result(result)
-                    dispatch_chat_id = entry[2] if len(entry) > 2 else None
-                    dispatch_message_text = entry[3] if len(entry) > 3 else None
-                    if dispatch_chat_id is not None or dispatch_message_text is not None:
-                        self._annotate_short_sent(parsed, dispatch_chat_id, dispatch_message_text)
-                    self._dispatch_updates(parsed.get("result") if len(parsed) == 2 and parsed.get("ok") is True else parsed)
-                    fut.set_result(parsed)
-                    if self._pending_containers:
-                        for container_id in tuple(self._pending_containers):
-                            container = self.pending.get(container_id)
-                            if not isinstance(container, dict) or all(sub_id not in self.pending for sub_id in container["msg_ids"]):
-                                self.pending.pop(container_id, None)
-                                self._pending_containers.discard(container_id)
-                except GoyGramError as exc:
-                    fut.set_exception(exc)
-                except Exception as exc:
-                    fut.set_exception(exc)
-                return
+                    _m_id = rm.i64(); _seqno = rm.i32(); mlen = rm.i32()
+                    chunk = rm.take(mlen)
+                except Exception:
+                    return
+                self._consume_message(chunk, _m_id, _seqno)
+            return
+        if cid in {0x313bc7f8, 0x4d6deea5, 0x9015e101}:
             try:
                 decoded = _require_rx().deserialize_constructor(inner)
                 if isinstance(decoded, dict):
-                    decoded_type = str(decoded.get("_", ""))
-                    if decoded_type == "pong":
-                        pong_msg_id = decoded.get("msg_id")
-                        entry = self.pending.pop(pong_msg_id, None) if isinstance(pong_msg_id, int) else None
-                        if isinstance(entry, tuple) and not entry[0].done():
-                            entry[0].set_result({"ok": True, "result": decoded})
-                        return
-                    if decoded_type in {"updates", "updatesCombined", "updateShort", "updatesTooLong"}:
-                        self._dispatch_updates(decoded)
-                        return
-                    if decoded_type.startswith("update"):
-                        self._dispatch_update(decoded)
-                        return
+                    self._dispatch_update(decoded)
             except Exception:
                 pass
-            rm = Reader(inner)
-            rm.p = 4
-            if cid == 0x73f1f8dc:
-                try:
-                    cnt = rm.i32()
-                except Exception:
-                    return
-                for _ in range(max(cnt, 0)):
-                    try:
-                        _m_id = rm.i64(); _seqno = rm.i32(); mlen = rm.i32()
-                        chunk = rm.take(mlen)
-                    except Exception:
-                        return
-                    _consume(chunk, _m_id, _seqno)
-                return
-            if cid in {0x313bc7f8, 0x4d6deea5, 0x9015e101}:
-                try:
-                    decoded = _require_rx().deserialize_constructor(inner)
-                    if isinstance(decoded, dict):
-                        self._dispatch_update(decoded)
-                except Exception:
-                    pass
-                return
-            if cid in {0x74ae4240, 0x725b04c3}:
-                try:
-                    decoded = _require_rx().deserialize_constructor(inner)
-                    if isinstance(decoded, dict) and (
-                        isinstance(decoded.get("updates"), list)
-                        or str(decoded.get("_", "")).startswith("update")
-                    ):
-                        self._dispatch_updates(decoded)
-                        return
-                except Exception:
-                    pass
-                return
-            if cid in {0x1f2b0afd, 0x62ba04d9}:
-                try:
-                    decoded = _require_rx().deserialize_constructor(inner)
-                    if isinstance(decoded, dict):
-                        self._dispatch_update(decoded)
-                except Exception:
-                    pass
-                return
-            if cid == 0x78d4dec1:
-                try:
-                    decoded = _require_rx().deserialize_constructor(inner)
-                    if isinstance(decoded, dict):
-                        self._dispatch_updates(decoded)
-                except Exception:
-                    pass
-                return
-            if cid == 0x3072cfa1:
-                try:
-                    import gzip as _gz
-                    packed = rm.tl_bytes()
-                    decompressed = _gz.decompress(packed)
-                    _consume(decompressed)
-                except Exception:
-                    pass
-                return
-            if cid in {0xf2ebdb4e, 0xe5bdf8de, 0xc32d5b12, 0xc01e857f}:
-                try:
-                    decoded = _require_rx().deserialize_constructor(inner)
-                    if isinstance(decoded, dict):
-                        self._dispatch_update(decoded)
-                except Exception:
-                    pass
-                return
-            if cid == 0xedab447b:
-                try:
-                    bad_msg_id = rm.i64()
-                    _bad_seq = rm.i32()
-                    _error_code = rm.i32()
-                    new_salt = int.from_bytes(rm.take(8), 'little', signed=False)
-                    self.server_salt = new_salt.to_bytes(8, 'little')
-                    self._init_done = False
-                    log.info('Server salt updated to 0x%x, retrying msg %s', new_salt, bad_msg_id)
-                    entry = self.pending.pop(bad_msg_id, None)
-                    self._pending_containers.discard(bad_msg_id)
-                    if entry is None:
-                        return
-                    if isinstance(entry, dict) and entry.get('type') == 'container':
-                        new_sub_ids: list[int] = []
-                        saved_objs: list[dict[str, Any]] = []
-                        for old_sub_id in entry['msg_ids']:
-                            sub_entry = self.pending.pop(old_sub_id, None)
-                            if sub_entry is None:
-                                continue
-                            if isinstance(sub_entry, tuple):
-                                fut2, saved_obj2 = sub_entry[0], sub_entry[1]
-                            else:
-                                continue
-                            if fut2.done():
-                                continue
-                            new_id = self.msg_ids.next()
-                            self.pending[new_id] = sub_entry
-                            new_sub_ids.append(new_id)
-                            saved_objs.append(saved_obj2)
-                        if new_sub_ids:
-                            new_container_id = self.msg_ids.next()
-                            self.pending[new_container_id] = {'type': 'container', 'msg_ids': new_sub_ids}
-                            self._pending_containers.add(new_container_id)
-                            asyncio.create_task(self._resend_container(new_container_id, saved_objs, new_sub_ids))
-                    else:
-                        if isinstance(entry, tuple):
-                            fut, saved_obj = entry[0], entry[1]
-                        else:
-                            return
-                        if not fut.done():
-                            new_msg_id = self.msg_ids.next()
-                            self.pending[new_msg_id] = entry
-                            if len(entry) == 4:
-                                self._retry_msg_ids[fut] = new_msg_id
-                            asyncio.create_task(self._resend(new_msg_id, saved_obj))
-                except Exception as exc:
-                    log.error('bad_server_salt handler error: %r', exc)
-                return
-            if cid == 0xa7eff811:
-                try:
-                    bad_msg_id = rm.i64()
-                    _bad_seq = rm.i32()
-                    _error_code = rm.i32()
-                    log.warning('bad_msg_notification for msg_id=%s code=%s', bad_msg_id, _error_code)
-                    entry = self.pending.pop(bad_msg_id, None)
-                    self._pending_containers.discard(bad_msg_id)
-                    if isinstance(entry, tuple):
-                        fut = entry[0]
-                        if not fut.done():
-                            fut.set_exception(ConnectionError(f'bad_msg_notification code={_error_code}'))
-                except Exception:
-                    pass
-                return
-            if cid == 0x9ec20908:
-                try:
-                    _first_msg_id = rm.i64()
-                    _unique_id = rm.i64()
-                    new_salt = int.from_bytes(rm.take(8), 'little', signed=False)
-                    self.server_salt = new_salt.to_bytes(8, 'little')
-                    self._init_done = False
-                    log.info('New session created, salt=0x%x', new_salt)
-                except Exception:
-                    pass
-                return
-            if cid in {0xd087663a, 0x985d3abb}:
-                try:
-                    decoded = _require_rx().deserialize_constructor(inner)
-                    if isinstance(decoded, dict):
-                        self._dispatch_update(decoded)
-                except Exception:
-                    pass
-                return
-            if cid == 0x62d6b459:
-                return
-                try:
-                    _flags = rm.i32()
-                    _msg_id = rm.i32()
-                    _pts = rm.i32()
-                    _pts_count = rm.i32()
-                    _date = rm.i32()
-                    if _flags & (1 << 2):
-                        _ = rm.tl_bytes()
-                    if _flags & (1 << 9):
-                        _cnt = rm.i32()
-                        for _ in range(_cnt):
-                            _ = rm.i32() if rm.i32() else None
-                except Exception:
-                    pass
-                return
+            return
+        if cid in {0x74ae4240, 0x725b04c3}:
             try:
                 decoded = _require_rx().deserialize_constructor(inner)
-                if isinstance(decoded, dict) and str(decoded.get("_", "")).startswith("update"):
-                    self._dispatch_update(decoded)
+                if isinstance(decoded, dict) and (
+                    isinstance(decoded.get("updates"), list)
+                    or str(decoded.get("_", "")).startswith("update")
+                ):
+                    self._dispatch_updates(decoded)
                     return
             except Exception:
                 pass
-            log.debug("Unhandled update cid=0x%08x", cid)
             return
+        if cid in {0x1f2b0afd, 0x62ba04d9}:
+            try:
+                decoded = _require_rx().deserialize_constructor(inner)
+                if isinstance(decoded, dict):
+                    self._dispatch_update(decoded)
+            except Exception:
+                pass
+            return
+        if cid == 0x78d4dec1:
+            try:
+                decoded = _require_rx().deserialize_constructor(inner)
+                if isinstance(decoded, dict):
+                    self._dispatch_updates(decoded)
+            except Exception:
+                pass
+            return
+        if cid == 0x3072cfa1:
+            try:
+                import gzip as _gz
+                packed = rm.tl_bytes()
+                decompressed = _gz.decompress(packed)
+                self._consume_message(decompressed)
+            except Exception:
+                pass
+            return
+        if cid in {0xf2ebdb4e, 0xe5bdf8de, 0xc32d5b12, 0xc01e857f}:
+            try:
+                decoded = _require_rx().deserialize_constructor(inner)
+                if isinstance(decoded, dict):
+                    self._dispatch_update(decoded)
+            except Exception:
+                pass
+            return
+        if cid == 0xedab447b:
+            try:
+                bad_msg_id = rm.i64()
+                _bad_seq = rm.i32()
+                _error_code = rm.i32()
+                new_salt = int.from_bytes(rm.take(8), 'little', signed=False)
+                self.server_salt = new_salt.to_bytes(8, 'little')
+                self._init_done = False
+                log.info('Server salt updated to 0x%x, retrying msg %s', new_salt, bad_msg_id)
+                entry = self.pending.pop(bad_msg_id, None)
+                self._pending_containers.discard(bad_msg_id)
+                if entry is None:
+                    return
+                if isinstance(entry, dict) and entry.get('type') == 'container':
+                    new_sub_ids: list[int] = []
+                    saved_objs: list[dict[str, Any]] = []
+                    for old_sub_id in entry['msg_ids']:
+                        sub_entry = self.pending.pop(old_sub_id, None)
+                        if sub_entry is None:
+                            continue
+                        if isinstance(sub_entry, tuple):
+                            fut2, saved_obj2 = sub_entry[0], sub_entry[1]
+                        else:
+                            continue
+                        if fut2.done():
+                            continue
+                        new_id = self.msg_ids.next()
+                        self.pending[new_id] = sub_entry
+                        new_sub_ids.append(new_id)
+                        saved_objs.append(saved_obj2)
+                    if new_sub_ids:
+                        new_container_id = self.msg_ids.next()
+                        self.pending[new_container_id] = {'type': 'container', 'msg_ids': new_sub_ids}
+                        self._pending_containers.add(new_container_id)
+                        asyncio.create_task(self._resend_container(new_container_id, saved_objs, new_sub_ids))
+                else:
+                    if isinstance(entry, tuple):
+                        fut, saved_obj = entry[0], entry[1]
+                    else:
+                        return
+                    if not fut.done():
+                        new_msg_id = self.msg_ids.next()
+                        self.pending[new_msg_id] = entry
+                        if len(entry) == 4:
+                            self._retry_msg_ids[fut] = new_msg_id
+                        asyncio.create_task(self._resend(new_msg_id, saved_obj))
+            except Exception as exc:
+                log.error('bad_server_salt handler error: %r', exc)
+            return
+        if cid == 0xa7eff811:
+            try:
+                bad_msg_id = rm.i64()
+                _bad_seq = rm.i32()
+                _error_code = rm.i32()
+                log.warning('bad_msg_notification for msg_id=%s code=%s', bad_msg_id, _error_code)
+                entry = self.pending.pop(bad_msg_id, None)
+                self._pending_containers.discard(bad_msg_id)
+                if isinstance(entry, tuple):
+                    fut = entry[0]
+                    if not fut.done():
+                        fut.set_exception(ConnectionError(f'bad_msg_notification code={_error_code}'))
+            except Exception:
+                pass
+            return
+        if cid == 0x9ec20908:
+            try:
+                _first_msg_id = rm.i64()
+                _unique_id = rm.i64()
+                new_salt = int.from_bytes(rm.take(8), 'little', signed=False)
+                self.server_salt = new_salt.to_bytes(8, 'little')
+                self._init_done = False
+                log.info('New session created, salt=0x%x', new_salt)
+            except Exception:
+                pass
+            return
+        if cid in {0xd087663a, 0x985d3abb}:
+            try:
+                decoded = _require_rx().deserialize_constructor(inner)
+                if isinstance(decoded, dict):
+                    self._dispatch_update(decoded)
+            except Exception:
+                pass
+            return
+        if cid == 0x62d6b459:
+            return
+            try:
+                _flags = rm.i32()
+                _msg_id = rm.i32()
+                _pts = rm.i32()
+                _pts_count = rm.i32()
+                _date = rm.i32()
+                if _flags & (1 << 2):
+                    _ = rm.tl_bytes()
+                if _flags & (1 << 9):
+                    _cnt = rm.i32()
+                    for _ in range(_cnt):
+                        _ = rm.i32() if rm.i32() else None
+            except Exception:
+                pass
+            return
+        try:
+            decoded = _require_rx().deserialize_constructor(inner)
+            if isinstance(decoded, dict) and str(decoded.get("_", "")).startswith("update"):
+                self._dispatch_update(decoded)
+                return
+        except Exception:
+            pass
+        log.debug("Unhandled update cid=0x%08x", cid)
+        return
 
-        _consume(msg, msg_id, _seq)
 
     def _parse_auth_result(self, result:bytes)->dict[str,Any]|None:
         if len(result) < 8:
@@ -1959,7 +1970,7 @@ class MTNet:
             return bytes(cast(Sequence[int], v))
         return v
 
-    def _build_body(self, act:str, obj:dict[str,Any])->bytes:
+    def _body_fields(self, act: str, obj: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         data: dict[str, Any] = {}
         for k, v in obj.items():
             if k == 'act' or v is None:
@@ -1968,6 +1979,10 @@ class MTNet:
         tl_name = self._norm_act(act)
         if tl_name == "auth.sendCode" and "settings" not in data:
             data["settings"] = {"_": "codeSettings", "flags": 0}
+        return tl_name, data
+
+    def _build_body(self, act: str, obj: dict[str, Any]) -> bytes:
+        tl_name, data = self._body_fields(act, obj)
         return _require_rx().serialize_method(tl_name, data)
 
     def _parse_new_message(self, data:bytes|dict[str,Any])->dict[str,Any]|None:
@@ -2329,6 +2344,19 @@ class MTNet:
         if api_id is not None:
             self.api_id = int(api_id)
         is_ack = act == "msgs_ack"
+        if not is_ack and self._init_done:
+            auth_key = self.auth_key
+            writer = self.wr
+            if auth_key is None or writer is None:
+                raise ConnectionClosedError("MTProto transport is not ready")
+            method, fields = self._body_fields(act, obj)
+            msg_id = req_msg_id if req_msg_id is not None else self.msg_ids.next()
+            pkt = _require_rx().mtproto_seal_rpc(auth_key, self._authorization_key_id(auth_key), self.server_salt, self.session_id, msg_id, self.seq * 2 + 1, method, fields, secrets.token_bytes(27))
+            self.seq += 1
+            log.debug("[TX] >>> %s bytes", len(pkt))
+            writer.write(pkt)
+            await writer.drain()
+            return msg_id
         body = bytes(_require_rx().serialize_constructor("msgs_ack", {"msg_ids": obj["msg_ids"]})) if is_ack else self._build_body(act, obj)
         if not is_ack and not self._init_done and self.api_id:
             body = self._wrap_init_query(self.api_id, body)
@@ -2408,7 +2436,8 @@ class MTNet:
         req_msg_id = self.msg_ids.next()
         dispatch_chat_id = kw.pop("_dispatch_chat_id", None)
         dispatch_message_text = kw.pop("_dispatch_message_text", None)
-        obj={'act':act}; obj.update({k:v for k,v in kw.items() if v is not None})
+        obj = kw
+        obj['act'] = act
         self.pending[req_msg_id] = (fut, obj, dispatch_chat_id, dispatch_message_text)
         try:
             await self.send(obj, req_msg_id=req_msg_id)
@@ -2738,16 +2767,66 @@ class MTNet:
                         break
                     self._handle_encrypted_packet(buffered[0])
         finally:
-            self._rx_events = previous
-            if events:
-                if previous is not None:
-                    previous.extend(events)
+            self._flush_received_events(bus, previous, events)
+
+    async def _read_native_batch(self) -> None:
+        reader = self.rd
+        if reader is None:
+            raise ConnectionError("MTProto transport is not ready")
+        decoder = _require_rx().mtproto_open_frames
+        while True:
+            if len(self.buf) >= 4 and struct.unpack_from("<I", self.buf)[0] <= len(self.buf) - 4:
+                data = bytes(self.buf)
+            else:
+                raw = await reader.read(65536)
+                if not raw:
+                    self._log_socket_close()
+                    raise ConnectionError("mt socket closed")
+                if self.buf:
+                    self.buf.extend(raw)
+                    data = bytes(self.buf)
                 else:
-                    try:
-                        for event in events:
-                            bus.q.put_nowait({"src": "mt", "data": event})
-                    except asyncio.QueueShutDown:
-                        pass
+                    data = raw
+            key = self.auth_key
+            if key is None:
+                raise ConnectionError("MTProto auth key is not ready")
+            consumed, frames, rejected = decoder(data, key, self._authorization_key_id(key), self.session_id)
+            self.buf.clear()
+            if consumed < len(data):
+                self.buf.extend(memoryview(data)[consumed:])
+            if rejected:
+                log.warning("MTProto rejected %d invalid packet(s)", rejected)
+            if not consumed:
+                continue
+            self._deliver_native_frames(frames)
+            return
+
+    def _deliver_native_frames(self, frames: list[tuple[int, int, int | None, bool, bytes]]) -> None:
+        bus = self.bus
+        events: list[dict[str, Any]] | None = [] if type(bus) is Bus and bus.q.maxsize <= 0 else None
+        previous, self._rx_events = self._rx_events, events
+        try:
+            for message_id, seq, request_id, qr_prefix, body in frames:
+                if request_id is None:
+                    self._consume_message(body, message_id, seq)
+                elif self._track_message(message_id, seq, 0xf35c6d01):
+                    if qr_prefix or b"\x91\xe6\x4f\x56" in body:
+                        self.qr_update_ev.set()
+                    self._finish_rpc(request_id, body)
+        finally:
+            self._flush_received_events(bus, previous, events)
+
+    def _flush_received_events(self, bus: Any, previous: list[dict[str, Any]] | None, events: list[dict[str, Any]] | None) -> None:
+        self._rx_events = previous
+        if events:
+            if previous is not None:
+                previous.extend(events)
+            else:
+                try:
+                    for event in events:
+                        bus.q.put_nowait({"src": "mt", "data": event})
+                except asyncio.QueueShutDown:
+                    pass
 
     async def spin(self) -> None:
         await self.auth_ready.wait()
@@ -2756,8 +2835,7 @@ class MTNet:
         max_backoff = 60.0
         while not self.stop_ev.is_set():
             try:
-                pkt = await self.read_packet()
-                self._consume_received(pkt)
+                await self._read_native_batch()
                 while self._pending_acks:
                     msg_ids = list(self._pending_acks)[:8192]
                     await self.send({"act": "msgs_ack", "msg_ids": msg_ids})

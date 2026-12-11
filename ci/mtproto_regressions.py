@@ -106,6 +106,72 @@ class FastPaths(unittest.IsolatedAsyncioTestCase):
             self.net._consume_received(bytes(32))
         self.assertIsNone(self.net._rx_events)
 
+    def test_native_rpc_seal_matches_separate_encoding(self):
+        auth = bytes(range(256))
+        auth_id = sha1(auth).digest()[-8:]
+        salt, session = b"salt1234", b"session1"
+        random_padding = bytes(range(27))
+        spec = ("updates.getState", {})
+        body = ext.serialize_method(*spec)
+        pad_len = 12 + (-(32 + len(body) + 12) % 16)
+        want = ext.mtproto_seal(auth, auth_id, salt, session, 24, 5, body, random_padding[:pad_len])
+        have = ext.mtproto_seal_rpc(auth, auth_id, salt, session, 24, 5, *spec, random_padding)
+        self.assertEqual(have, want)
+        with self.assertRaisesRegex(ValueError, "unknown method"):
+            ext.mtproto_seal_rpc(auth, auth_id, salt, session, 24, 5, "fixture.noSuchMethod", {}, random_padding)
+
+    def test_native_frames_split_partial_replies_and_keep_control_frames(self):
+        auth = bytes(range(256))
+        auth_id = sha1(auth).digest()[-8:]
+        session = b"session1"
+        def frame(msg_id, body):
+            padding = b"p" * (12 + (-(32 + len(body) + 12) % 16))
+            plain = b"salt1234" + session + struct.pack("<qii", msg_id, 1, len(body)) + body + padding
+            key_id = sha256(auth[96:128] + plain).digest()[8:24]
+            key, iv = kdf_msg(auth, key_id, False)
+            wire = auth_id + key_id + ext.aes_ige_enc(plain, key, iv)
+            return struct.pack("<I", len(wire)) + wire
+        control = frame(17, b"ctrl")
+        reply = frame(21, struct.pack("<Iq", 0xf35c6d01, 8) + b"data")
+        bad = reply[:-1] + bytes([reply[-1] ^ 1])
+        cut = control + bad + reply[:-4]
+        used, decoded, rejected = ext.mtproto_open_frames(cut, auth, auth_id, session)
+        self.assertEqual(used, len(control) + len(bad))
+        self.assertEqual(rejected, 1)
+        self.assertEqual(decoded, [(17, 1, None, False, b"ctrl")])
+        used, decoded, rejected = ext.mtproto_open_frames(cut[used:] + reply[-4:], auth, auth_id, session)
+        self.assertEqual((used, rejected), (len(reply), 0))
+        self.assertEqual(decoded, [(21, 1, 8, False, b"data")])
+        batch = control * 65
+        used, decoded, rejected = ext.mtproto_open_frames(batch, auth, auth_id, session)
+        self.assertEqual((used, rejected, len(decoded)), (64 * len(control), 0, 64))
+        self.assertEqual(ext.mtproto_open_frames(batch[used:], auth, auth_id, session), (len(control), [(17, 1, None, False, b"ctrl")], 0))
+
+
+    async def test_native_receive_preserves_partial_frames_for_next_read(self):
+        reader = asyncio.StreamReader()
+        self.net.rd = reader
+        self.net.auth_key = b"k" * 256
+        first = self.net.pack(bytes(32))
+        second = self.net.pack(bytes(40))
+
+        def decode(data, auth, key_id, session):
+            self.assertEqual(auth, self.net.auth_key)
+            if data == first + second[:5]:
+                return len(first), [(17, 1, None, False, b"one!")], 0
+            if data == second:
+                return len(second), [(21, 1, None, False, b"two!")], 0
+            return 0, [], 0
+
+        reader.feed_data(first + second[:5])
+        with patch("goygram.transports.mtproto.rx", Mock(mtproto_open_frames=decode)), patch.object(self.net, "_consume_message") as consume:
+            await self.net._read_native_batch()
+            self.assertEqual(self.net.buf, second[:5])
+            reader.feed_data(second[5:])
+            await self.net._read_native_batch()
+        self.assertEqual([call.args for call in consume.call_args_list], [(b"one!", 17, 1), (b"two!", 21, 1)])
+        self.assertFalse(self.net.buf)
+
     def test_tl_long_preserves_signed_unsigned_and_hex_wire_values(self):
         expected = struct.pack("<IQQ", 3723011404, 7, 2**64 - 1)
         for value in (-1, 2**64 - 1, "ffffffffffffffff", bytes.fromhex("ffffffffffffffff")):

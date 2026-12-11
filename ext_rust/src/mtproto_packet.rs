@@ -1,5 +1,5 @@
 use crate::{aes_ige::AesIge, allocate_ige_output};
-use pyo3::{exceptions::PyValueError, prelude::*, types::PyBytes};
+use pyo3::{exceptions::PyValueError, prelude::*, types::{PyBytes, PyDict}};
 use sha2::{Digest, Sha256};
 use std::mem::MaybeUninit;
 use subtle::ConstantTimeEq;
@@ -69,13 +69,34 @@ pub(crate) fn mtproto_seal(
 }
 
 #[pyfunction]
-pub(crate) fn mtproto_open(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn mtproto_seal_rpc(
+    py: Python<'_>,
+    auth: &[u8],
+    auth_key_id: &[u8],
+    salt: &[u8],
+    session_id: &[u8],
+    msg_id: i64,
+    seq: i32,
+    method: &str,
+    args: Bound<'_, PyDict>,
+    random_padding: &[u8],
+) -> PyResult<Py<PyBytes>> {
+    let body = crate::encode_rpc_method(method, &args)?;
+    let padding_len = 12 + ((16 - ((44 + body.len()) % 16)) % 16);
+    let padding = random_padding.get(..padding_len)
+        .ok_or_else(|| PyValueError::new_err("invalid MTProto padding"))?;
+    mtproto_seal(py, auth, auth_key_id, salt, session_id, msg_id, seq, &body, padding)
+}
+
+fn open_packet(
     py: Python<'_>,
     packet: &[u8],
     auth: &[u8],
     auth_key_id: &[u8],
     session_id: &[u8],
-) -> PyResult<(i64, i32, Py<PyBytes>)> {
+    split_rpc: bool,
+) -> PyResult<ReceivedFrame> {
     if auth.len() != 256 || auth_key_id.len() != 8 || session_id.len() != 8 {
         return Err(PyValueError::new_err("invalid MTProto session"));
     }
@@ -89,8 +110,15 @@ pub(crate) fn mtproto_open(
     let ciphertext = &packet[24..];
     let (key, iv) = derive(auth, message_key, 8);
     let cipher = AesIge::new(ciphertext, &key, &iv, 0).map_err(PyValueError::new_err)?;
-    let mut output = vec![MaybeUninit::<u8>::uninit(); ciphertext.len()];
-    cipher.write(&mut output);
+    let mut stack = [MaybeUninit::<u8>::uninit(); 512];
+    let mut heap;
+    let output = if ciphertext.len() <= stack.len() {
+        &mut stack[..ciphertext.len()]
+    } else {
+        heap = vec![MaybeUninit::<u8>::uninit(); ciphertext.len()];
+        heap.as_mut_slice()
+    };
+    cipher.write(output);
     let plaintext = unsafe { std::slice::from_raw_parts(output.as_ptr().cast::<u8>(), output.len()) };
     let digest = Sha256::new()
         .chain_update(&auth[96..128])
@@ -109,5 +137,58 @@ pub(crate) fn mtproto_open(
     if size > plaintext.len() - 32 {
         return Err(PyValueError::new_err("invalid MTProto body length"));
     }
-    Ok((msg_id, seq, PyBytes::new(py, &plaintext[32..32 + size]).unbind()))
+    let body = &plaintext[32..32 + size];
+    if split_rpc && body.len() >= 12 && body[..4] == 0xf35c6d01u32.to_le_bytes() {
+        let request = i64::from_le_bytes(body[4..12].try_into().unwrap());
+        let qr_prefix = body[..body.len().min(15)].windows(4).any(|w| w == [0x91, 0xe6, 0x4f, 0x56]);
+        return Ok((msg_id, seq, Some(request), qr_prefix, PyBytes::new(py, &body[12..]).unbind()));
+    }
+    Ok((msg_id, seq, None, false, PyBytes::new(py, body).unbind()))
+}
+
+
+type ReceivedFrame = (i64, i32, Option<i64>, bool, Py<PyBytes>);
+
+#[pyfunction]
+pub(crate) fn mtproto_open(
+    py: Python<'_>,
+    packet: &[u8],
+    auth: &[u8],
+    auth_key_id: &[u8],
+    session_id: &[u8],
+) -> PyResult<(i64, i32, Py<PyBytes>)> {
+    let (id, seq, _, _, body) = open_packet(py, packet, auth, auth_key_id, session_id, false)?;
+    Ok((id, seq, body))
+}
+
+#[pyfunction]
+pub(crate) fn mtproto_open_frames(
+    py: Python<'_>,
+    data: &[u8],
+    auth: &[u8],
+    auth_key_id: &[u8],
+    session_id: &[u8],
+) -> PyResult<(usize, Vec<ReceivedFrame>, usize)> {
+    if auth.len() != 256 || auth_key_id.len() != 8 || session_id.len() != 8 {
+        return Err(PyValueError::new_err("invalid MTProto session"));
+    }
+    let mut pos = 0;
+    let mut frames = Vec::new();
+    let mut rejected = 0;
+    for _ in 0..64 {
+        let rest = &data[pos..];
+        let Some(header) = rest.get(..4) else { break; };
+        let length = u32::from_le_bytes(header.try_into().unwrap()) as usize;
+        if length > rest.len() - 4 {
+            break;
+        }
+        if length >= 24 {
+            match open_packet(py, &rest[4..4 + length], auth, auth_key_id, session_id, true) {
+                Ok(frame) => frames.push(frame),
+                Err(_) => rejected += 1,
+            }
+        }
+        pos += 4 + length;
+    }
+    Ok((pos, frames, rejected))
 }

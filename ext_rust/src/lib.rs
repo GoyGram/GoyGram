@@ -14,7 +14,7 @@ use std::sync::{Arc, RwLock};
 
 mod aes_ige;
 mod mtproto_packet;
-use mtproto_packet::{mtproto_open, mtproto_seal};
+use mtproto_packet::{mtproto_open, mtproto_open_frames, mtproto_seal, mtproto_seal_rpc};
 use aes_ige::{AesIge, Schedule};
 
 struct Schema {
@@ -701,13 +701,16 @@ fn encode_tl_vector_py(f: &TlFieldDef, val: &Bound<'_, PyAny>) -> Result<Vec<u8>
     Ok(buf)
 }
 
-#[pyfunction]
-fn serialize_method(py: Python<'_>, method: &str, args: Bound<'_, PyAny>) -> PyResult<Py<PyBytes>> {
+fn encode_rpc_method(method: &str, args: &Bound<'_, PyDict>) -> PyResult<Vec<u8>> {
     let schema = schema_arc().ok_or_else(|| PyRuntimeError::new_err("schema not loaded"))?;
     let tl = schema.methods.get(method)
         .ok_or_else(|| PyValueError::new_err(format!("unknown method: {}", method)))?;
-    let dict = as_dict(py, &args)?;
-    let data = serialize_tl_py(method, &dict, tl.cid, &tl.fields, tl.has_flags)?;
+    serialize_tl_py(method, args, tl.cid, &tl.fields, tl.has_flags)
+}
+
+#[pyfunction]
+fn serialize_method(py: Python<'_>, method: &str, args: Bound<'_, PyAny>) -> PyResult<Py<PyBytes>> {
+    let data = encode_rpc_method(method, &as_dict(py, &args)?)?;
     Ok(PyBytes::new_bound(py, &data).unbind())
 }
 
@@ -896,7 +899,9 @@ fn ext(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(loads, m)?)?;
     m.add_function(wrap_pyfunction!(aes_ige_enc, m)?)?;
     m.add_function(wrap_pyfunction!(mtproto_seal, m)?)?;
+    m.add_function(wrap_pyfunction!(mtproto_seal_rpc, m)?)?;
     m.add_function(wrap_pyfunction!(mtproto_open, m)?)?;
+    m.add_function(wrap_pyfunction!(mtproto_open_frames, m)?)?;
     m.add_function(wrap_pyfunction!(aes_ige_fast_path, m)?)?;
     m.add_function(wrap_pyfunction!(aes_ige_dec, m)?)?;
     m.add_function(wrap_pyfunction!(aes_ige_enc_prefixed, m)?)?;
