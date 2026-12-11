@@ -1,8 +1,11 @@
 import asyncio
 import gzip
 import io
+import json
 import struct
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from hashlib import md5, sha1, sha256
 from unittest.mock import Mock, patch
 
@@ -14,6 +17,38 @@ from goygram.transports.mtproto import MTNet
 class FastPaths(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.net = MTNet("127.0.0.1", 1, None)
+
+    async def test_progress_cursor_flushes_latest_state_on_close(self):
+        with TemporaryDirectory() as d:
+            path = Path(d) / "cursor.json"
+            net = MTNet("127.0.0.1", 1, None, cursor_path=path)
+            net.update_cursor({"pts": 1})
+            net.update_cursor({"pts": 3, "channels": {5: 12}})
+            net.update_cursor({"pts": 2})
+            self.assertFalse(path.exists())
+            self.assertEqual(net.get_cursor()["pts"], 3)
+            await net.close()
+            self.assertEqual(json.loads(path.read_text()), {"pts": 3, "channels": {"5": 12}})
+
+    async def test_progress_cursor_flushes_while_open(self):
+        with TemporaryDirectory() as d:
+            path = Path(d) / "cursor.json"
+            net = MTNet("127.0.0.1", 1, None, cursor_path=path)
+            net.update_cursor({"seq": 1})
+            net.update_cursor({"seq": 2})
+            await asyncio.sleep(0.12)
+            self.assertEqual(json.loads(path.read_text()), {"seq": 2})
+            await net.close()
+
+    def test_entity_cache_dirties_only_when_entities_change(self):
+        flush = Mock()
+        self.net.entity_flush_hook = flush
+        self.net._dispatch_updates({"ok": True, "result": {"_": "boolTrue"}})
+        self.assertFalse(self.net.entity_cache_dirty)
+        flush.assert_not_called()
+        self.net._dispatch_updates({"ok": True, "result": {"users": [{"id": 1, "username": "fixture"}]}})
+        self.assertTrue(self.net.entity_cache_dirty)
+        flush.assert_called_once_with()
 
     def test_split_and_batched_frames(self):
         one = self.net.pack(b"abcd")

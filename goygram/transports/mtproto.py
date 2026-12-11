@@ -16,14 +16,18 @@ log = logging.getLogger("goygram.mtproto")
 def _inline_dc(obj: Any) -> int | None:
     if isinstance(obj, dict):
         obj = cast(dict[str, Any], obj)
-        if "InlineMessageID" in str(obj.get("_") or "") and isinstance(obj.get("dc_id"), int):
+        if isinstance(obj.get("dc_id"), int) and "InlineMessageID" in str(obj.get("_") or ""):
             return int(obj["dc_id"])
         for value in obj.values():
+            if not isinstance(value, (dict, list, tuple)):
+                continue
             found = _inline_dc(value)
             if found is not None:
                 return found
     elif isinstance(obj, (list, tuple)):
         for value in cast(Sequence[object], obj):
+            if not isinstance(value, (dict, list, tuple)):
+                continue
             found = _inline_dc(value)
             if found is not None:
                 return found
@@ -392,6 +396,8 @@ class MTNet:
         self._entity_bytes_limit = 512 * 1024
         self.cursor_path = Path(cursor_path) if cursor_path is not None else None
         self.cursor: _Cursor = {}
+        self._cursor_dirty = False
+        self._cursor_save: asyncio.TimerHandle | None = None
         self._difference_lock = asyncio.Lock()
         if self.cursor_path is not None:
             try:
@@ -449,12 +455,37 @@ class MTNet:
             self.cursor["channels"] = channels
         if not changed or self.cursor_path is None:
             return
-        self.cursor_path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(mode="w", dir=self.cursor_path.parent, delete=False) as handle:
-            json.dump(self.cursor, handle, separators=(",", ":"))
-            temp_path = Path(handle.name)
-        os.chmod(temp_path, 0o600)
-        os.replace(temp_path, self.cursor_path)
+        self._cursor_dirty = True
+        if self._cursor_save is None:
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                self._flush_cursor()
+            else:
+                self._cursor_save = loop.call_later(0.05, self._flush_cursor)
+
+    def _flush_cursor(self) -> None:
+        if self._cursor_save is not None:
+            self._cursor_save.cancel()
+            self._cursor_save = None
+        path = self.cursor_path
+        if not self._cursor_dirty or path is None:
+            return
+        temp_path: Path | None = None
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as handle:
+                temp_path = Path(handle.name)
+                json.dump(self.cursor, handle, separators=(",", ":"))
+            os.chmod(temp_path, 0o600)
+            os.replace(temp_path, path)
+            self._cursor_dirty = False
+        except OSError:
+            log.warning("Could not save the MTProto update cursor", exc_info=True)
+        finally:
+            if temp_path is not None and self._cursor_dirty:
+                with suppress(OSError):
+                    temp_path.unlink()
 
     def pick(self,obj:dict[str,Any],*keys:str)->Any:
         for k in keys:
@@ -1204,6 +1235,7 @@ class MTNet:
                 pts = new_pts
 
     def _ingest_entities(self, result: dict[str, Any]) -> None:
+        changed = False
         for key, kind in (("users", "user"), ("chats", "chat")):
             values: list[dict[str, Any] | None] | None = result.get(key)
             if not isinstance(values, list):
@@ -1222,10 +1254,12 @@ class MTNet:
                     if old_u and not item.get("username"):
                         item["username"] = old_u
                 self.entities[slot] = item
+                changed = True
                 username = item.get("username")
                 if isinstance(username, str) and username:
                     self.entity_usernames[username.casefold()] = item
-        self._entity_cache_maybe_flush()
+        if changed:
+            self._entity_cache_maybe_flush()
 
     def _entity_keep_fields(self, entity: dict[str, Any]) -> dict[str, Any]:
         return {k: entity[k] for k in ("_", "id", "access_hash", "username") if k in entity}
@@ -1398,7 +1432,7 @@ class MTNet:
                     dispatch_message_text = entry[3] if len(entry) > 3 else None
                     if dispatch_chat_id is not None or dispatch_message_text is not None:
                         self._annotate_short_sent(parsed, dispatch_chat_id, dispatch_message_text)
-                    self._dispatch_updates(parsed)
+                    self._dispatch_updates(parsed.get("result") if len(parsed) == 2 and parsed.get("ok") is True else parsed)
                     fut.set_result(parsed)
                     if self._pending_containers:
                         for container_id in tuple(self._pending_containers):
@@ -1908,26 +1942,15 @@ class MTNet:
         return v
 
     def _build_body(self, act:str, obj:dict[str,Any])->bytes:
-        from goygram import ext as _ext
-        if _ext is None:
-            raise RuntimeError('rx (goygram.ext._ext) is not available')
-        def _resolve_val(v: Any) -> Any:
-            if isinstance(v, (list, tuple)):
-                return [_resolve_val(item) for item in cast(Sequence[object], v)]
-            if isinstance(v, dict):
-                return {k: _resolve_val(x) for k, x in cast(dict[str, object], v).items()}
-            if isinstance(v, memoryview):
-                return bytes(cast(Sequence[int], v))
-            return v
         data: dict[str, Any] = {}
         for k, v in obj.items():
             if k == 'act' or v is None:
                 continue
-            data[k] = _resolve_val(v)
+            data[k] = self._takeout_encode(v) if isinstance(v, (dict, list, tuple, memoryview)) else v
         tl_name = self._norm_act(act)
         if tl_name == "auth.sendCode" and "settings" not in data:
             data["settings"] = {"_": "codeSettings", "flags": 0}
-        return bytes(_ext.serialize_method(tl_name, data))
+        return _require_rx().serialize_method(tl_name, data)
 
     def _parse_new_message(self, data:bytes|dict[str,Any])->dict[str,Any]|None:
         try:
@@ -2319,6 +2342,7 @@ class MTNet:
             await asyncio.gather(task, return_exceptions=True)
         if task is not asyncio.current_task():
             self.reader_task = None
+        self._flush_cursor()
         writer = self.wr
         self.wr = None; self.rd = None
         self.buf.clear()
