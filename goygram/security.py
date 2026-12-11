@@ -1149,16 +1149,18 @@ async def bootstrap_session(app: Any | None = None, api_id: int | str | None = N
             pass
     if getattr(app, "mt", None) is not None:
         app.mt.session = session
+        raw_data: object = session.data
+        stored_data: Mapping[str, object] = cast(Mapping[str, object], raw_data) if isinstance(raw_data, dict) else {}
         if api_id is not None:
             app.mt.api_id = int(str(api_id).strip())
-        elif isinstance(session.data, dict) and session.data.get("api_id"):
-            app.mt.api_id = int(str(session.data["api_id"]).strip())
+        elif stored_data.get("api_id"):
+            app.mt.api_id = int(str(stored_data["api_id"]).strip())
         if api_hash is not None:
             app.mt.api_hash = str(api_hash).strip()
-        elif isinstance(session.data, dict) and session.data.get("api_hash"):
-            app.mt.api_hash = str(session.data["api_hash"]).strip()
+        elif stored_data.get("api_hash"):
+            app.mt.api_hash = str(stored_data["api_hash"]).strip()
         if bot_token is not None:
             app.mt.bot_token = str(bot_token).strip()
-        elif isinstance(session.data, dict) and session.data.get("bot_token"):
-            app.mt.bot_token = str(session.data["bot_token"]).strip()
+        elif stored_data.get("bot_token"):
+            app.mt.bot_token = str(stored_data["bot_token"]).strip()
     return result

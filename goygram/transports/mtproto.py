@@ -2522,19 +2522,28 @@ class MTNet:
                     bot_auth_token=str(bot_token),
                     _on_dc=True,
                 )
+        self._persist_home_dc(dc_id)
+
+    def _persist_home_dc(self, dc_id: int) -> None:
         session = getattr(self, "session", None)
         if session is not None and isinstance(getattr(session, "data", None), dict):
             session.data["dc"] = int(dc_id)
-            if self.auth_key:
-                session.data["auth_key"] = self.auth_key.hex() if isinstance(self.auth_key, (bytes, bytearray)) else self.auth_key
-            if self.server_salt:
-                session.data["server_salt"] = self.server_salt.hex() if isinstance(self.server_salt, (bytes, bytearray)) else self.server_salt
+            auth_key: object = self.auth_key
+            if auth_key:
+                session.data["auth_key"] = self._session_value(auth_key)
+            server_salt: object = self.server_salt
+            if server_salt:
+                session.data["server_salt"] = self._session_value(server_salt)
         hook = getattr(self, "entity_flush_hook", None)
         if callable(hook):
             try:
                 hook()
             except Exception:
                 pass
+
+    @staticmethod
+    def _session_value(value: object) -> object:
+        return value.hex() if isinstance(value, (bytes, bytearray)) else value
 
     async def call(self, act:str, **kw:Any)->dict[str,Any]:
         normalized = self._norm_act(act)

@@ -88,9 +88,10 @@ jobs:
           targets: ${{ matrix.triple }}
       - name: Android Python for cross-compilation
         run: |
-          curl -sSfLo py.tgz "https://www.python.org/ftp/python/3.14.3/python-3.14.3-${{ matrix.triple }}.tar.gz"
-          tar xzf py.tgz
-          echo "PYO3_CROSS_LIB_DIR=$PWD/prefix/lib" >> "$GITHUB_ENV"
+          cross_dir="$(mktemp -d)"
+          curl -sSfLo "$cross_dir/python.tgz" "https://www.python.org/ftp/python/3.14.3/python-3.14.3-${{ matrix.triple }}.tar.gz"
+          tar -xzf "$cross_dir/python.tgz" -C "$cross_dir"
+          echo "PYO3_CROSS_LIB_DIR=$cross_dir/prefix/lib" >> "$GITHUB_ENV"
       - name: Android NDK toolchain
         env:
           TRIPLE: ${{ matrix.triple }}
