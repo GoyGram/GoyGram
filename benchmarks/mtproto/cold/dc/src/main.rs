@@ -81,13 +81,14 @@ fn consume_json(c: &mut Cursor<'_>, depth: usize) -> io::Result<()> {
 struct Fixture {
     count: AtomicU64,
     delay: Duration,
+    prepared: Option<handshake::DhPool>,
     part: Vec<u8>,
     file: [[u8; 32]; 8],
     keys: Mutex<HashMap<[u8; 8], ([u8; 256], [u8; 8], std::time::Instant)>>,
 }
 
 impl Fixture {
-    fn new(delay: Duration) -> Self {
+    fn new(delay: Duration, prepare: Option<usize>) -> Self {
         let payload = |index, size| {
             let mut hash = Shake256::default();
             Update::update(&mut hash, &[index]);
@@ -98,6 +99,7 @@ impl Fixture {
         Self {
             count: AtomicU64::new(0),
             delay,
+            prepared: prepare.map(handshake::prepare_pool),
             part: payload(0, 32 << 10),
             keys: Mutex::new(HashMap::new()),
             file: std::array::from_fn(|i| Sha256::digest(payload(i as u8, 128 << 10)).into()),
@@ -318,15 +320,21 @@ fn handle(
         .try_into()
         .unwrap();
     let (key, salt, first) = if first_id == [0; 8] {
-        let (raw, salt) =
-            handshake::negotiate(&mut stream, identity, fixture.delay, first, |raw, salt| {
+        let (raw, salt) = handshake::negotiate(
+            &mut stream,
+            identity,
+            fixture.delay,
+            fixture.prepared.as_ref(),
+            first,
+            |raw, salt| {
                 let mut guard = fixture.keys.lock().unwrap();
                 guard.retain(|_, (_, _, timestamp)| timestamp.elapsed() < Duration::from_secs(30));
                 if guard.len() < 512 {
                     let id = grammers_crypto::AuthKey::from_bytes(raw).key_id();
                     guard.insert(id, (raw, salt, std::time::Instant::now()));
                 }
-            })?;
+            },
+        )?;
         (raw, salt, None)
     } else {
         let (raw, salt, timestamp) = fixture
@@ -381,15 +389,16 @@ fn handle(
     }
 }
 
-fn serve(delay: Duration) -> io::Result<()> {
+fn serve(delay: Duration, prepare: Option<usize>) -> io::Result<()> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     let identity = Arc::new(handshake::identity()?);
-    let fixture = Arc::new(Fixture::new(delay));
+    let fixture = Arc::new(Fixture::new(delay, prepare));
     let addr = listener.local_addr()?;
     let result = json!({
         "address": addr.to_string(),
         "fingerprint": identity.fingerprint,
         "modulus": identity.modulus,
+        "fixture_dh": if prepare.is_some() { "one_time_server_public_precomputed" } else { "live" },
         "exponent": identity.exponent,
     });
     println!("{result}");
@@ -422,15 +431,28 @@ fn serve(delay: Duration) -> io::Result<()> {
 
 fn main() -> io::Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
-    if let [mode, value] = &args[..] {
-        if mode == "server" {
-            let delay: u64 = value
-                .parse()
-                .map_err(|_| invalid("expected delay in milliseconds"))?;
-            if delay <= 10000 {
-                return serve(Duration::from_millis(delay));
-            }
+    if let [mode, value, rest @ ..] = &args[..] {
+        if mode == "server" && rest.len() <= 1 {
+            let delay = value
+                .parse::<u64>()
+                .ok()
+                .filter(|&n| n <= 10_000)
+                .ok_or_else(|| invalid("fixture delay must be 0..=10000 ms"))?;
+            let prepared = rest
+                .first()
+                .map(|s| {
+                    s.parse::<usize>()
+                        .ok()
+                        .filter(|n| (1..=10_000).contains(n))
+                        .ok_or_else(|| {
+                            invalid("fixture DH pool must contain 1..=10000 one-time pairs")
+                        })
+                })
+                .transpose()?;
+            return serve(Duration::from_millis(delay), prepared);
         }
     }
-    Err(invalid("usage: goygram-bench-dc server DELAY_MS"))
+    Err(invalid(
+        "usage: goygram-bench-dc server DELAY_MS [SERVER_DH_POOL_SIZE]",
+    ))
 }

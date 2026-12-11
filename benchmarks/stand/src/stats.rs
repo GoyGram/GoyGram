@@ -55,6 +55,8 @@ struct Dataset {
     expected_repeats: usize,
     failures: Option<PathBuf>,
     #[serde(default)]
+    include_process_wall: bool,
+    #[serde(default)]
     exclude: Vec<Exclusion>,
     #[serde(default)]
     self_clients: Vec<String>,
@@ -73,6 +75,7 @@ struct Sample {
     cpu: [Option<String>; 2],
     main: f64,
     extra: f64,
+    process_wall: Option<f64>,
 }
 
 fn required<'a>(row: &'a Value, key: &str) -> Result<&'a str> {
@@ -111,7 +114,7 @@ fn key(kind: Kind, row: &Value, n: usize) -> Result<Key> {
     };
     Ok((case, required(row, "client")?.into(), repeat))
 }
-fn sample(kind: Kind, r: &Value) -> Result<Sample> {
+fn sample(kind: Kind, r: &Value, include_process_wall: bool) -> Result<Sample> {
     let cpu = ["client_cpu", "server_cpu"].map(|k| r[k].as_str().map(str::to_owned));
     match kind {
         Kind::Cold => {
@@ -121,12 +124,22 @@ fn sample(kind: Kind, r: &Value) -> Result<Sample> {
             if calls == 0 || hand == 0 || total <= hand {
                 return Err("invalid cold timing".into());
             }
+            let process_wall = if include_process_wall {
+                let wall = int(r, "process_wall_ns")?;
+                if wall < total {
+                    return Err("process wall clock is shorter than the verified workload".into());
+                }
+                Some(wall as f64 / 1e6)
+            } else {
+                None
+            };
             Ok(Sample {
                 calls,
                 response_bytes: None,
                 cpu,
                 main: total as f64 / 1e6,
                 extra: hand as f64 / 1e6,
+                process_wall,
             })
         }
         Kind::Bot => {
@@ -153,6 +166,7 @@ fn sample(kind: Kind, r: &Value) -> Result<Sample> {
                 cpu,
                 main: count as f64 * 1e9 / total as f64,
                 extra: p95 as f64 / 1e6,
+                process_wall: None,
             })
         }
     }
@@ -238,17 +252,33 @@ fn analyze(d: Dataset, cfg: &Config, report: &mut Vec<Value>, tests: &mut Vec<Te
     if n == 0 || n > 1000 || d.name.trim().is_empty() || d.candidate.trim().is_empty() {
         return Err("invalid dataset name, candidate, or repeat count".into());
     }
+    if d.include_process_wall && !matches!(d.kind, Kind::Cold) {
+        return Err("include_process_wall requires a cold dataset".into());
+    }
     let mut measurements = BTreeMap::new();
     let mut failed = BTreeMap::new();
     let mut scenarios: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut recorded_modes = BTreeSet::new();
     for raw in files(&d.input)? {
+        if matches!(d.kind, Kind::Cold) {
+            let mode = match raw["fixture_dh"].as_str() {
+                None if raw["fixture_dh"].is_null() => "live",
+                Some("live") => "live",
+                Some("one_time_server_public_precomputed") => "one_time_server_public_precomputed",
+                _ => return Err("unknown fixture DH mode".into()),
+            };
+            recorded_modes.insert(mode);
+            if recorded_modes.len() > 1 {
+                return Err("live and precomputed fixture runs require separate datasets".into());
+            }
+        }
         let k = key(d.kind, &raw, n)?;
         scenarios
             .entry(k.0.clone())
             .or_default()
             .insert(k.1.clone());
         if measurements
-            .insert(k.clone(), sample(d.kind, &raw)?)
+            .insert(k.clone(), sample(d.kind, &raw, d.include_process_wall)?)
             .is_some()
         {
             return Err(format!("duplicate observation {k:?}").into());
@@ -316,14 +346,21 @@ fn analyze(d: Dataset, cfg: &Config, report: &mut Vec<Value>, tests: &mut Vec<Te
                 };
                 unpaired.push(json!({"repeat":i,"reason":issue}));
             }
-            let metrics = match d.kind {
-                Kind::Cold => [("time_to_ready", "ms", false), ("handshake", "ms", false)],
-                Kind::Bot => [
+            let metrics: &[(&str, &str, bool)] = match (d.kind, d.include_process_wall) {
+                (Kind::Cold, true) => &[
+                    ("time_to_ready", "ms", false),
+                    ("handshake", "ms", false),
+                    ("process_wall", "ms", false),
+                ],
+                (Kind::Cold, false) => {
+                    &[("time_to_ready", "ms", false), ("handshake", "ms", false)]
+                }
+                (Kind::Bot, _) => &[
                     ("throughput", "requests/s", true),
                     ("within_batch_p95", "ms", false),
                 ],
             };
-            for (j, (metric, unit, higher)) in metrics.into_iter().enumerate() {
+            for (j, &(metric, unit, higher)) in metrics.iter().enumerate() {
                 let count = paired.len();
                 let mut row = json!({"dataset":d.name,"case":case,"candidate":d.candidate,"competitor":external,
                     "metric":metric,"unit":unit,"pairs":count,"expected_repeats":n,
@@ -332,7 +369,11 @@ fn analyze(d: Dataset, cfg: &Config, report: &mut Vec<Value>, tests: &mut Vec<Te
                     "candidate_median":null,"competitor_median":null,"median_speedup":null,"bootstrap_ci":null,"adjusted_sign_test_p":null,
                     "decision":if exclusion.is_some(){"incomparable"}else if count!=n{"incomplete"}else{"inconclusive"}});
                 if exclusion.is_none() && count > 0 {
-                    let get = |s: &Sample| if j == 0 { s.main } else { s.extra };
+                    let get = |s: &Sample| match j {
+                        0 => s.main,
+                        1 => s.extra,
+                        _ => s.process_wall.expect("validated cold process clock"),
+                    };
                     let a: Vec<_> = paired.iter().map(|p| get(p.1)).collect();
                     let b: Vec<_> = paired.iter().map(|p| get(p.2)).collect();
                     let logs: Vec<_> = a
@@ -526,6 +567,25 @@ pub fn run(mut cfg: Config, output: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn process_wall_is_opt_in_and_validated() {
+        let mut raw = json!({"calls":1,"ready_ns":2_000_000,"handshake_ns":1_000_000});
+        assert!(
+            sample(Kind::Cold, &raw, false)
+                .unwrap()
+                .process_wall
+                .is_none()
+        );
+        assert!(sample(Kind::Cold, &raw, true).is_err());
+        raw["process_wall_ns"] = json!(1_900_000);
+        assert!(sample(Kind::Cold, &raw, true).is_err());
+        raw["process_wall_ns"] = json!(3_000_000);
+        assert_eq!(
+            sample(Kind::Cold, &raw, true).unwrap().process_wall,
+            Some(3.0)
+        );
+    }
+
     use super::*;
     #[test]
     fn seeded_bootstrap() {

@@ -50,12 +50,13 @@ async def rpc(net, method, i, file_id):
 async def bench(endpoint, profile, schemas):
     if profile not in PROFILES:
         raise ValueError(f"unknown profile {profile}")
-    api = (schemas / "builtin_api.tl").read_text(encoding="utf-8")
-    mtproto = (schemas / "builtin_mtproto.tl").read_text(encoding="utf-8")
-    layer = _schema_layer(api)
-    if layer is None:
-        raise ValueError("local TL fixture does not declare a layer")
-    _load_schema(ext, api, mtproto, layer)
+    schema_started = time.perf_counter_ns()
+    api_tl = (schemas / "builtin_api.tl").read_text(encoding="utf-8")
+    schema_layer = _schema_layer(api_tl)
+    if schema_layer is None:
+        raise ValueError("local API TL is missing its declared layer")
+    _load_schema(ext, api_tl, (schemas / "builtin_mtproto.tl").read_text(encoding="utf-8"), schema_layer)
+    local_schema_ns = time.perf_counter_ns() - schema_started
     host, port = endpoint["address"].split(":")
     if host != "127.0.0.1" or int(endpoint["exponent"], 16) != 65537:
         raise ValueError("expected locally generated fixture identity")
@@ -63,7 +64,7 @@ async def bench(endpoint, profile, schemas):
     fingerprint = raw_fingerprint - (1 << 64) if raw_fingerprint >= 1 << 63 else raw_fingerprint
     TELEGRAM_RSA_KEYS[fingerprint] = int(endpoint["modulus"], 16)
     net = MTNet(host, int(port), Bus())
-    net.layer = layer
+    net.layer = schema_layer
     waves = [[(profile, 1)]]
     file_id = 0
     if profile == "batch":
@@ -88,7 +89,7 @@ async def bench(endpoint, profile, schemas):
                         for request in calls:
                             w.create_task(rpc(net, *request, file_id))
             ready = time.perf_counter_ns() - start
-        print(json.dumps({"handshake_ns": handshake, "ready_ns": ready, "calls": sum(map(len, waves))}))
+        print(json.dumps({"schema_layer": schema_layer, "local_schema_ns": local_schema_ns, "handshake_ns": handshake, "ready_ns": ready, "calls": sum(map(len, waves))}))
     finally:
         await net.close()
 

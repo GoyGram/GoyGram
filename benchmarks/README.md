@@ -1,6 +1,6 @@
 # GoyGram benchmarks
 
-[Fresh MTProto](#fresh-mtproto) · [Local schema](#local-schema-setup) · [Bot API](#bot-api) · [HTML](#html-entity-parsing) · [TL codec](#tl-codec) · [Cryptography](#cryptography) · [Imports and memory](#cold-imports-and-memory) · [Reproduce](#reproduce)
+[Fresh MTProto](#fresh-mtproto) · [Established MTProto](#established-mtproto) · [Local schema](#local-schema-setup) · [Bot API](#bot-api) · [HTML](#html-entity-parsing) · [TL codec](#tl-codec) · [Cryptography](#cryptography) · [Imports and memory](#cold-imports-and-memory) · [Reproduce](#reproduce)
 
 Rust runs the benchmark, local servers, cross-library validation, and PNG rendering. Thin Python, Go, and TypeScript adapters call their SDKs and check the API output. This is a set of independent benchmarks, not an overall library ranking. Older measurements are labeled; do not compare numbers across different runs.
 
@@ -10,9 +10,30 @@ Rust runs the benchmark, local servers, cross-library validation, and PNG render
 
 ## Fresh MTProto
 
+### Default Rust DH assembly: faster after process startup, not on full launch
+
+The default GoyGram build uses AWS-LC's constant-time paired exponentiation for Telegram's validated DH group on supported Linux x86-64 CPUs. Other CPUs, portable builds and other groups retain the existing Rust path. Each sample starts a new TCP connection, uses a fresh authorization key, and verifies the same encrypted request and response. This uses the normal installed Python SDK, not a standalone Rust prototype. Each cell contains 24 paired trials on client CPU 4 and loopback DC CPU 6 of a Xeon Platinum 8573C. No trial failed.
+
+| Workload, added delay per server reply | Connection through verified reply: GoyGram / Grammers | Process launch through exit: GoyGram / Grammers |
+| --- | ---: | ---: |
+| First send, 0 ms | **16.85** / 22.08 ms | 123.50 / **26.33** ms |
+| Get state, 0 ms | **17.12** / 22.63 ms | 123.23 / **26.94** ms |
+| First send, 20 ms | **98.90** / 130.48 ms | 234.42 / **136.55** ms |
+| Get state, 20 ms | **98.39** / 123.51 ms | 214.68 / **128.52** ms |
+
+All four protocol wins and four full-process losses passed the paired statistical test. For first send without added delay, the paired protocol speedup was **1.33×** (95% interval 1.27–1.38×). The full-process clock includes CPython and its imports, the local TL read and load where needed, and process teardown. Grammers ships generated TL. This does not measure a live Telegram DC or include downloads.
+
+![First send from a new TCP connection](30-mtproto-assembly-wire.png)
+
+![Full process time including the first verified send](31-mtproto-assembly-launch.png)
+
+The separate diagnostic moves generation of each single-use *server public value* before timing. The client still generates a new secret and the server still computes and confirms the shared key. In that cohort, first send took **12.33 vs 18.05 ms** on the protocol clock and **118.44 vs 22.26 ms** on the full-process clock. This is not the default fixture.
+
+[Raw live trials](results/mtproto-assembly-live.json.gz) · [Raw diagnostic trials](results/mtproto-assembly-diagnostic.json.gz) · [Paired statistics](results/mtproto-assembly-paired.json) · [Reproduce](mtproto/cold/README.md#reproducing-the-assembly-dh-comparison).
+
 ### Full cold launch: Grammers is still faster
 
-This is the latest installed build, after removing eager imports of the Bot API HTTP stack and the full application from MTProto-only startup. A Rust fixture verified the same operation for each SDK. The wall clock includes launching each fresh client process, importing its runtime, loading its local schema, exchanging a new key, verifying the reply, and exiting. No download, preloaded key, or warmup. Each cell used 15 matched trials at 0 ms added reply delay on CPU 2 (client) and CPU 5 (fixture).
+This earlier installed build preceded the DH assembly change. It removed eager imports of the Bot API HTTP stack and the full application from MTProto-only startup. A Rust fixture verified the same operation for each SDK. The wall clock includes launching each fresh client process, importing its runtime, loading its local schema, exchanging a new key, verifying the reply, and exiting. No download, preloaded key, or warmup. Each cell used 15 matched trials at 0 ms added reply delay on CPU 2 (client) and CPU 5 (fixture).
 
 | Workload | GoyGram development build | Grammers 0.12.0 | Gogram 1.7.71 |
 | --- | ---: | ---: | ---: |
@@ -52,9 +73,15 @@ Every trial starts a new process and TCP connection, exchanges a fresh authoriza
 
 [Raw public trials](results/mtproto-release.json.gz) · [All scenario medians and handshake breakdowns](results/mtproto-summary.csv) · [Failed trials](results/mtproto-release-failures.json).
 
+## Established MTProto
+
+A separate test sends 100 `updates.getState` RPCs per batch on one freshly authenticated connection, with no priming RPC. All 180 batches passed, with 18,000 verified replies. At 20 ms added delay per reply and concurrency 20, GoyGram reached **912 vs 782 RPC/s** (paired 1.18×) and a median within-batch p95 of **22.58 vs 41.60 ms**. At concurrency 1 with the same delay, throughput was a practical tie. At zero added delay the observed medians favored Grammers at every tested concurrency; none of those throughput comparisons was conclusive after correction. This test does not measure incoming push updates or multiple accounts.
+
+[Chart, all decisions, raw data, and reproduction](mtproto/established/README.md).
+
 ## Local schema setup
 
-The installed-build breakdown below predates the lazy-import fix; the direct [full cold launch](#full-cold-launch-grammers-is-still-faster) rerun above is the latest process-startup comparison.
+The installed-build breakdown below predates the lazy-import fix; the [DH assembly rerun](#default-rust-dh-assembly-faster-after-process-startup-not-on-full-launch) above is the latest process-startup comparison.
 
 The MTProto timing above assumes schema inputs are available locally. The measurements here deliberately separate using those inputs at runtime from generating artifacts without a prepared output. Neither timing includes internet downloads. They answer different questions and should not be added together to infer a universal startup time.
 

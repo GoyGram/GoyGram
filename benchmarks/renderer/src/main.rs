@@ -462,6 +462,41 @@ fn bots(f: &Fonts, root: &Path, out: &Path, write_to: &Path) -> Result<(), Error
 }
 
 fn mtproto(f: &Fonts, root: &Path, out: &Path, write_to: &Path) -> Result<(), Error> {
+    if root.join("mtproto-assembly-live.json.gz").exists() {
+        let sample = data(root, "mtproto-assembly-live.json.gz")?;
+        let rows = arr(&sample)
+            .iter()
+            .filter(|r| r["delay_ms"] == 0 && r["profile"] == "send")
+            .cloned()
+            .collect::<Vec<_>>();
+        one_goygram(&rows, "client")?;
+        for (field, title, name) in [
+            (
+                "ready_ns",
+                "Fresh MTProto: connection to first send",
+                "30-mtproto-assembly-wire",
+            ),
+            (
+                "process_wall_ns",
+                "Fresh MTProto: process launch to exit",
+                "31-mtproto-assembly-launch",
+            ),
+        ] {
+            let time = grouped(&rows, |r| strv(r, "client"), |r| num(r, field) / 1e6);
+            let samples = bar_order(time.into_iter());
+            chart(
+                bars(
+                    f,
+                    title,
+                    "Same verified first send; new key on each attempt. No added reply delay.",
+                    &samples,
+                    "Median milliseconds; lower is better",
+                ),
+                out,
+                name,
+            )?;
+        }
+    }
     if root.join("mtproto-launch-lazy.json.gz").exists() {
         let current = data(root, "mtproto-launch-lazy.json.gz")?;
         let rows = arr(&current);

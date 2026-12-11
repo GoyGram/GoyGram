@@ -13,3 +13,5 @@ For isolated verification, pass a different PNG directory and omit the final arg
 If present, `tl-comparison.json` and `html-comparison.json` produce summary CSVs and the cross-language charts 19 and 21. Each row needs `case`, `library`, `language` and `median_ns`. The optional `ige-matrix.json` produces separate full encryption and decryption backend charts (20 and 22); their inputs must agree on the ciphertext checksum.
 
 The verified `gcm-release.json` cohort renders fresh and reused cipher contexts separately (14 and 24). The verified `botapi-getme-release.json.gz` cohort adds current getMe throughput (23).
+
+If present, `mtproto-assembly-live.json.gz` renders separate first-send charts for the protocol clock and full process wall clock (30 and 31).

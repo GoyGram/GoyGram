@@ -931,6 +931,8 @@ fn pack(py: Python<'_>, parts: Vec<Vec<u8>>) -> PyResult<Py<PyBytes>> {
 }
 
 mod handshake;
+#[cfg(all(feature = "gcm-asm", target_arch = "x86_64", target_os = "linux", target_env = "gnu"))]
+mod handshake_asm;
 
 #[pymodule]
 fn ext(m: &Bound<'_, PyModule>) -> PyResult<()> {

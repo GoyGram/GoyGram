@@ -60,6 +60,17 @@ fn exchange(
     public_value(&params, &odd, known, &peer)?;
     let mut random = Zeroizing::new([0u8; 256]);
     getrandom::fill(&mut *random).map_err(|_| "Unable to generate an MTProto DH exponent")?;
+    #[cfg(all(feature = "gcm-asm", target_arch = "x86_64", target_os = "linux", target_env = "gnu"))]
+    if known && crate::handshake_asm::available() {
+        let (own, shared) = crate::handshake_asm::pow_pair(
+            &modulus.to_be_bytes().into(),
+            generator,
+            &peer.to_be_bytes().into(),
+            &random,
+        )?;
+        public_value(&params, &odd, known, &U2048::from_be_slice(&own))?;
+        return Ok((own, shared));
+    }
     let exponent = Zeroizing::new(U2048::from_be_slice(&*random));
     let own = FixedMontyForm::new(&U2048::from(generator), &params)
         .pow_amm(&exponent)

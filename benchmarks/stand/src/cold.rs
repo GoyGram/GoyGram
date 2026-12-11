@@ -25,6 +25,7 @@ pub struct Config {
     client_cpu: Option<String>,
     server_cpu: Option<String>,
     repeats: usize,
+    server_dh_pool: Option<usize>,
     timeout_secs: Option<u64>,
     delays_ms: Vec<u64>,
     profiles: Vec<String>,
@@ -97,8 +98,22 @@ pub fn run(config: Config, output: &Path) -> Result<()> {
                     format!("at least two compatible SDKs are required for {profile}").into(),
                 );
             }
-            let mut child = command(&config.server, config.server_cpu.as_deref())?
-                .args(["server", &delay.to_string()])
+            let mut server = command(&config.server, config.server_cpu.as_deref())?;
+            server.args(["server", &delay.to_string()]);
+            if let Some(pool) = config.server_dh_pool {
+                let minimum = config
+                    .repeats
+                    .checked_mul(participants.len())
+                    .ok_or("sample count overflow")?;
+                if pool < minimum || pool > 10_000 {
+                    return Err(
+                        "fixture DH pool must cover every sample and contain at most 10000 entries"
+                            .into(),
+                    );
+                }
+                server.arg(pool.to_string());
+            }
+            let mut child = server
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .spawn()?;
@@ -118,6 +133,15 @@ pub fn run(config: Config, output: &Path) -> Result<()> {
                 .parse::<SocketAddr>()?;
             if !address.ip().is_loopback() {
                 return Err("fixture must be local loopback".into());
+            }
+            let fixture_dh = endpoint["fixture_dh"].as_str().unwrap_or("live");
+            let expected_fixture_dh = if config.server_dh_pool.is_some() {
+                "one_time_server_public_precomputed"
+            } else {
+                "live"
+            };
+            if fixture_dh != expected_fixture_dh {
+                return Err("fixture DH mode does not match runner configuration".into());
             }
             let endpoint = serde_json::to_string(&endpoint)?;
             for repeat in 0..config.repeats {
@@ -184,6 +208,7 @@ pub fn run(config: Config, output: &Path) -> Result<()> {
                     let row = r.as_object_mut().ok_or("invalid worker result")?;
                     for (key, value) in [
                         ("process_wall_ns", json!(process_wall_ns)),
+                        ("fixture_dh", json!(fixture_dh)),
                         ("profile", json!(profile)),
                         ("client", json!(client.name)),
                         ("delay_ms", json!(delay)),

@@ -1,0 +1,13 @@
+{
+  "markdown_output": "results/paired.md",
+  "datasets": [
+    {
+      "name": "Established encrypted MTProto: updates.getState",
+      "kind": "bot",
+      "input": "results/raw.json.gz",
+      "failures": "results/failures.json",
+      "candidate": "GoyGram",
+      "expected_repeats": 15
+    }
+  ]
+}

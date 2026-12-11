@@ -1,0 +1,22 @@
+{
+  "datasets": [
+    {
+      "name": "Live fixture",
+      "kind": "cold",
+      "input": "benchmarks/results/mtproto-assembly-live.json.gz",
+      "failures": "benchmarks/results/mtproto-assembly-live-failures.json",
+      "candidate": "GoyGram assembly DH",
+      "expected_repeats": 24,
+      "include_process_wall": true
+    },
+    {
+      "name": "Server public value precomputed",
+      "kind": "cold",
+      "input": "benchmarks/results/mtproto-assembly-diagnostic.json.gz",
+      "failures": "benchmarks/results/mtproto-assembly-diagnostic-failures.json",
+      "candidate": "GoyGram assembly DH",
+      "expected_repeats": 24,
+      "include_process_wall": true
+    }
+  ]
+}

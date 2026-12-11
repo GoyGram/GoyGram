@@ -7,7 +7,7 @@ use rand_core_06::OsRng;
 use rsa::{RsaPrivateKey, traits::PublicKeyParts};
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
-use std::{io, net::TcpStream, thread, time::Duration};
+use std::{io, net::TcpStream, sync::Mutex, thread, time::Duration};
 use subtle::ConstantTimeEq;
 
 const REQ_PQ: u32 = 0x60469778;
@@ -190,10 +190,34 @@ fn checked_public(value: &BigUint, prime: &BigUint) -> bool {
     value > &minimum && value < &(prime - minimum)
 }
 
+pub type DhPool = Mutex<Vec<(BigUint, BigUint)>>;
+
+pub fn prepare_pool(count: usize) -> DhPool {
+    let prime = BigUint::parse_bytes(PRIME.as_bytes(), 16).unwrap();
+    Mutex::new((0..count).map(|_| server_dh(&prime)).collect())
+}
+
+fn server_dh(prime: &BigUint) -> (BigUint, BigUint) {
+    let generator = BigUint::from(3u8);
+    loop {
+        let mut random = [0u8; 256];
+        rand::fill(&mut random);
+        let secret = BigUint::from_bytes_be(&random);
+        if secret <= BigUint::from(1u8) || &secret >= prime {
+            continue;
+        }
+        let public = generator.modpow(&secret, prime);
+        if checked_public(&public, prime) {
+            return (secret, public);
+        }
+    }
+}
+
 pub fn negotiate(
     stream: &mut TcpStream,
     identity: &Identity,
     delay: Duration,
+    prepared: Option<&DhPool>,
     packet: Vec<u8>,
     register: impl FnOnce([u8; 256], [u8; 8]),
 ) -> io::Result<([u8; 256], [u8; 8])> {
@@ -233,18 +257,13 @@ pub fn negotiate(
     let new_nonce = decrypt_rsa(identity, encrypted, &nonce, &server_nonce)?;
     let (key, iv) = temporary(&new_nonce, &server_nonce);
     let prime = BigUint::parse_bytes(PRIME.as_bytes(), 16).unwrap();
-    let generator = BigUint::from(3u8);
-    let (secret, public) = loop {
-        let mut random = [0u8; 256];
-        rand::fill(&mut random);
-        let secret = BigUint::from_bytes_be(&random);
-        if secret <= BigUint::from(1u8) || secret >= prime {
-            continue;
-        }
-        let public = generator.modpow(&secret, &prime);
-        if checked_public(&public, &prime) {
-            break (secret, public);
-        }
+    let (secret, public) = match prepared {
+        Some(pool) => pool
+            .lock()
+            .map_err(|_| invalid("fixture DH pool lock"))?
+            .pop()
+            .ok_or_else(|| invalid("fixture DH pool exhausted"))?,
+        None => server_dh(&prime),
     };
     let mut inner = Vec::with_capacity(560);
     u32s(&mut inner, &[SERVER_DH_INNER]);

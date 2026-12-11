@@ -1,0 +1,30 @@
+{
+  "server": ["benchmarks/mtproto/cold/dc/target/release/goygram-bench-dc"],
+  "repeats": 24,
+  "delays_ms": [0, 20],
+  "adapters": [
+    {
+      "name": "Grammers",
+      "command": [
+        "benchmarks/mtproto/cold/grammers/target/release/g35-grammers-cold",
+        "{endpoint}",
+        "{profile}"
+      ],
+      "profiles": ["state", "send"]
+    },
+    {
+      "name": "GoyGram assembly DH",
+      "command": [
+        ".venv/bin/python",
+        "benchmarks/mtproto/cold/bench.py",
+        "{endpoint}",
+        "{profile}",
+        "benchmarks/local-tl"
+      ],
+      "profiles": ["state", "send"]
+    }
+  ],
+  "client_cpu": "4",
+  "server_cpu": "6",
+  "profiles": ["state", "send"]
+}

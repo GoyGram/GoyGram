@@ -1,0 +1,32 @@
+{
+  "fixture": "../cold/dc/target/release/goygram-bench-dc",
+  "fixture_cpu": "7",
+  "client_cpu": "3",
+  "repeats": 15,
+  "calls": 100,
+  "delay_ms": [
+    0,
+    20
+  ],
+  "slots": [
+    1,
+    5,
+    20
+  ],
+  "adapters": [
+    {
+      "label": "GoyGram",
+      "command": [
+        "./.venv/bin/python",
+        "goy.py",
+        "schema"
+      ]
+    },
+    {
+      "label": "Grammers",
+      "command": [
+        "./grammers/target/release/g35-grammers-cold"
+      ]
+    }
+  ]
+}

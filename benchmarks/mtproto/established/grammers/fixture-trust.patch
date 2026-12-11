@@ -1,0 +1,18 @@
+--- a/src/authentication.rs
++++ b/src/authentication.rs
+@@ -725,0 +726,7 @@
++static LOOPBACK_RSA: std::sync::OnceLock<(i64, String, String)> = std::sync::OnceLock::new();
++
++/// Select the single trusted fixture RSA key for this benchmark process.
++pub fn configure_loopback_fixture_rsa(fingerprint: i64, modulus: String, exponent: String) {
++    assert!(LOOPBACK_RSA.set((fingerprint, modulus, exponent)).is_ok());
++}
++
+@@ -728,0 +736,7 @@
++    if let Some((fixture, modulus, exponent)) = LOOPBACK_RSA.get() {
++        return if fingerprint == *fixture {
++            rsa::Key::new(modulus, exponent)
++        } else {
++            None
++        };
++    }
