@@ -8,7 +8,7 @@
         9.074699253046035,
         18.04960394594539
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 53.886377,
       "case": "file / 0 ms",
       "competitor": "GTG",
@@ -47,7 +47,7 @@
         13.32842552361252,
         21.65728348018701
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 41.561245,
       "case": "file / 0 ms",
       "competitor": "GTG",
@@ -86,7 +86,7 @@
         3.1912982238706387,
         3.9615059733942304
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 53.5293915,
       "case": "file / 0 ms",
       "competitor": "Gogram 1.7.71",
@@ -136,7 +136,7 @@
         3.657498055656837,
         4.476126189791295
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 41.4127385,
       "case": "file / 0 ms",
       "competitor": "Gogram 1.7.71",
@@ -186,7 +186,7 @@
         4.823676810264455,
         6.769083372594169
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 53.886377,
       "case": "file / 0 ms",
       "competitor": "Teleproto",
@@ -225,7 +225,7 @@
         5.633825821329313,
         7.4101609040626455
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 41.561245,
       "case": "file / 0 ms",
       "competitor": "Teleproto",
@@ -264,7 +264,7 @@
         6.392179153368889,
         9.022583868041593
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 53.886377,
       "case": "file / 0 ms",
       "competitor": "Telethon / OpenSSL",
@@ -303,7 +303,7 @@
         2.028403245533732,
         3.6954579124851334
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 41.561245,
       "case": "file / 0 ms",
       "competitor": "Telethon / OpenSSL",
@@ -342,7 +342,7 @@
         3.1484160824746636,
         3.9523473697992904
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 53.886377,
       "case": "file / 0 ms",
       "competitor": "Telethon / cryptg",
@@ -381,7 +381,7 @@
         2.7332611615986933,
         3.5389846199234842
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 41.561245,
       "case": "file / 0 ms",
       "competitor": "Telethon / cryptg",
@@ -420,7 +420,7 @@
         4.861652839771726,
         6.437905028033199
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 140.121316,
       "case": "file / 20 ms",
       "competitor": "GTG",
@@ -459,7 +459,7 @@
         7.025209972723506,
         9.197214443045866
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 91.693306,
       "case": "file / 20 ms",
       "competitor": "GTG",
@@ -498,7 +498,7 @@
         1.7894055458563518,
         2.1551942489152425
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 138.2033975,
       "case": "file / 20 ms",
       "competitor": "Gogram 1.7.71",
@@ -548,7 +548,7 @@
         2.146915154983391,
         2.505519672006774
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 89.558283,
       "case": "file / 20 ms",
       "competitor": "Gogram 1.7.71",
@@ -598,7 +598,7 @@
         2.094550840273464,
         2.802158491726846
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 140.121316,
       "case": "file / 20 ms",
       "competitor": "Teleproto",
@@ -637,7 +637,7 @@
         2.616972317917513,
         3.4730624233668497
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 91.693306,
       "case": "file / 20 ms",
       "competitor": "Teleproto",
@@ -676,7 +676,7 @@
         2.8297449723165298,
         3.8783468279329876
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 140.121316,
       "case": "file / 20 ms",
       "competitor": "Telethon / OpenSSL",
@@ -715,7 +715,7 @@
         1.7253180747366632,
         2.023418333186343
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 91.693306,
       "case": "file / 20 ms",
       "competitor": "Telethon / OpenSSL",
@@ -754,7 +754,7 @@
         1.7697596016721253,
         2.1000324314039878
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 140.121316,
       "case": "file / 20 ms",
       "competitor": "Telethon / cryptg",
@@ -793,7 +793,7 @@
         1.7921123363718006,
         2.134257404269998
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 91.693306,
       "case": "file / 20 ms",
       "competitor": "Telethon / cryptg",
@@ -832,7 +832,7 @@
         14.490163243081573,
         15.790854018865339
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 32.574919,
       "case": "send / 0 ms",
       "competitor": "GTG",
@@ -871,7 +871,7 @@
         14.779413204581859,
         15.98281048316387
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 31.986335,
       "case": "send / 0 ms",
       "competitor": "GTG",
@@ -910,7 +910,7 @@
         3.3722513268296734,
         3.5463958031183327
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 32.574919,
       "case": "send / 0 ms",
       "competitor": "Gogram 1.7.71",
@@ -949,7 +949,7 @@
         3.421856050714651,
         3.603735793542432
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 31.986335,
       "case": "send / 0 ms",
       "competitor": "Gogram 1.7.71",
@@ -988,7 +988,7 @@
         0.964376142309964,
         1.0239122500648092
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 32.574919,
       "case": "send / 0 ms",
       "competitor": "Grammers",
@@ -1027,7 +1027,7 @@
         0.971584419275854,
         1.0001025541638122
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 31.986335,
       "case": "send / 0 ms",
       "competitor": "Grammers",
@@ -1066,7 +1066,7 @@
         5.184852220789638,
         6.606170028709942
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 32.574919,
       "case": "send / 0 ms",
       "competitor": "Teleproto",
@@ -1105,7 +1105,7 @@
         5.057644156700025,
         6.007797130049741
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 31.986335,
       "case": "send / 0 ms",
       "competitor": "Teleproto",
@@ -1144,7 +1144,7 @@
         2.758536421571628,
         3.445214057145402
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 32.574919,
       "case": "send / 0 ms",
       "competitor": "Telethon / OpenSSL",
@@ -1183,7 +1183,7 @@
         2.7758165130039165,
         3.304116355294872
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 31.986335,
       "case": "send / 0 ms",
       "competitor": "Telethon / OpenSSL",
@@ -1222,7 +1222,7 @@
         2.5169051117967562,
         2.9095578544259335
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 32.574919,
       "case": "send / 0 ms",
       "competitor": "Telethon / cryptg",
@@ -1261,7 +1261,7 @@
         2.769347407819895,
         2.9364921450628683
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 31.986335,
       "case": "send / 0 ms",
       "competitor": "Telethon / cryptg",
@@ -1300,7 +1300,7 @@
         7.140345547028902,
         7.5836434291319765
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 126.618667,
       "case": "send / 20 ms",
       "competitor": "GTG",
@@ -1339,7 +1339,7 @@
         8.099472934508753,
         8.885395477837125
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 105.704773,
       "case": "send / 20 ms",
       "competitor": "GTG",
@@ -1378,7 +1378,7 @@
         1.9199225945775091,
         2.2495656122183947
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 126.618667,
       "case": "send / 20 ms",
       "competitor": "Gogram 1.7.71",
@@ -1417,7 +1417,7 @@
         2.149343677970735,
         2.3533878091791176
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 105.704773,
       "case": "send / 20 ms",
       "competitor": "Gogram 1.7.71",
@@ -1456,7 +1456,7 @@
         1.071085147526162,
         1.1844760725439745
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 126.618667,
       "case": "send / 20 ms",
       "competitor": "Grammers",
@@ -1495,7 +1495,7 @@
         0.9373158677576916,
         1.0145476235564366
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 105.704773,
       "case": "send / 20 ms",
       "competitor": "Grammers",
@@ -1534,7 +1534,7 @@
         2.5470093993478984,
         3.127533516579506
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 126.618667,
       "case": "send / 20 ms",
       "competitor": "Teleproto",
@@ -1573,7 +1573,7 @@
         2.917020840837505,
         3.413894948958098
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 105.704773,
       "case": "send / 20 ms",
       "competitor": "Teleproto",
@@ -1612,7 +1612,7 @@
         1.5649715346442998,
         2.08768948895516
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 126.618667,
       "case": "send / 20 ms",
       "competitor": "Telethon / OpenSSL",
@@ -1651,7 +1651,7 @@
         1.673984530476643,
         2.3153024566479594
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 105.704773,
       "case": "send / 20 ms",
       "competitor": "Telethon / OpenSSL",
@@ -1690,7 +1690,7 @@
         1.4931369367610712,
         1.9210668981522288
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 129.654148,
       "case": "send / 20 ms",
       "competitor": "Telethon / cryptg",
@@ -1740,7 +1740,7 @@
         1.6015677198612661,
         2.090405714600045
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 108.72618299999999,
       "case": "send / 20 ms",
       "competitor": "Telethon / cryptg",
@@ -1790,7 +1790,7 @@
         14.974204001641327,
         16.065031068184087
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 33.0769,
       "case": "state / 0 ms",
       "competitor": "GTG",
@@ -1829,7 +1829,7 @@
         14.869506909106875,
         16.51215641351182
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 32.48236,
       "case": "state / 0 ms",
       "competitor": "GTG",
@@ -1868,7 +1868,7 @@
         3.40136575279724,
         4.111896834617479
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 33.0769,
       "case": "state / 0 ms",
       "competitor": "Gogram 1.7.71",
@@ -1907,7 +1907,7 @@
         3.4376809021962536,
         4.106342870514322
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 32.48236,
       "case": "state / 0 ms",
       "competitor": "Gogram 1.7.71",
@@ -1946,7 +1946,7 @@
         0.9408193740757504,
         1.0883547463295995
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 33.0769,
       "case": "state / 0 ms",
       "competitor": "Grammers",
@@ -1985,7 +1985,7 @@
         0.943289957995663,
         1.0798920511071615
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 32.48236,
       "case": "state / 0 ms",
       "competitor": "Grammers",
@@ -2024,7 +2024,7 @@
         5.184086605370142,
         6.505355024899266
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 33.0769,
       "case": "state / 0 ms",
       "competitor": "Teleproto",
@@ -2063,7 +2063,7 @@
         5.057955856197523,
         6.583948681481779
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 32.48236,
       "case": "state / 0 ms",
       "competitor": "Teleproto",
@@ -2102,7 +2102,7 @@
         2.7612169258426054,
         3.082722111201473
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 33.0769,
       "case": "state / 0 ms",
       "competitor": "Telethon / OpenSSL",
@@ -2141,7 +2141,7 @@
         2.7674917326647654,
         3.1096177700402228
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 32.48236,
       "case": "state / 0 ms",
       "competitor": "Telethon / OpenSSL",
@@ -2180,7 +2180,7 @@
         2.799451899818869,
         3.6639390233379387
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 33.0769,
       "case": "state / 0 ms",
       "competitor": "Telethon / cryptg",
@@ -2219,7 +2219,7 @@
         2.8129824354601474,
         3.69626670924987
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 32.48236,
       "case": "state / 0 ms",
       "competitor": "Telethon / cryptg",
@@ -2258,7 +2258,7 @@
         7.123911541314883,
         7.668535626962967
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 125.893044,
       "case": "state / 20 ms",
       "competitor": "GTG",
@@ -2297,7 +2297,7 @@
         8.346649923705487,
         9.026725212347161
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 104.934748,
       "case": "state / 20 ms",
       "competitor": "GTG",
@@ -2336,7 +2336,7 @@
         2.006131109197741,
         2.1122146140147873
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 125.893044,
       "case": "state / 20 ms",
       "competitor": "Gogram 1.7.71",
@@ -2375,7 +2375,7 @@
         2.207205109979394,
         2.322173231942757
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 104.934748,
       "case": "state / 20 ms",
       "competitor": "Gogram 1.7.71",
@@ -2414,7 +2414,7 @@
         1.1370589157921147,
         1.2120158061162507
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 125.893044,
       "case": "state / 20 ms",
       "competitor": "Grammers",
@@ -2453,7 +2453,7 @@
         0.9469133796952576,
         1.049879244957066
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 104.934748,
       "case": "state / 20 ms",
       "competitor": "Grammers",
@@ -2492,7 +2492,7 @@
         2.6187695573860954,
         2.966874696419215
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 125.893044,
       "case": "state / 20 ms",
       "competitor": "Teleproto",
@@ -2531,7 +2531,7 @@
         2.7796898625469613,
         3.320193696829507
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 104.934748,
       "case": "state / 20 ms",
       "competitor": "Teleproto",
@@ -2570,7 +2570,7 @@
         1.44824350486726,
         1.6978410937296606
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 125.893044,
       "case": "state / 20 ms",
       "competitor": "Telethon / OpenSSL",
@@ -2609,7 +2609,7 @@
         1.5581014298828413,
         1.8682734238117435
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 104.934748,
       "case": "state / 20 ms",
       "competitor": "Telethon / OpenSSL",
@@ -2648,7 +2648,7 @@
         1.4312410557726538,
         1.7790524539476653
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 125.893044,
       "case": "state / 20 ms",
       "competitor": "Telethon / cryptg",
@@ -2687,7 +2687,7 @@
         1.6191156951886618,
         1.9343420532908315
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 104.934748,
       "case": "state / 20 ms",
       "competitor": "Telethon / cryptg",
@@ -2726,7 +2726,7 @@
         19.080919885426084,
         20.91719576079295
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 24.100039,
       "case": "batch / 0 ms",
       "competitor": "GTG",
@@ -2765,7 +2765,7 @@
         20.60786696457005,
         21.83005566735888
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 23.004772,
       "case": "batch / 0 ms",
       "competitor": "GTG",
@@ -2804,7 +2804,7 @@
         4.205798314804167,
         4.684797183619394
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 24.100039,
       "case": "batch / 0 ms",
       "competitor": "Gogram 1.7.71",
@@ -2843,7 +2843,7 @@
         4.379318051119831,
         4.856149448655513
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 23.004772,
       "case": "batch / 0 ms",
       "competitor": "Gogram 1.7.71",
@@ -2882,7 +2882,7 @@
         7.487324244140846,
         9.45340462152027
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 24.100039,
       "case": "batch / 0 ms",
       "competitor": "Teleproto",
@@ -2921,7 +2921,7 @@
         7.404316298821568,
         9.095707976755676
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 23.004772,
       "case": "batch / 0 ms",
       "competitor": "Teleproto",
@@ -2960,7 +2960,7 @@
         2.9890989902395564,
         3.6399320559305433
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 24.100039,
       "case": "batch / 0 ms",
       "competitor": "Telethon / OpenSSL",
@@ -2999,7 +2999,7 @@
         3.102203270764724,
         3.7194259080139593
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 23.004772,
       "case": "batch / 0 ms",
       "competitor": "Telethon / OpenSSL",
@@ -3038,7 +3038,7 @@
         2.9991238463351886,
         3.975991158107494
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 24.100039,
       "case": "batch / 0 ms",
       "competitor": "Telethon / cryptg",
@@ -3077,7 +3077,7 @@
         3.0487046866357144,
         4.023190567316206
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 23.004772,
       "case": "batch / 0 ms",
       "competitor": "Telethon / cryptg",
@@ -3116,7 +3116,7 @@
         5.308721844451674,
         5.728736354829695
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 104.598893,
       "case": "batch / 20 ms",
       "competitor": "GTG",
@@ -3155,7 +3155,7 @@
         6.385782395086381,
         6.962519558893654
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 83.518399,
       "case": "batch / 20 ms",
       "competitor": "GTG",
@@ -3194,7 +3194,7 @@
         1.7695847615569125,
         1.883842141990011
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 104.598893,
       "case": "batch / 20 ms",
       "competitor": "Gogram 1.7.71",
@@ -3233,7 +3233,7 @@
         1.9800320352131517,
         2.086982522724687
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 83.518399,
       "case": "batch / 20 ms",
       "competitor": "Gogram 1.7.71",
@@ -3272,7 +3272,7 @@
         2.2328818910719317,
         2.676736566364553
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 104.598893,
       "case": "batch / 20 ms",
       "competitor": "Teleproto",
@@ -3311,7 +3311,7 @@
         2.3894924311360763,
         3.1308361801488407
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 83.518399,
       "case": "batch / 20 ms",
       "competitor": "Teleproto",
@@ -3350,7 +3350,7 @@
         1.4241927313917244,
         1.5869232548218348
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 104.598893,
       "case": "batch / 20 ms",
       "competitor": "Telethon / OpenSSL",
@@ -3389,7 +3389,7 @@
         1.5841428792326253,
         1.7338834796106553
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 83.518399,
       "case": "batch / 20 ms",
       "competitor": "Telethon / OpenSSL",
@@ -3428,7 +3428,7 @@
         1.4544283178456439,
         1.5956166837031451
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 104.598893,
       "case": "batch / 20 ms",
       "competitor": "Telethon / cryptg",
@@ -3467,7 +3467,7 @@
         1.5624427257984916,
         1.9386515301765093
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 83.518399,
       "case": "batch / 20 ms",
       "competitor": "Telethon / cryptg",
@@ -3506,7 +3506,7 @@
         18.850363549539516,
         22.842472645757347
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 24.392574,
       "case": "dialog / 0 ms",
       "competitor": "GTG",
@@ -3545,7 +3545,7 @@
         19.4851904098978,
         24.113139332370494
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 23.572215,
       "case": "dialog / 0 ms",
       "competitor": "GTG",
@@ -3584,7 +3584,7 @@
         4.395197899163901,
         4.569870852845229
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 24.392574,
       "case": "dialog / 0 ms",
       "competitor": "Gogram 1.7.71",
@@ -3623,7 +3623,7 @@
         4.41057619750538,
         4.862304902876273
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 23.572215,
       "case": "dialog / 0 ms",
       "competitor": "Gogram 1.7.71",
@@ -3662,7 +3662,7 @@
         0.9195030085305015,
         1.256198967894765
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 24.392574,
       "case": "dialog / 0 ms",
       "competitor": "Grammers",
@@ -3701,7 +3701,7 @@
         0.9028115420272873,
         1.2718917193138612
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 23.572215,
       "case": "dialog / 0 ms",
       "competitor": "Grammers",
@@ -3740,7 +3740,7 @@
         7.293461325263774,
         8.981888053306717
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 24.392574,
       "case": "dialog / 0 ms",
       "competitor": "Teleproto",
@@ -3779,7 +3779,7 @@
         7.138015168487235,
         8.81740057096883
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 23.572215,
       "case": "dialog / 0 ms",
       "competitor": "Teleproto",
@@ -3818,7 +3818,7 @@
         2.9198246175242217,
         5.373047080779273
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 24.392574,
       "case": "dialog / 0 ms",
       "competitor": "Telethon / OpenSSL",
@@ -3857,7 +3857,7 @@
         2.9670221397961103,
         3.818131653415667
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 23.572215,
       "case": "dialog / 0 ms",
       "competitor": "Telethon / OpenSSL",
@@ -3896,7 +3896,7 @@
         2.8447932035521357,
         4.678223927395413
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 24.392574,
       "case": "dialog / 0 ms",
       "competitor": "Telethon / cryptg",
@@ -3935,7 +3935,7 @@
         2.9294272626171685,
         4.774927486733887
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 23.572215,
       "case": "dialog / 0 ms",
       "competitor": "Telethon / cryptg",
@@ -3974,7 +3974,7 @@
         4.576126485207421,
         4.770875812150254
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 124.930794,
       "case": "dialog / 20 ms",
       "competitor": "GTG",
@@ -4013,7 +4013,7 @@
         6.368126678312244,
         6.616859680747538
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 83.170337,
       "case": "dialog / 20 ms",
       "competitor": "GTG",
@@ -4052,7 +4052,7 @@
         1.6439958678494455,
         1.7279223046319885
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 124.7424115,
       "case": "dialog / 20 ms",
       "competitor": "Gogram 1.7.71",
@@ -4102,7 +4102,7 @@
         1.9683607838411519,
         2.1816699071720222
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 82.99036000000001,
       "case": "dialog / 20 ms",
       "competitor": "Gogram 1.7.71",
@@ -4152,7 +4152,7 @@
         1.1519657475438478,
         1.1676261298558521
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 124.930794,
       "case": "dialog / 20 ms",
       "competitor": "Grammers",
@@ -4191,7 +4191,7 @@
         0.9910174841814735,
         1.0346055498710418
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 83.170337,
       "case": "dialog / 20 ms",
       "competitor": "Grammers",
@@ -4230,7 +4230,7 @@
         2.2021382707449724,
         2.5116264926283516
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 124.930794,
       "case": "dialog / 20 ms",
       "competitor": "Teleproto",
@@ -4269,7 +4269,7 @@
         2.612559133403192,
         3.1192957454204455
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 83.170337,
       "case": "dialog / 20 ms",
       "competitor": "Teleproto",
@@ -4308,7 +4308,7 @@
         1.40806330612888,
         1.5777033757531023
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 124.930794,
       "case": "dialog / 20 ms",
       "competitor": "Telethon / OpenSSL",
@@ -4347,7 +4347,7 @@
         1.5996669523917066,
         1.905674696553685
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 83.170337,
       "case": "dialog / 20 ms",
       "competitor": "Telethon / OpenSSL",
@@ -4386,7 +4386,7 @@
         1.4610746772942813,
         1.648470390237674
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 124.930794,
       "case": "dialog / 20 ms",
       "competitor": "Telethon / cryptg",
@@ -4425,7 +4425,7 @@
         1.7260204422653442,
         1.8387725061159725
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 83.170337,
       "case": "dialog / 20 ms",
       "competitor": "Telethon / cryptg",
@@ -4464,7 +4464,7 @@
         20.103476846446416,
         21.666103656904212
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 24.298791,
       "case": "ping / 0 ms",
       "competitor": "GTG",
@@ -4503,7 +4503,7 @@
         20.46947153804824,
         22.103745780529465
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 23.87908,
       "case": "ping / 0 ms",
       "competitor": "GTG",
@@ -4542,7 +4542,7 @@
         0.9449214945930247,
         1.0660289488172408
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 24.298791,
       "case": "ping / 0 ms",
       "competitor": "Grammers",
@@ -4581,7 +4581,7 @@
         0.9494558158168079,
         1.071517134195698
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 23.87908,
       "case": "ping / 0 ms",
       "competitor": "Grammers",
@@ -4620,7 +4620,7 @@
         7.055749853230312,
         7.71369095415446
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 24.298791,
       "case": "ping / 0 ms",
       "competitor": "Teleproto",
@@ -4659,7 +4659,7 @@
         7.027170444256734,
         7.600553337762802
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 23.87908,
       "case": "ping / 0 ms",
       "competitor": "Teleproto",
@@ -4698,7 +4698,7 @@
         3.0574766144291843,
         3.8301385882297856
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 24.298791,
       "case": "ping / 0 ms",
       "competitor": "Telethon / OpenSSL",
@@ -4737,7 +4737,7 @@
         3.092443931071677,
         3.7795047791427554
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 23.87908,
       "case": "ping / 0 ms",
       "competitor": "Telethon / OpenSSL",
@@ -4776,7 +4776,7 @@
         3.117484613572929,
         4.102590914509194
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 24.298791,
       "case": "ping / 0 ms",
       "competitor": "Telethon / cryptg",
@@ -4815,7 +4815,7 @@
         3.1432924273110987,
         4.16585820340576
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 23.87908,
       "case": "ping / 0 ms",
       "competitor": "Telethon / cryptg",
@@ -4854,7 +4854,7 @@
         5.989986095929387,
         6.807920352089819
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 121.883857,
       "case": "ping / 20 ms",
       "competitor": "GTG",
@@ -4893,7 +4893,7 @@
         7.00430686865466,
         8.509877656600198
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 99.921602,
       "case": "ping / 20 ms",
       "competitor": "GTG",
@@ -4932,7 +4932,7 @@
         1.0943577619805411,
         1.2985859957548944
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 121.883857,
       "case": "ping / 20 ms",
       "competitor": "Grammers",
@@ -4971,7 +4971,7 @@
         0.9089905322820423,
         1.117138465640364
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 99.921602,
       "case": "ping / 20 ms",
       "competitor": "Grammers",
@@ -5010,7 +5010,7 @@
         2.1884021882869726,
         2.7677344968868125
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 121.883857,
       "case": "ping / 20 ms",
       "competitor": "Teleproto",
@@ -5049,7 +5049,7 @@
         2.4243476535569393,
         3.2772655968448565
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 99.921602,
       "case": "ping / 20 ms",
       "competitor": "Teleproto",
@@ -5088,7 +5088,7 @@
         1.64964204908133,
         1.9057095636242096
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 121.883857,
       "case": "ping / 20 ms",
       "competitor": "Telethon / OpenSSL",
@@ -5127,7 +5127,7 @@
         1.6927756007778851,
         2.061869178665496
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 99.921602,
       "case": "ping / 20 ms",
       "competitor": "Telethon / OpenSSL",
@@ -5166,7 +5166,7 @@
         1.5014115015740488,
         1.8966336068196228
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 121.883857,
       "case": "ping / 20 ms",
       "competitor": "Telethon / cryptg",
@@ -5205,7 +5205,7 @@
         1.6204761778710894,
         2.0920145393998797
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 99.921602,
       "case": "ping / 20 ms",
       "competitor": "Telethon / cryptg",
@@ -5244,7 +5244,7 @@
         19.61644040921844,
         21.32900172601351
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 23.618176,
       "case": "upload / 0 ms",
       "competitor": "GTG",
@@ -5283,7 +5283,7 @@
         20.64747403289567,
         22.184787447308462
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 22.889695,
       "case": "upload / 0 ms",
       "competitor": "GTG",
@@ -5322,7 +5322,7 @@
         4.292602894637344,
         4.866505632664136
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 23.618176,
       "case": "upload / 0 ms",
       "competitor": "Gogram 1.7.71",
@@ -5361,7 +5361,7 @@
         4.39064474380666,
         4.979296397113037
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 22.889695,
       "case": "upload / 0 ms",
       "competitor": "Gogram 1.7.71",
@@ -5400,7 +5400,7 @@
         0.949458598129899,
         1.1666652856980146
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 23.618176,
       "case": "upload / 0 ms",
       "competitor": "Grammers",
@@ -5439,7 +5439,7 @@
         0.9026649188688585,
         1.0775576957229007
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 22.889695,
       "case": "upload / 0 ms",
       "competitor": "Grammers",
@@ -5478,7 +5478,7 @@
         7.452852892302112,
         8.24125461624886
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 23.618176,
       "case": "upload / 0 ms",
       "competitor": "Teleproto",
@@ -5517,7 +5517,7 @@
         7.3317739532848245,
         8.372055564991339
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 22.889695,
       "case": "upload / 0 ms",
       "competitor": "Teleproto",
@@ -5556,7 +5556,7 @@
         3.927938439955968,
         4.705393574310719
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 23.4390665,
       "case": "upload / 0 ms",
       "competitor": "Telethon / OpenSSL",
@@ -5624,7 +5624,7 @@
         3.775558988478177,
         4.519050162967192
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 22.678534,
       "case": "upload / 0 ms",
       "competitor": "Telethon / OpenSSL",
@@ -5692,7 +5692,7 @@
         3.106494136647693,
         3.9610060758065884
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 23.618176,
       "case": "upload / 0 ms",
       "competitor": "Telethon / cryptg",
@@ -5731,7 +5731,7 @@
         3.3421996764431197,
         4.331821723397594
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 22.889695,
       "case": "upload / 0 ms",
       "competitor": "Telethon / cryptg",
@@ -5770,7 +5770,7 @@
         5.283081841309228,
         5.743004439419651
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 107.013887,
       "case": "upload / 20 ms",
       "competitor": "GTG",
@@ -5809,7 +5809,7 @@
         6.345414148576975,
         6.837945673615834
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 85.292232,
       "case": "upload / 20 ms",
       "competitor": "GTG",
@@ -5848,7 +5848,7 @@
         1.7612415464307982,
         2.187280092842832
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 107.013887,
       "case": "upload / 20 ms",
       "competitor": "Gogram 1.7.71",
@@ -5887,7 +5887,7 @@
         1.9761792993837854,
         2.4724548543129727
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 85.292232,
       "case": "upload / 20 ms",
       "competitor": "Gogram 1.7.71",
@@ -5926,7 +5926,7 @@
         1.1680785432020697,
         1.2214544416315396
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 107.013887,
       "case": "upload / 20 ms",
       "competitor": "Grammers",
@@ -5965,7 +5965,7 @@
         0.9837900128816808,
         1.0052957625592491
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 85.292232,
       "case": "upload / 20 ms",
       "competitor": "Grammers",
@@ -6004,7 +6004,7 @@
         2.2221552893142,
         3.4325837132947368
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 107.013887,
       "case": "upload / 20 ms",
       "competitor": "Teleproto",
@@ -6043,7 +6043,7 @@
         2.479338417389747,
         3.1758482047985748
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 85.292232,
       "case": "upload / 20 ms",
       "competitor": "Teleproto",
@@ -6082,7 +6082,7 @@
         1.592344048880038,
         1.868894268772848
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 107.013887,
       "case": "upload / 20 ms",
       "competitor": "Telethon / OpenSSL",
@@ -6121,7 +6121,7 @@
         1.6441448288678495,
         2.0035871442652975
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 85.292232,
       "case": "upload / 20 ms",
       "competitor": "Telethon / OpenSSL",
@@ -6160,7 +6160,7 @@
         1.5627052776804566,
         1.8752579791388817
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 107.013887,
       "case": "upload / 20 ms",
       "competitor": "Telethon / cryptg",
@@ -6199,7 +6199,7 @@
         1.697937134532955,
         2.042445885678657
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 85.292232,
       "case": "upload / 20 ms",
       "competitor": "Telethon / cryptg",
@@ -6238,7 +6238,7 @@
         1.020221376563184,
         1.2376563683667472
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 2349.915390362573,
       "case": "get-me/c1/0ms",
       "competitor": "aiogram",
@@ -6280,7 +6280,7 @@
         0.8094591341896341,
         1.3280035107035775
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 0.6606005,
       "case": "get-me/c1/0ms",
       "competitor": "aiogram",
@@ -6322,7 +6322,7 @@
         0.21822691444606174,
         0.3392065300553757
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 2349.915390362573,
       "case": "get-me/c1/0ms",
       "competitor": "go-telegram/bot",
@@ -6364,7 +6364,7 @@
         0.1766146823519482,
         0.42744436055183593
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 0.6606005,
       "case": "get-me/c1/0ms",
       "competitor": "go-telegram/bot",
@@ -6406,7 +6406,7 @@
         0.18945373483082958,
         0.3193746610470701
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 2349.915390362573,
       "case": "get-me/c1/0ms",
       "competitor": "tgbot",
@@ -6448,7 +6448,7 @@
         0.1612251620522544,
         0.3250681054406198
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 0.6606005,
       "case": "get-me/c1/0ms",
       "competitor": "tgbot",

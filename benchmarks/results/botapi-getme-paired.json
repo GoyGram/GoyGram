@@ -8,7 +8,7 @@
         1.020221376563184,
         1.2376563683667472
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 2349.915390362573,
       "case": "get-me/c1/0ms",
       "competitor": "aiogram",
@@ -50,7 +50,7 @@
         0.8094591341896341,
         1.3280035107035775
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 0.6606005,
       "case": "get-me/c1/0ms",
       "competitor": "aiogram",
@@ -92,7 +92,7 @@
         0.21822691444606174,
         0.3392065300553757
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 2349.915390362573,
       "case": "get-me/c1/0ms",
       "competitor": "go-telegram/bot",
@@ -134,7 +134,7 @@
         0.1766146823519482,
         0.42744436055183593
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 0.6606005,
       "case": "get-me/c1/0ms",
       "competitor": "go-telegram/bot",
@@ -176,7 +176,7 @@
         0.18945373483082958,
         0.3193746610470701
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 2349.915390362573,
       "case": "get-me/c1/0ms",
       "competitor": "tgbot",
@@ -218,7 +218,7 @@
         0.1612251620522544,
         0.3250681054406198
       ],
-      "candidate": "GoyGram development build",
+      "candidate": "GoyGram (archive)",
       "candidate_median": 0.6606005,
       "case": "get-me/c1/0ms",
       "competitor": "tgbot",

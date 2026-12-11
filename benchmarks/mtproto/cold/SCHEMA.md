@@ -1,5 +1,7 @@
 # Local TL schema startup and source generation
 
+The archived timings below precede v0.8.37. The [current benchmark report](../../README.md) contains the release measurements.
+
 ## First process from installed artifacts
 
 Two clocks are measured on the same fresh child process, with no preload call or saved auth key. `ready_ns` starts before authentication and ends at the verified workload. `process_wall_ns` begins before launching the timed child and ends at process exit, after the same verified workload. It includes runtime startup, imports, all normal local schema preparation, adapter setup and teardown. It does **not** include downloads, server fixture startup, or a compiler run. The two clocks' gap is not a schema-only measurement. Each configured fixed reply delay is independent of this distinction.
@@ -18,7 +20,7 @@ GTG unpacks and indexes its embedded TL on first use. Gogram's Go package initia
 | Grammers 0.12.0 | Run the compiled `grammers-tl-types` Cargo build script with the same features as the cold adapter; output has all four Rust files. | 295.73 |
 | Telethon 1.46.0 | Run the tagged upstream `python -B gentl.py`; writes generated TL classes and RPC errors. Selected generated files match the wheel byte for byte. | 760.01 |
 | Teleproto 1.236.0 | Run the tagged upstream generator with Node and pinned `ts-node`/`typescript`; writes compact JavaScript schema and TypeScript declarations. Generated definitions and strings match the npm package. | 1,888.39 |
-| GoyGram development build | N/A for deployed runtime TL; its local parse/install is timed in the first-process run. Optional editor stub output is not the serializer. | N/A |
+| GoyGram (archive) | N/A for deployed runtime TL; its local parse/install is timed in the first-process run. Optional editor stub output is not the serializer. | N/A |
 | Gogram 1.7.71 | Generated Go ships in the module. The same-version nested upstream tool was missing from the Go package and its standalone source could not be retrieved. | N/A |
 
 All SDKs still participate on the first-process side where their adapters expose the matching operation. No missing source-preparation result was treated as zero or estimated from another version.
@@ -29,7 +31,7 @@ This is a separate scenario with a **single outer wall timer**, not the sum of a
 
 | SDK and local preparation | Verified trials | Auth through verified send, median (ms) | Local preparation through process exit, median (ms) |
 |---|---:|---:|---:|
-| GoyGram candidate, read and install cached raw TL in Rust; no separate generation | 10/10 | 24.29 | 317.38 |
+| GoyGram (archive), read and install cached raw TL in Rust; no separate generation | 10/10 | 24.29 | 317.38 |
 | Telethon 1.46.0 with cryptg, generate TL classes and RPC errors, then import the resulting source | 10/10 | 94.03 | 2,212.50 |
 | Telethon 1.46.0 with OpenSSL, same generation and import | 10/10 | 91.02 | 2,134.40 |
 
@@ -51,10 +53,10 @@ Separate same-host 0 ms cohort, using the later native-schema candidate with laz
 |---|---|---:|---:|---:|
 | State | Grammers 0.12.0 | 15/15 | 24.59 | 28.96 |
 | State | Gogram 1.7.71 | 14/15 | 114.73 | 133.38 |
-| State | GoyGram candidate | 15/15 | 27.74 | 164.79 |
+| State | GoyGram (archive) | 15/15 | 27.74 | 164.79 |
 | Send | Grammers 0.12.0 | 15/15 | 23.52 | 27.93 |
 | Send | Gogram 1.7.71 | 15/15 | 110.12 | 125.83 |
-| Send | GoyGram candidate | 15/15 | 24.21 | 144.01 |
+| Send | GoyGram (archive) | 15/15 | 24.21 | 144.01 |
 
 The one Gogram state process timed out before a verified request. GoyGram remains slower than Grammers on the complete process clock. As an independent startup diagnostic, 30 isolated empty Python launches had a 15.70 ms median and 30 launches doing only the MT worker's imports had a 100.78 ms median. These are not part of the SDK comparison or values to add to a separately measured protocol median.
 

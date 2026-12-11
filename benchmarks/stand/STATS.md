@@ -14,7 +14,7 @@ Run `goy-bench stats CONFIG.json OUTPUT.json` after finishing the raw runs. The 
       "kind":"cold",
       "input":"benchmarks/results/fresh.json.gz",
       "failures":"benchmarks/results/fresh.json.failures.json",
-      "candidate":"GoyGram candidate",
+      "candidate":"GoyGram v0.8.37",
       "expected_repeats":15,
       "include_process_wall":true
     },
@@ -22,7 +22,7 @@ Run `goy-bench stats CONFIG.json OUTPUT.json` after finishing the raw runs. The 
       "name":"Bot API",
       "kind":"bot",
       "input":"benchmarks/results/bot.json",
-      "candidate":"GoyGram candidate default",
+      "candidate":"GoyGram v0.8.37",
       "expected_repeats":18
     }
   ]

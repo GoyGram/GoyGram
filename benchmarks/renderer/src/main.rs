@@ -280,14 +280,14 @@ fn bots(f: &Fonts, root: &Path, out: &Path, write_to: &Path) -> Result<(), Error
             "23-botapi-getme-release",
         )?;
     }
-    if root.join("botapi-updates50-development.json.gz").exists() {
-        let release = data(root, "botapi-updates50-development.json.gz")?;
+    if root.join("botapi-updates50-archive.json.gz").exists() {
+        let release = data(root, "botapi-updates50-archive.json.gz")?;
         let rows = arr(&release);
         one_goygram(rows, "client")?;
         let rates = bot_rates(
             rows,
             write_to,
-            "botapi-updates50-development-summary.csv",
+            "botapi-updates50-archive-summary.csv",
             true,
         )?;
         let cases: BTreeSet<_> = rates.keys().map(|(case, _)| case).collect();
@@ -342,7 +342,7 @@ fn bots(f: &Fonts, root: &Path, out: &Path, write_to: &Path) -> Result<(), Error
                 false,
             )
         };
-        chart(figure, out, "26-botapi-updates50-development")?;
+        chart(figure, out, "26-botapi-updates50-archive")?;
     }
     let bot = data(root, "botapi.json.gz")?;
     let rows = arr(&bot);
@@ -1070,12 +1070,12 @@ mod tests {
     #[test]
     fn public_cohort_refuses_self_comparisons() {
         let one = json!([
-            {"client":"GoyGram development build"},
-            {"client":"GoyGram development build"},
+            {"client":"GoyGram (archive)"},
+            {"client":"GoyGram (archive)"},
             {"client":"External SDK"}
         ]);
         let compared_versions = json!([
-            {"client":"GoyGram development build"},
+            {"client":"GoyGram (archive)"},
             {"client":"goygram archived release"},
             {"client":"External SDK"}
         ]);

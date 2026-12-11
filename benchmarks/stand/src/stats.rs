@@ -609,7 +609,7 @@ mod tests {
     }
     #[test]
     fn excludes_internal_variants() {
-        assert!(same_product("GoyGram candidate", "goygram 0.8.36", &[]));
-        assert!(!same_product("GoyGram candidate", "Grammers", &[]));
+        assert!(same_product("GoyGram v0.8.37", "goygram 0.8.36", &[]));
+        assert!(!same_product("GoyGram v0.8.37", "Grammers", &[]));
     }
 }

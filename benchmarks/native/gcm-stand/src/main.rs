@@ -158,7 +158,7 @@ fn main() -> Result<()> {
                 return Err("wrong number of samples".into());
             }
             med.insert(format!("{name}-{mode}"), median(xs));
-            results.push(json!({"implementation":match name {"goy"=>"GoyGram (local build)","openssl"=>"OpenSSL (Python cryptography)","go"=>"Go standard library",_=>return Err("unknown backend".into())},"mode":mode,"operation":op,"bytes":size,"iterations":iters[&size],"ns_per_op":xs,"cpu":cpus,"warmups":0,"discarded_batches":0}));
+            results.push(json!({"implementation":match name {"goy"=>"GoyGram","openssl"=>"OpenSSL (Python cryptography)","go"=>"Go standard library",_=>return Err("unknown backend".into())},"mode":mode,"operation":op,"bytes":size,"iterations":iters[&size],"ns_per_op":xs,"cpu":cpus,"warmups":0,"discarded_batches":0}));
         }
         rows.push(json!({"size":size,"operation":op,"iterations":iters[&size],"median_ns":med,"rows":series}));
         med.clear();
