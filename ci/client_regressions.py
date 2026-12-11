@@ -53,28 +53,39 @@ class ClientRegressions(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(app._conv)
 
     async def test_polling_conflict_does_not_delete_the_webhook(self):
-        from unittest.mock import AsyncMock, Mock, patch
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        from aiohttp import web
+        from aiohttp.test_utils import TestServer
         from goygram.core.bus import Bus
         from goygram.transports.botapi import BotNet
 
-        class Response:
-            status = 409
-            async def json(self, **kw):
-                return {"ok": False, "description": "terminated by other getUpdates request"}
+        requests = []
 
-            async def __aenter__(self):
-                return self
+        async def reply(request):
+            requests.append(request.path)
+            return web.json_response(
+                {"ok": False, "description": "terminated by other getUpdates request"}, status=409
+            )
 
-            async def __aexit__(self, *args):
-                pass
-
-        bot = BotNet("fixture:token", Bus(), offset_path="/dev/null")
-        post = Mock(side_effect=[Response(), AssertionError("unexpected webhook modification")])
-        bot.sess = Mock(post=post)
-        with patch.object(bot, "boot", AsyncMock()):
-            with self.assertRaisesRegex(RuntimeError, "409"):
-                await bot.req("getUpdates")
-        self.assertEqual(post.call_count, 1)
+        app = web.Application()
+        app.router.add_post("/{endpoint:.*}", reply)
+        async with TestServer(app) as server:
+            base = str(server.make_url("/")).rstrip("/")
+            with TemporaryDirectory() as home, patch.dict(os.environ, {"HOME": home}, clear=True):
+                for trust_env in (True, False):
+                    with self.subTest(trust_env=trust_env):
+                        requests.clear()
+                        bot = BotNet("fixture:token", Bus(), base=base, offset_path=Path(home) / "offset", trust_env=trust_env)
+                        try:
+                            with self.assertRaisesRegex(RuntimeError, "409"):
+                                await bot.req("getUpdates")
+                        finally:
+                            await bot.close()
+                        self.assertEqual(requests, ["/botfixture:token/getUpdates"])
 
     async def test_numeric_mentions_resolve_to_input_users_without_touching_caller_data(self):
         app = AppCore.__new__(AppCore)
