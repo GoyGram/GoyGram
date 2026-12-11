@@ -36,7 +36,12 @@ def _environment_is_direct() -> bool:
     if sys.platform != "linux" or "NETRC" in os.environ:
         return False
     for key in os.environ:
-        if key[-6:].lower() == "_proxy" and key[:-6].lower() not in ("", "no") and os.environ.get(key):
+        if (
+            (key.endswith(("y", "Y")) or not key.isascii())
+            and key[-6:].lower() == "_proxy"
+            and key[:-6].lower() not in ("", "no")
+            and os.environ.get(key)
+        ):
             return False
     path = os.path.expanduser("~/.netrc")
     if path.startswith("~"):

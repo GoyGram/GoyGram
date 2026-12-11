@@ -189,25 +189,27 @@ In the 50-update, one-worker case with no added delay, Rust **tgbot** processed 
 
 ## HTML entity parsing
 
-Five implementations receive the same input. Only rows that return identical text and normalized entity types, UTF-16 offsets, lengths, and URL targets are included in the timing results. Across nine fixtures, 43 pairs produced comparable output; Ferogram preserved a literal ampersand escape in two URL targets, so those rows are excluded. Splitting has no equivalent API across these SDKs and is not timed here.
+Five implementations parse nine fixtures. The Rust scheduler interleaves the libraries over **15 measured batches per fixture** and compares matching rounds. Only equivalent text, normalized entity types, UTF-16 offsets, lengths, and URL targets enter the timings. Ferogram preserves a literal ampersand escape in two URL targets; those two results are excluded, leaving 43 verified library–fixture results. This measures parsing, not splitting, Telegram network calls, or application handlers.
 
-**Plain text isn't HTML parsing.** With the native lexer in the development build, GoyGram has the lowest observed median on both fixtures with no markup. It does not lead any of the seven markup fixtures: Ferogram leads the five it matches, and Teleproto leads the two escaped-URL fixtures. The table reports selected medians in microseconds per call, lower is better.
+**Plain text is not markup.** The development build's plain-text shortcut leads both unformatted fixtures. For real markup, the full Rust parser (called through the Python API) has clear gains in the UTF-16 and repeated-report cases versus Ferogram, and in both escaped-URL cases versus equivalent peers. Bold/italic and inline code have close Ferogram medians (1.19 vs 1.20 µs and 1.21 vs 1.28 µs): neither a lead nor a practical tie was established. Ferogram has the lower median for adjacent styles (1.61 vs 1.78 µs), but that comparison did not pass the adjusted loss rule.
 
-| Library | Language | Plain ASCII | Plain Unicode | Bold and italic | UTF-16 offsets | Dense status card |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| GoyGram development build | Python/Rust | 0.33 | 0.38 | 10.58 | 19.92 | 39.40 |
-| Teleproto 1.236.0 | TypeScript | 0.76 | 1.73 | 11.89 | 11.61 | 31.21 |
-| Telethon 1.46.0 | Python | 11.49 | 17.98 | 59.51 | 77.98 | 213.36 |
-| mtcute HTML 0.32.8 | TypeScript | 6.65 | 6.24 | 13.94 | 16.66 | 34.43 |
-| Ferogram parsers 0.6.8 | Rust | 0.58 | 0.57 | 2.68 | 4.18 | — |
+Selected medians, in microseconds per call (lower is better):
 
-Pairwise across all equivalent fixtures: **10 wins · 2 losses · 22 inconclusive**, using non-overlapping observed ranges and a median gap above 5%. The lowest observed median above is descriptive, not a statistical claim by itself.
+| Library | Plain ASCII | Plain Unicode | Bold and italic | UTF-16 offsets | Dense status card |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| GoyGram development build | 0.10 | 0.12 | 1.19 | 1.19 | 2.66 |
+| Teleproto 1.236.0 | 0.51 | 0.47 | 4.22 | 4.06 | 9.62 |
+| Telethon 1.46.0 | 4.01 | 5.99 | 16.02 | 25.45 | 71.34 |
+| mtcute HTML 0.32.8 | 1.35 | 1.23 | 3.96 | 4.05 | 7.92 |
+| Ferogram parsers 0.6.8 | 0.40 | 0.41 | 1.20 | 1.42 | — |
+
+**31 supported wins, no supported losses or practical ties, and 3 inconclusive** across 34 matched GoyGram–peer comparisons in these nine fixtures. The separate HTML analysis uses within-round paired bootstrap intervals (10,000 resamples), a 5% practical margin, and Holm-adjusted sign tests. The result is not a general SDK ranking or a cold-start benchmark; worker processes persist between batches.
 
 ![Plain-text shortcut, no markup](25-html-plain-text.png)
 
 ![Comparable markup entity parsing across libraries](21-html-cross-language.png)
 
-[Raw HTML samples](results/html-comparison.json) · [Non-equivalent outputs](results/html-comparison-mismatches.json).
+[Raw HTML samples](results/html-comparison.json) · [Paired HTML evidence](results/html-paired-summary.json) · [Non-equivalent outputs](results/html-comparison-mismatches.json).
 
 ## TL codec
 

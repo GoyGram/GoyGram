@@ -160,12 +160,6 @@ def init_schema(
     on_layer: Callable[[int], None] | None = None,
     can_reload: Callable[[], bool] | None = None,
 ) -> int:
-    try:
-        info = ext_module.schema_info()
-        log.info("Bootstrap schema active: %s methods, %s ctors", info.get("methods", 0), info.get("constructors", 0))
-    except Exception:
-        log.warning("No bootstrap schema available, schema_manager may fail")
-
     cached = _startup_cache()
     if cached is None:
         layer = _latest_layer()

@@ -9,6 +9,26 @@ class FormattingRegressions(unittest.TestCase):
         self.assertEqual(text, "🙂x")
         self.assertEqual(entities, [{"_": "messageEntityTextUrl", "url": "tg://resolve?domain=demo&note=a>b", "offset": 2, "length": 1}])
 
+    def test_native_parser_handles_references_duplicate_attrs_and_utf16(self):
+        from html.entities import html5
+        from goygram import ext
+
+        source = "🐍<a href='discard' HREF='u?a=&#x80;&amp;b=&NotEqualTilde;'>🧪&#x1F514; </a><br><b>&#xD800;</b>"
+        expected = ("🐍🧪🔔 \n�", [
+            {"_": "messageEntityTextUrl", "url": "u?a=€&b=≂̸", "offset": 2, "length": 4},
+            {"_": "messageEntityBold", "offset": 8, "length": 1},
+        ])
+        self.assertEqual(ext.html_parse_entities(source, html5), expected)
+        self.assertEqual(html_to_entities(source), expected)
+
+    def test_native_parser_falls_back_for_unicode_attribute_grammar(self):
+        from html.entities import html5
+        from goygram import ext
+
+        source = '<b\u00a0name="actual">🧪</b>'
+        self.assertIsNone(ext.html_parse_entities(source, html5))
+        self.assertEqual(html_to_entities(source), ("🧪", [{"_": "messageEntityBold", "offset": 0, "length": 2}]))
+
     def test_short_unicode_link_has_decoded_url_and_utf16_length(self):
         self.assertEqual(
             html_to_entities('<a href="https://example.org/?ok=1&amp;sort=2">Résumé 🔔</a>'),

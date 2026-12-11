@@ -26,6 +26,18 @@ class BotJsonTests(unittest.TestCase):
             self.assertIs(type(actual), dict)
             self.assertEqual(list(actual["result"]), list(value))
 
+    def test_small_bot_responses_use_native_decoder(self):
+        for value in (
+            {"ok": True, "result": {"id": 1, "username": "goy_test", "is_bot": True}},
+            {"ok": True, "result": {"message_id": 12, "text": "Éclair 🐝", "entities": [{"offset": 0, "length": 6}]}},
+        ):
+            with self.subTest(value=value):
+                body = json.dumps(value, ensure_ascii=False).encode()
+                self.assertLess(len(body), 4096)
+                self.assertEqual(botapi_decode_json(body), value)
+        self.assertIsNone(botapi_decode_json(b'{"result":1.25}'))
+        self.assertIsNone(botapi_decode_json(b'{"result":01}'))
+
     def test_python_specific_values_keep_fallback(self):
         for value in (1.25, -0.0, 1 << 63, 1 << 100, float("inf"), float("nan"), "\udc80"):
             self.assertIsNone(botapi_decode_json(self.encode(value)))
@@ -54,7 +66,9 @@ class BotJsonHTTPTests(unittest.IsolatedAsyncioTestCase):
 
         async def reply(request):
             value, encoding, mime = samples[request.match_info["method"]]
-            body = json.dumps({"ok": True, "result": value, "padding": "x" * 5000}, ensure_ascii=False)
+            body = json.dumps({"ok": True, "result": value}, ensure_ascii=False)
+            if request.match_info["method"] == "getUpdates":
+                body += " " * 5000
             return web.Response(body=body.encode(encoding), headers={"Content-Type": mime})
 
         app = web.Application()

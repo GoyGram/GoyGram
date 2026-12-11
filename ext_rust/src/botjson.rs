@@ -8,7 +8,7 @@ fn parse_value<'py>(
     py: Python<'py>,
     jiter: &mut Jiter<'_>,
     peek: Peek,
-    keys: &mut HashMap<String, Bound<'py, PyString>>,
+    keys: &mut Option<HashMap<String, Bound<'py, PyString>>>,
     depth: u8,
 ) -> Option<Bound<'py, PyAny>> {
     if depth == 0 {
@@ -36,12 +36,17 @@ fn parse_value<'py>(
             let dict = PyDict::new(py);
             let mut item = jiter.known_object().ok()?;
             while let Some(key) = item {
-                let py_key = if let Some(existing) = keys.get(key) {
-                    existing.clone()
-                } else {
-                    let native = PyString::new(py, key);
-                    keys.insert(key.to_owned(), native.clone());
-                    native
+                let py_key = match keys {
+                    Some(keys) => {
+                        if let Some(existing) = keys.get(key) {
+                            existing.clone()
+                        } else {
+                            let native = PyString::new(py, key);
+                            keys.insert(key.to_owned(), native.clone());
+                            native
+                        }
+                    }
+                    None => PyString::new(py, key),
                 };
                 let peek = jiter.peek().ok()?;
                 let value = parse_value(py, jiter, peek, keys, depth - 1)?;
@@ -59,15 +64,13 @@ fn parse_value<'py>(
 
 #[pyfunction]
 pub(crate) fn _botapi_decode_json<'py>(py: Python<'py>, raw: &[u8]) -> Option<Bound<'py, PyAny>> {
-    if raw.len() < 4096 {
-        return None;
-    }
     let mut jiter = Jiter::new(raw);
     let peek = jiter.peek().ok()?;
     if peek != Peek::Object {
         return None;
     }
-    let output = parse_value(py, &mut jiter, peek, &mut HashMap::new(), 128)?;
+    let mut keys = (raw.len() >= 4096).then(HashMap::new);
+    let output = parse_value(py, &mut jiter, peek, &mut keys, 128)?;
     jiter.finish().ok()?;
     Some(output)
 }

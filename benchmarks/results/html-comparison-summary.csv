@@ -1,44 +1,44 @@
 case,library,language,median_ns
-Plain ASCII,GoyGram development build,Python/Rust,333.17525
-Plain ASCII,Teleproto 1.236.0,TypeScript,759.44825
-Plain ASCII,Telethon 1.46.0,Python,11492.92175
-Plain ASCII,mtcute HTML 0.32.8,TypeScript,6651.176
-Plain ASCII,Ferogram parsers 0.6.8,Rust,576.2215
-Plain Unicode,GoyGram development build,Python/Rust,379.5155
-Plain Unicode,Teleproto 1.236.0,TypeScript,1728.49475
-Plain Unicode,Telethon 1.46.0,Python,17978.457
-Plain Unicode,mtcute HTML 0.32.8,TypeScript,6238.38075
-Plain Unicode,Ferogram parsers 0.6.8,Rust,573.517
-Bold and italic,GoyGram development build,Python/Rust,10583.376428571428
-Bold and italic,Teleproto 1.236.0,TypeScript,11891.68642857143
-Bold and italic,Telethon 1.46.0,Python,59514.30285714286
-Bold and italic,mtcute HTML 0.32.8,TypeScript,13939.047142857144
-Bold and italic,Ferogram parsers 0.6.8,Rust,2684.154642857143
-UTF-16 offsets,GoyGram development build,Python/Rust,19918.71625
-UTF-16 offsets,Teleproto 1.236.0,TypeScript,11611.626666666669
-UTF-16 offsets,Telethon 1.46.0,Python,77984.55166666667
-UTF-16 offsets,mtcute HTML 0.32.8,TypeScript,16657.957083333335
-UTF-16 offsets,Ferogram parsers 0.6.8,Rust,4184.055
-URL with entities,GoyGram development build,Python/Rust,16807.08916666667
-URL with entities,Teleproto 1.236.0,TypeScript,12870.622083333334
-URL with entities,Telethon 1.46.0,Python,68358.385
-URL with entities,mtcute HTML 0.32.8,TypeScript,14419.445
-Inline code,GoyGram development build,Python/Rust,13162.589166666668
-Inline code,Teleproto 1.236.0,TypeScript,11733.508333333331
-Inline code,Telethon 1.46.0,Python,46915.534166666665
-Inline code,mtcute HTML 0.32.8,TypeScript,15824.049583333332
-Inline code,Ferogram parsers 0.6.8,Rust,2225.1866666666665
-Adjacent styles,GoyGram development build,Python/Rust,16041.1965
-Adjacent styles,Teleproto 1.236.0,TypeScript,21163.519
-Adjacent styles,Telethon 1.46.0,Python,87868.863
-Adjacent styles,mtcute HTML 0.32.8,TypeScript,21784.9305
-Adjacent styles,Ferogram parsers 0.6.8,Rust,2703.167
-Repeated report,GoyGram development build,Python/Rust,426351.23125
-Repeated report,Teleproto 1.236.0,TypeScript,401594.45
-Repeated report,Telethon 1.46.0,Python,2357250.725
-Repeated report,mtcute HTML 0.32.8,TypeScript,461187.00625
-Repeated report,Ferogram parsers 0.6.8,Rust,168328.95625
-Dense mixed status card,GoyGram development build,Python/Rust,39403.42722222222
-Dense mixed status card,Teleproto 1.236.0,TypeScript,31214.001111111113
-Dense mixed status card,Telethon 1.46.0,Python,213356.78444444443
-Dense mixed status card,mtcute HTML 0.32.8,TypeScript,34431.633888888886
+Plain ASCII,GoyGram development build,Python/Rust,103.56825
+Plain ASCII,Teleproto 1.236.0,TypeScript,510.31325
+Plain ASCII,Telethon 1.46.0,Python,4009.8025
+Plain ASCII,mtcute HTML 0.32.8,TypeScript,1351.26275
+Plain ASCII,Ferogram parsers 0.6.8,Rust,401.815
+Plain Unicode,GoyGram development build,Python/Rust,122.7885
+Plain Unicode,Teleproto 1.236.0,TypeScript,471.58475
+Plain Unicode,Telethon 1.46.0,Python,5988.4465
+Plain Unicode,mtcute HTML 0.32.8,TypeScript,1230.749
+Plain Unicode,Ferogram parsers 0.6.8,Rust,412.9675
+Bold and italic,GoyGram development build,Python/Rust,1191.1796428571429
+Bold and italic,Teleproto 1.236.0,TypeScript,4221.745
+Bold and italic,Telethon 1.46.0,Python,16021.625714285714
+Bold and italic,mtcute HTML 0.32.8,TypeScript,3957.105357142857
+Bold and italic,Ferogram parsers 0.6.8,Rust,1204.9571428571428
+UTF-16 offsets,GoyGram development build,Python/Rust,1193.72125
+UTF-16 offsets,Teleproto 1.236.0,TypeScript,4058.8675
+UTF-16 offsets,Telethon 1.46.0,Python,25450.640416666665
+UTF-16 offsets,mtcute HTML 0.32.8,TypeScript,4051.6720833333334
+UTF-16 offsets,Ferogram parsers 0.6.8,Rust,1418.5595833333334
+URL with entities,GoyGram development build,Python/Rust,1299.13
+URL with entities,Teleproto 1.236.0,TypeScript,4521.12125
+URL with entities,Telethon 1.46.0,Python,22052.4525
+URL with entities,mtcute HTML 0.32.8,TypeScript,4997.0925
+Inline code,GoyGram development build,Python/Rust,1206.5854166666666
+Inline code,Teleproto 1.236.0,TypeScript,4044.649583333334
+Inline code,Telethon 1.46.0,Python,16112.287916666666
+Inline code,mtcute HTML 0.32.8,TypeScript,3946.4216666666666
+Inline code,Ferogram parsers 0.6.8,Rust,1279.2479166666667
+Adjacent styles,GoyGram development build,Python/Rust,1778.7035
+Adjacent styles,Teleproto 1.236.0,TypeScript,7040.7985
+Adjacent styles,Telethon 1.46.0,Python,30253.856
+Adjacent styles,mtcute HTML 0.32.8,TypeScript,5069.8135
+Adjacent styles,Ferogram parsers 0.6.8,Rust,1610.5265
+Repeated report,GoyGram development build,Python/Rust,32345.51875
+Repeated report,Teleproto 1.236.0,TypeScript,146286.21875
+Repeated report,Telethon 1.46.0,Python,779219.60625
+Repeated report,mtcute HTML 0.32.8,TypeScript,108270.1875
+Repeated report,Ferogram parsers 0.6.8,Rust,52692.45
+Dense mixed status card,GoyGram development build,Python/Rust,2656.0694444444443
+Dense mixed status card,Teleproto 1.236.0,TypeScript,9620.718888888889
+Dense mixed status card,Telethon 1.46.0,Python,71340.20055555555
+Dense mixed status card,mtcute HTML 0.32.8,TypeScript,7924.703333333333

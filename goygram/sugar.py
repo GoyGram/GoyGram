@@ -703,9 +703,31 @@ def _html_tokens(text: str) -> Iterable[_HtmlToken]:
     return _python_html_tokens(text)
 
 
+@cache
+def _native_html_parser() -> Callable[[str, dict[str, str]], tuple[str, list[dict[str, Any]]] | None] | None:
+    try:
+        from goygram.ext import html_parse_entities
+    except ImportError:
+        return None
+    return html_parse_entities
+
+
 def html_to_entities(html_src: str) -> tuple[str, list[dict[str, Any]]]:
     if "<" not in html_src:
         return _unescape(html_src), []
+    if len(html_src) <= 65_536:
+        parser = _native_html_parser()
+        if parser is not None:
+            try:
+                parsed = parser(html_src, _HTML5_ENTITIES)
+            except UnicodeEncodeError:
+                parsed = None
+            if parsed is not None:
+                return parsed
+    return _python_html_to_entities(html_src)
+
+
+def _python_html_to_entities(html_src: str) -> tuple[str, list[dict[str, Any]]]:
     out: list[str] = []
     ents: list[dict[str, Any]] = []
     stack: list[tuple[str, int, dict[str, Any]]] = []

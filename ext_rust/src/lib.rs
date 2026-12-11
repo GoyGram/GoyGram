@@ -16,6 +16,7 @@ mod schema_tl;
 mod botjson;
 mod utf16;
 mod html_lexer;
+mod html_entities;
 mod vault_gcm;
 mod mtproto_packet;
 use mtproto_packet::{mtproto_open, mtproto_open_frames, mtproto_seal, mtproto_seal_rpc};
@@ -39,10 +40,19 @@ fn write_guard<T>(lock: &RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
 }
 
 fn schema_arc() -> Option<Arc<Schema>> {
-    read_guard(&SCHEMA).clone()
+    if let Some(schema) = read_guard(&SCHEMA).clone() {
+        return Some(schema);
+    }
+    let mut schema = write_guard(&SCHEMA);
+    if schema.is_none() {
+        if let Ok(raw) = serde_json::from_str::<SchemaInput>(BOOTSTRAP_SCHEMA_JSON) {
+            *schema = Some(build_schema(raw.layer, raw.methods, raw.constructors));
+        }
+    }
+    schema.clone()
 }
 
-fn install_schema(layer: u32, methods: HashMap<String, TlMethod>, ctors: HashMap<String, TlConstructor>) {
+fn build_schema(layer: u32, methods: HashMap<String, TlMethod>, ctors: HashMap<String, TlConstructor>) -> Arc<Schema> {
     let methods: HashMap<String, Arc<TlMethod>> = methods.into_iter().map(|(k, v)| (k, Arc::new(v))).collect();
     let mut by_cid = HashMap::with_capacity(ctors.len());
     let ctors: HashMap<String, Arc<TlConstructor>> = ctors.into_iter().map(|(k, v)| {
@@ -50,7 +60,12 @@ fn install_schema(layer: u32, methods: HashMap<String, TlMethod>, ctors: HashMap
         by_cid.insert(a.cid, (Arc::<str>::from(k.as_str()), a.clone()));
         (k, a)
     }).collect();
-    *write_guard(&SCHEMA) = Some(Arc::new(Schema { methods, ctors, by_cid, layer }));
+    Arc::new(Schema { methods, ctors, by_cid, layer })
+}
+
+fn install_schema(layer: u32, methods: HashMap<String, TlMethod>, ctors: HashMap<String, TlConstructor>) {
+    let schema = build_schema(layer, methods, ctors);
+    *write_guard(&SCHEMA) = Some(schema);
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -100,15 +115,6 @@ struct SchemaInput {
 }
 
 static BOOTSTRAP_SCHEMA_JSON: &str = include_str!("bootstrap.json");
-
-fn apply_bootstrap() {
-    if schema_arc().is_some() {
-        return;
-    }
-    if let Ok(raw) = serde_json::from_str::<SchemaInput>(BOOTSTRAP_SCHEMA_JSON) {
-        install_schema(raw.layer, raw.methods, raw.constructors);
-    }
-}
 
 fn info_dict(py: Python<'_>, layer: u32, methods: usize, constructors: usize) -> PyResult<PyObject> {
     let d = PyDict::new_bound(py);
@@ -928,7 +934,6 @@ mod handshake;
 
 #[pymodule]
 fn ext(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    apply_bootstrap();
     m.add_function(wrap_pyfunction!(load_schema, m)?)?;
     m.add_function(wrap_pyfunction!(load_schema_tl, m)?)?;
     m.add_function(wrap_pyfunction!(botjson::_botapi_decode_json, m)?)?;
@@ -953,6 +958,7 @@ fn ext(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(aes_ige_dec_raw, m)?)?;
     vault_gcm::register(m)?;
     m.add_function(wrap_pyfunction!(html_lexer::html_lex, m)?)?;
+    m.add_function(wrap_pyfunction!(html_entities::html_parse_entities, m)?)?;
     m.add_function(wrap_pyfunction!(utf16::utf16_fix_entities, m)?)?;
     m.add_function(wrap_pyfunction!(cut, m)?)?;
     m.add_function(wrap_pyfunction!(pack, m)?)?;

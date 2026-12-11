@@ -23,6 +23,24 @@ class BotAPITests(unittest.IsolatedAsyncioTestCase):
         port = runner.addresses[0][1]
         return f"http://127.0.0.1:{port}"
 
+    def test_direct_probe_still_observes_mixed_case_environment_changes(self):
+        import sys
+
+        from goygram.transports import botapi
+
+        if sys.platform != "linux":
+            self.skipTest("direct probe is Linux-only")
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, {"HOME": home}, clear=True):
+            self.assertTrue(botapi._environment_is_direct())
+            os.environ["nO_PrOxY"] = "example.org"
+            self.assertTrue(botapi._environment_is_direct())
+            os.environ["HtTpS_PrOxY"] = "http://127.0.0.1:2"
+            self.assertFalse(botapi._environment_is_direct())
+            del os.environ["HtTpS_PrOxY"]
+            self.assertTrue(botapi._environment_is_direct())
+            (Path(home) / ".netrc").touch()
+            self.assertFalse(botapi._environment_is_direct())
+
     async def test_netrc_and_proxy_trust_remain_default_and_can_be_disabled(self):
         async def auth_echo(request):
             return web.json_response({"ok": True, "result": request.headers.get("Authorization", "")})
