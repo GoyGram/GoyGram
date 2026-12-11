@@ -2003,9 +2003,11 @@ class MTNet:
         for item in value.values():
             self._annotate_short_sent(item, chat_id, message_text)
 
-    async def upload_file(self, source: Any, *, file_name: str | None = None, part_size: int = 524288, progress: Any = None) -> dict[str, Any]:
+    async def upload_file(self, source: Any, *, file_name: str | None = None, part_size: int = 524288, progress: Any = None, concurrency: int = 4) -> dict[str, Any]:
         if part_size < 1024 or part_size > 524288 or part_size % 1024:
             raise ValueError("part_size must be a multiple of 1024 between 1024 and 524288")
+        if not 1 <= concurrency <= 16:
+            raise ValueError("concurrency must be between 1 and 16")
         close_source = False
         if isinstance(source, (str, os.PathLike)):
             path = Path(os.fsdecode(cast("str | os.PathLike[str] | os.PathLike[bytes]", source)))
@@ -2025,23 +2027,50 @@ class MTNet:
             except OSError:
                 total_size = 0
         sent = 0
+        pending: set[asyncio.Task[int]] = set()
+
+        async def upload_part(index: int, chunk: bytes) -> int:
+            result = await self.call("upload.saveFilePart", file_id=file_id, file_part=index, bytes=chunk)
+            if result.get("ok") is False or result.get("result") is False or result.get("result") == {"_": "boolFalse"}:
+                raise RuntimeError("upload.saveFilePart failed")
+            return len(chunk)
+
+        async def report_progress(size: int) -> None:
+            nonlocal sent
+            sent += size
+            if progress is not None:
+                if inspect.iscoroutinefunction(progress):
+                    await progress(sent, total_size or sent)
+                else:
+                    progress(sent, total_size or sent)
+
+        async def collect_ready() -> None:
+            ready, _ = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+            for task in ready:
+                size = task.result()
+                pending.remove(task)
+                await report_progress(size)
+
         try:
             while True:
+                if len(pending) >= concurrency:
+                    await collect_ready()
                 chunk = handle.read(part_size)
                 if not chunk:
                     break
                 md5.update(chunk)
-                result = await self.call("upload.saveFilePart", file_id=file_id, file_part=parts, bytes=chunk)
-                if result.get("ok") is False or result.get("result") == {"_": "boolFalse"}:
-                    raise RuntimeError("upload.saveFilePart failed")
+                if concurrency == 1:
+                    await report_progress(await upload_part(parts, chunk))
+                else:
+                    pending.add(asyncio.create_task(upload_part(parts, chunk)))
                 parts += 1
-                sent += len(chunk)
-                if progress is not None:
-                    if inspect.iscoroutinefunction(progress):
-                        await progress(sent, total_size or sent)
-                    else:
-                        progress(sent, total_size or sent)
+            while pending:
+                await collect_ready()
         finally:
+            if pending:
+                for task in pending:
+                    task.cancel()
+                await asyncio.gather(*pending, return_exceptions=True)
             if close_source:
                 handle.close()
         return {"id": file_id, "parts": parts, "name": file_name, "md5": md5.hexdigest()}
@@ -2659,6 +2688,12 @@ class MTNet:
             try:
                 pkt = await self.read_packet()
                 self._handle_encrypted_packet(pkt)
+                if self.buf:
+                    for _ in range(63):
+                        buffered = self.cut(1)
+                        if not buffered:
+                            break
+                        self._handle_encrypted_packet(buffered[0])
                 while self._pending_acks:
                     msg_ids = list(self._pending_acks)[:8192]
                     await self.send({"act": "msgs_ack", "msg_ids": msg_ids})

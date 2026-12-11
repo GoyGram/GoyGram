@@ -78,7 +78,7 @@
 
 > Bot API and MTProto in one process, with the crypto in Rust
 
-GoyGram is a Telegram framework for Python. Bot API and MTProto run in the same process and share one event loop and one set of handlers, so a bot and a userbot can live in the same app instead of two. Nothing on the hot path is Python: AES for every packet and the TL codec are Rust, compiled straight into the package.
+GoyGram is a Telegram framework for Python. Bot API and MTProto run in the same process and share one event loop and one set of handlers, so a bot and a userbot can live in the same app instead of two. MTProto packet encryption and TL encoding are handled by the bundled Rust extension. Python drives the connections and dispatches RPCs and updates.
 
 ```python
 import asyncio
@@ -104,6 +104,7 @@ asyncio.run(app.run())
 - **Sessions in one place**: a `Session` is your in-memory state, the `.vault` file and a portable encrypted string at once. No separate MemorySession, StringSession and SQLiteSession classes to keep in sync.
 - **OpSec**: the vault key comes out of PBKDF2-SHA256 at 600,000 rounds over your machine id. Memory is zeroized on shutdown, and a wrong key raises instead of quietly falling back to plaintext.
 - **Light**: `aiohttp`, `rich` and `qrcode`. That is the whole dependency list.
+- **Streaming MTProto uploads**: upload up to four parts at once on one connection without buffering the entire file. Pass `concurrency=1` to `upload_file` for sequential uploads.
 - **Bots over MTProto**: pass `bot_token` together with `api_id` and `api_hash`, and the bot speaks raw MTProto instead of HTTP.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>

@@ -1,8 +1,9 @@
 import asyncio
 import gzip
+import io
 import struct
 import unittest
-from hashlib import sha1, sha256
+from hashlib import md5, sha1, sha256
 from unittest.mock import Mock, patch
 
 from goygram import ext
@@ -92,6 +93,53 @@ class FastPaths(unittest.IsolatedAsyncioTestCase):
             ext.mtproto_open(packet(b"data", 10000), auth, auth_id, session)
         with self.assertRaisesRegex(ValueError, "packet length"):
             ext.mtproto_open(wire[:-1], auth, auth_id, session)
+
+    async def test_upload_keeps_the_window_bounded_and_checksums_in_order(self):
+        data = b"".join(bytes([i]) * 1024 for i in range(10)) + b"last"
+        received = {}
+        progress = []
+        active = peak = 0
+
+        async def call(method, *, file_id, file_part, bytes):
+            nonlocal active, peak
+            self.assertEqual(method, "upload.saveFilePart")
+            active += 1
+            peak = max(peak, active)
+            try:
+                await asyncio.sleep(0.002 if file_part % 2 == 0 else 0.001)
+                received[file_part] = bytes
+                return {"ok": True, "result": True}
+            finally:
+                active -= 1
+
+        self.net.call = call
+        result = await self.net.upload_file(io.BytesIO(data), part_size=1024, progress=lambda sent, total: progress.append(sent))
+        self.assertEqual(peak, 4)
+        self.assertEqual(result["parts"], 11)
+        self.assertEqual(result["md5"], md5(data).hexdigest())
+        self.assertEqual(b"".join(received[i] for i in range(11)), data)
+        self.assertEqual(len(progress), 11)
+        self.assertEqual(progress, sorted(progress))
+        self.assertEqual(progress[-1], len(data))
+
+    async def test_upload_failure_cancels_other_parts(self):
+        active = 0
+
+        async def call(method, *, file_id, file_part, bytes):
+            nonlocal active
+            active += 1
+            try:
+                await asyncio.sleep(0)
+                if file_part == 0:
+                    return {"ok": True, "result": False}
+                await asyncio.Event().wait()
+            finally:
+                active -= 1
+
+        self.net.call = call
+        with self.assertRaisesRegex(RuntimeError, "upload.saveFilePart failed"):
+            await self.net.upload_file(io.BytesIO(b"x" * 8192), part_size=1024)
+        self.assertEqual(active, 0)
 
     async def test_cancel_after_retry_removes_remapped_pending_entry(self):
         self.net.auth_key = b"k" * 256
