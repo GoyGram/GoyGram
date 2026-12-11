@@ -1,231 +1,212 @@
-# GoyGram 0.8.35 benchmarks
+# GoyGram benchmarks
 
-These benchmarks separate end-to-end client work from isolated formatting, serialization and crypto. There is no overall winner or combined score. Every measured case, including losses, is in [the raw results](results/). [The 0.8.4 archive](HISTORICAL.md) is preserved; all seven original charts were regenerated for 0.8.35.
+The benchmark runner, local MTProto DC, Bot API server, result validation and PNG renderer are written in Rust. Python, Go and TypeScript code in this directory is only used to call libraries from those ecosystems. The old seven benchmark views are retained. [Historical 0.8.4 report](HISTORICAL.md) · [Raw data and full tables](results/) · [Reproduce](#reproduce).
 
-## What each suite measures
+## Fresh MTProto
 
-| Suite | Same work for each system | What is excluded |
-| --- | --- | --- |
-| Bot API | Real HTTP requests over loopback: bot/chat information, sending text and keyboards, editing, callback replies, deletes and fetching update batches. Fixture checks request fields, reply data and total accepted calls. Each run uses a fresh HTTP client and measures its first request. | Telegram servers, TLS, long-poll idle time, event handlers and storage. |
-| Fresh MTProto | Real encrypted TCP Intermediate, from a new socket through RSA/Diffie–Hellman and verified results. Each sample gets a new session key and sends its workload immediately. Includes ping, reading update state, sending a message, file parts, mixed RPC bursts and dependent requests. | Process startup, preloaded **local** schema parsing and the fixture's identity generation. No pre-shared session key or warmup RPCs. |
-| Fresh multipart transfer | Take the same 1 MiB payload through fresh key exchange and confirm every file part in two waves of four. | CDN, disk-cache cold start and file delivery to a real Telegram peer. |
-| Application workloads | HTML parsing and splitting for 12 text/markup fixtures, and TL encode/decode/round trip for three updates. The two GoyGram versions must produce the same output for a speed ratio. | Network calls and unrelated application work. |
-| Crypto primitives | Allocated ciphertext/plaintext with identical inputs. AES-IGE checks matching ciphertext and decryption; AES-GCM validates a known answer and distinguishes new from reusable contexts. | Telegram request, session or SDK speed. Fixed keys and nonces are for deterministic local fixtures only. |
-| Cold import | Fresh process with imports from the installed environment. Current RSS delta is measured before and after import in the same process; absolute RSS is in the raw output. | Full client startup, idle session footprint, memory leaks and cold filesystem caches. |
+Every sample starts with a new process and TCP socket, exchanges a fresh authorization key, and ends after the requested encrypted result is verified. No prepared authorization key, warmup calls, or external schema download. The installed local schema and SDK imports are outside the timer. A fixture delay is applied **per reply**, not as a measurement of Telegram RTT. The fixture verifies exact accepted request counts. Unsupported SDK cases are omitted, not replaced by custom raw calls. Failed attempts are listed separately and are never retried or substituted; latency is reported only for verified successes.
 
-A configured **20 ms** means the fixture sleeps 20 ms before a response, **not** measured internet RTT. At zero delay, loopback, event-loop scheduling, serialization and parser overhead dominate. The delay is applied to both unencrypted key-exchange replies and encrypted replies. There is no live Telegram traffic, real account, phone number, or bot token in the suite.
-
-## Read the results
-
-- [Bot API medians: throughput, first serial call, and p95](results/botapi-summary.csv)
-- [MTProto medians: handshake, total, and operation time](results/mtproto-summary.csv) (21 scenarios, 360 uninstrumented samples)
-- [Application workloads: per-case timings and equal-output speed ratios](results/workload-summary.csv)
-- [AES-GCM modes and sizes](results/gcm-summary.csv) and [AES-IGE backends](results/ige-matrix.json)
-- [Runtime, dependency and schema metadata](results/environment.json)
-
-### What wins, and where it loses
-
-- **Bot API:** GoyGram had the highest measured batch throughput by more than 5% in **13 of 29** common cases. In 8 cases it was within 5% of the best alternative, and in 8 it was more than 5% slower. Fetching 50 updates at a time over zero-delay loopback was **884 vs 275 requests/s** for the best alternative in that case. Conversely, for a single outstanding `getMe`, it was **1,060 vs 2,262 requests/s**. Parsing a larger update batch into Python dictionaries avoids building a tree of typed SDK models; the tiny `getMe` response doesn't leave the same opportunity. Individual HTTP or event-loop overheads were not profiled.
-- **HTML versus 0.8.34:** 23 of 24 cases improved by more than 5% with matching output. Plain text benefits from the fast path that avoids tokenizing markup that isn't present. A short Unicode link took **1.54× as long**; the revised parser does more quote-aware scanning and UTF-16/entity bookkeeping. The isolated chart doesn't imply the same speedups for network requests.
-- **Native crypto:** With an already constructed native cipher context, some direct C++, Go or Rust AES-GCM calls are faster. Look at the fresh-context rows before attributing the difference to the cipher implementation alone. GoyGram's Python API constructs a cipher and returns a new Python bytes object on every call.
-- **Fresh MTProto:** The cold exchange is the main GoyGram loss. A separate instrumented loopback run spent **1,446 ms of 1,609 ms** checking the DH prime and its subgroup prime in Python. Only total timings from uninstrumented samples are used in cross-library comparisons, and they include key negotiation for every library. At 20 ms per fixture reply, GoyGram took **1,728 ms** to the first message response versus **128 ms** for the fastest client in that case. For the 1 MiB transfer it was **1,691 ms vs 228 ms**, including the same fresh key exchange.
-
-## MTProto: fresh sessions
-
-Every measurement starts before opening the TCP connection, includes fresh RSA/Diffie–Hellman negotiation and ends with a verified reply. No stored session, warmup request or internet schema download. The fixture delays every server reply, including handshake replies. These are **median milliseconds**, lower is better. A dash means the implementation was not measured for that case.
-
-| Client | Connect + ping (0 ms) | First message (20 ms) | 1 MiB upload (20 ms) |
+| Library | Fresh ping (0 ms) | First send (20 ms) | 1 MiB file (20 ms) |
 | --- | ---: | ---: | ---: |
-| GoyGram 0.8.35 | 3,258 | 1,728 | 1,691 |
-| Grammers | 47 | 128 | — |
-| Telethon / cryptg | 176 | 167 | 228 |
-| Telethon / OpenSSL | 304 | 182 | 355 |
-| Teleproto | 349 | 297 | 323 |
-| GTG | 1,046 | 671 | 608 |
+| GoyGram 0.8.36 | 140 | 285 | 296 |
+| Grammers | 34 | 166 | — |
+| Gogram | — | 128 | 136 |
+| Telethon / cryptg | 91 | 214 | 219 |
+| Telethon / OpenSSL | 89 | 337 | 438 |
+| Teleproto | 319 | 407 | 283 |
+| GTG | 799 | 1,850 | 694 |
+
+Of **414** planned attempts in **21** scenarios, **411** succeeded and **3** failed. The failure report retains the SDK, workload and trial number. One client can have a quicker success median without successfully completing every trial.
+
+### GoyGram 0.8.35 versus 0.8.36
+
+Five interleaved fresh sessions per version and workload, separate from the full matrix. The known public DH prime is checked by exact equality; unknown primes still receive both primality tests, and no generator or public-value validation is removed.
+
+| Workload | 0.8.35 (ms) | 0.8.36 (ms) |
+| --- | ---: | ---: |
+| ping · 0 ms delay | 2,044.1 | 218.7 |
+| send · 0 ms delay | 2,029.4 | 229.8 |
+| send · 20 ms delay | 2,110.0 | 279.7 |
+| file · 20 ms delay | 2,069.2 | 303.8 |
+
+[Paired version runs](results/mtproto-goygram-ab.json.gz).
+
 
 ### First message
-![Time to first message from a fresh MTProto connection at 0, 20 and 80 ms fixture delays](12-mtproto-first-send.png)
+
+![Time to first message from a fresh MTProto connection](12-mtproto-first-send.png)
 
 ### Multipart upload
-![Time to confirm eight 128 KiB parts, including fresh key exchange](13-mtproto-file.png)
 
-### Fresh key exchange and its share of the total
-The key exchange is the main bottleneck for GoyGram in these tests. In a separate instrumented run, Python’s DH prime checks took **1,446 ms of 1,609 ms**. That run is not used in the comparison charts.
+![Time to confirm every part of a 1 MiB upload on a new session](13-mtproto-file.png)
 
-![Fresh MTProto connection, key exchange and verified ping at zero fixture delay](15-mtproto-cold.png)
+### Key exchange and total time
 
-![Measured handshake time versus total cold workload time at zero fixture delay](18-fresh-handshake-and-workload.png)
+![Fresh TCP connection, RSA/DH exchange, and verified ping](15-mtproto-cold.png)
 
-[All 21 scenarios and their timings](results/mtproto-summary.csv).
+![Handshake versus total cold workload time](18-fresh-handshake-and-workload.png)
 
-## Bot API: HTTP requests
+[All MTProto scenarios and timings](results/mtproto-summary.csv) · [Failed trials](results/mtproto-failures.json).
 
-Median requests per second on the same loopback fixture; higher is better. The first request of each batch is measured. SDKs may return different representations of the same verified payload: parsing typed objects isn’t the same work as returning dictionaries.
+## Bot API
 
-| Scenario | GoyGram | aiogram | python-telegram-bot | grammY | Telegraf |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `getMe` · 1 worker · 0 ms | 1,060 | 2,262 | 587 | 267 | 308 |
-| Send Unicode · 1 worker · 0 ms | 1,101 | 1,201 | 533 | 383 | 371 |
-| Fetch 50 updates · 1 worker · 0 ms | 884 | 275 | 120 | 257 | 232 |
-| Fetch 100 updates · 1 worker · 0 ms | 711 | 250 | 98 | 318 | 274 |
-| Fetch 50 updates · 20 workers · 20 ms | 510 | 315 | 158 | 313 | 310 |
+The fixture serves real HTTP requests on loopback and checks the wire inputs and the first decoded response. Each test starts a fresh SDK process; process startup isn't timed, but the first HTTP request is. SDK output types differ: a dictionary and a tree of validated model objects have the same wire values but not the same allocation and validation cost. Raw data includes throughput, first-call timings and p95.
 
-### Update batch size and the full workload matrix
-![Bot API throughput as the number of updates in each response increases](10-botapi-updates.png)
+The table below uses zero fixture delay and the full multicohort **0.8.35** run against the Rust server. Units: median requests per second, higher is better.
 
-![Bot API throughput relative to GoyGram across the complete workload matrix](11-botapi-heatmap.png)
+| SDK | getMe (1 worker) | 50 updates (1 worker) | 50 updates (8 workers) |
+| --- | ---: | ---: | ---: |
+| GoyGram | 1,438 | 725 | 1,358 |
+| aiogram | 1,716 | 398 | 366 |
+| python-telegram-bot | 394 | 123 | 152 |
+| grammY | 510 | 502 | 571 |
+| Telegraf | 591 | 482 | 510 |
+| tgbot | 17,710 | 1,686 | 1,961 |
+| go-telegram/bot | 16,036 | — | — |
 
-### Go and C++ SDKs
-These are separate paired runs against GoyGram, restricted to operations both SDKs support.
+### GoyGram 0.8.36 direct mode
 
-| Scenario | GoyGram | go-telegram/bot |
+The default still honors proxies and `.netrc`. Set `GoyGram(bot_trust_env=False)` only for intentional direct connections. The faster path saves environment handling, not result validation.
+
+| GoyGram mode | getMe requests/s | Median getMe latency (ms) |
 | --- | ---: | ---: |
-| `getMe` · 1 worker · 0 ms | 1,239 | 4,210 |
-| Send HTML and keyboard · 8 workers · 0 ms | 1,508 | 582 |
+| GoyGram 0.8.35 | 987 | 0.77 |
+| GoyGram 0.8.36 | 802 | 0.88 |
+| GoyGram 0.8.36 / direct | 1,911 | 0.27 |
 
-![Bot API throughput for GoyGram and go-telegram/bot on shared operations](16-botapi-go.png)
+[Version and direct-mode checks](results/botapi-goygram-ab.json.gz).
 
-| Scenario | GoyGram | tgbot-cpp |
-| --- | ---: | ---: |
-| Send HTML and keyboard · 8 workers · 0 ms | 1,587 | 517 |
-| Fetch 50 updates · 8 workers · 0 ms | 1,341 | 355 |
+![Bot API throughput by response batch size](10-botapi-updates.png)
 
-![Bot API throughput for GoyGram and tgbot-cpp on shared operations](17-botapi-cpp.png)
+![Bot API throughput across all workloads](11-botapi-heatmap.png)
 
-Full tables: [Python and JS](results/botapi-summary.csv) · [Go](results/botapi-go-summary.csv) · [C++](results/botapi-cpp-summary.csv).
+### Go SDK
+
+Only operations supported by both libraries are shown in the paired view. The full table keeps Go next to the other SDKs for supported cases.
+
+![Go SDK Bot API throughput on shared methods](16-botapi-go.png)
+
+[All Bot API medians](results/botapi-summary.csv).
 
 ## HTML parsing and splitting
 
-Only matching output is compared. Version 0.8.35 was more than 5% faster in **23 of 24** cases. It was slower on a short Unicode link; the result is shown in both charts.
+### GoyGram version comparison
 
-| Case | 0.8.34 (µs) | 0.8.35 (µs) | Speed ratio |
-| --- | ---: | ---: | ---: |
-| html-parse/long-report | 941.45 | 5.50 | 171.31× |
-| html-split/rich-digest | 348.31 | 177.44 | 1.96× |
-| html-parse/unicode-link | 5.00 | 7.69 | 0.65× |
+The charts include slower scenarios as well as faster ones. The result of the Unicode-link case is not dropped. The donut counts test cases, not real traffic.
 
-![HTML parsing and splitting speed ratios versus 0.8.34 across all matched cases](08-html-workloads.png)
+![HTML parse and split ratios versus GoyGram 0.8.34](08-html-workloads.png)
 
-![Share of the 24 measured HTML cases that were faster, unchanged within 5%, or slower](09-html-outcomes.png)
+![Distribution of faster, similar and slower HTML test cases](09-html-outcomes.png)
 
-The chart counts test cases, not actual traffic. [Every HTML and application workload](results/workload-summary.csv).
+### Cross-language HTML entity parsing
+
+Five implementations across Python, TypeScript and Rust receive identical markup. The adapters check text and normalized entity types, UTF-16 offsets, lengths and link targets before any timing. Unsupported or non-equivalent outputs are recorded, not timed. Splitting is excluded from this chart since SDKs do not offer an equivalent method.
+
+39 verified library–workload pairs across 8 workloads. Selected fixture: `Plain ASCII` (median µs/call, lower is better).
+
+| Library | Language | Latency (µs) |
+| --- | ---: | ---: |
+| GoyGram 0.8.36 | Python | 0.20 |
+| Ferogram parsers 0.6.8 | Rust | 0.40 |
+| Teleproto 1.236.0 | TypeScript | 0.42 |
+| Telethon 1.46.0 | Python | 3.72 |
+| mtcute HTML 0.32.8 | TypeScript | 4.76 |
+
+![Comparable HTML entity parsing across libraries](21-html-cross-language.png)
+
+[HTML and application workloads](results/workload-summary.csv) · [Cross-language HTML samples](results/html-comparison.json).
 
 ## TL codec
 
-### Encoding and decoding throughput
-| Operation | Operations/s |
-| --- | ---: |
-| Serialize `messages.sendMessage` | 534,123 |
-| Decode a 60-byte message | 517,464 |
-| Encode a 356-byte update | 124,634 |
-| Decode a 356-byte update | 181,172 |
-| Decode update, then encode a pong | 109,429 |
-| Round-trip a 356-byte update | 72,543 |
-| AES-IGE encrypt and decrypt a 368-byte packet | 1,022,889 |
+### Original codec workloads
 
-![Throughput for TL encoding, decoding and round-trips](05-tl-codec.png)
+These GoyGram views preserve the earlier standalone format. They are not cross-language scores.
 
-### Update decode latency
-| Percentile | Latency (µs) |
-| --- | ---: |
-| p50 | 4.51 |
-| p95 | 4.81 |
-| p99 | 33.48 |
-| p99.9 | 189.06 |
+![Encoding and decoding throughput for GoyGram TL operations](05-tl-codec.png)
 
 ![Latency percentiles for decoding a 356-byte TL update](06-loads-latency.png)
 
+### Cross-language TL matrix
+
+Python, Rust and TypeScript libraries must produce the same allocated encoded bytes or correctly decode and round-trip the same reply. Serialization inputs are prepared outside the measurement; encoding allocates a fresh result. Native static types and Python objects are not interchangeable in production, even when bytes match.
+
+28 verified library–workload pairs across 7 workloads. Selected fixture: `long-message` (median µs/call, lower is better).
+
+| Library | Language | Latency (µs) |
+| --- | ---: | ---: |
+| Grammers 0.12.0 | Rust | 0.14 |
+| GoyGram 0.8.36 | Python/Rust | 1.61 |
+| Telethon 1.46.0 | Python | 1.98 |
+| Teleproto 1.236.0 | TypeScript | 17.64 |
+
+![TL encoding and decoding by implementation](19-tl-cross-language.png)
+
+[All TL samples](results/tl-comparison.json).
+
 ## Cryptography
 
-### AES-IGE throughput and latency
-Pyrogram uses the TgCrypto backend in this run. Its row measures the wrapper, not a separate cipher implementation. Telethon uses optional `cryptg` in this table; other backends are in the [full comparison](results/ige-matrix.json).
+### AES-IGE
 
-| Implementation | 256 B (MB/s) | 4 KiB (MB/s) | 64 KiB (MB/s) | 256 B (µs/call) |
-| --- | ---: | ---: | ---: | ---: |
-| GoyGram | 619.5 | 865.9 | 840.0 | 0.33 |
-| Telethon + cryptg | 326.4 | 542.4 | 595.2 | 0.75 |
-| TgCrypto | 116.1 | 139.9 | 146.0 | 2.19 |
-| Pyrogram + TgCrypto | 111.9 | 144.4 | 144.1 | 1.90 |
+The original encryption charts stay available. The expanded matrix adds direct Go and TypeScript libraries in separate rows and explicitly labels reused key schedules. Pyrogram delegates to its TgCrypto backend and is not an independent AES implementation. Each matrix row must agree on the same ciphertext digest and exact decryption output for the corresponding input. These are not transport timings.
 
-![AES-IGE throughput by library at 256 bytes, 4 KiB and 64 KiB](03-aes-ige-throughput.png)
+![Original AES-IGE throughput](03-aes-ige-throughput.png)
 
-![AES-IGE encryption latency for a 256-byte input](04-aes-ige-latency.png)
+![Original AES-IGE call latency](04-aes-ige-latency.png)
 
-### AES-GCM: vault and native implementations
+![Cross-language AES-IGE encryption](20-aes-ige-encrypt-matrix.png)
 
-| GoyGram vault operation, 4 KiB | Operations/s |
-| --- | ---: |
-| Encrypt | 216,360 |
-| Decrypt | 212,836 |
+![Cross-language AES-IGE decryption](22-aes-ige-decrypt-matrix.png)
 
-![GoyGram AES-GCM vault encryption and decryption throughput](07-aes-gcm-vault.png)
+[Complete IGE backend measurements](results/ige-matrix.json).
 
-Native comparisons distinguish fresh and reused cipher contexts. These are isolated crypto calls, not Telegram SDK timings. [All AES-GCM measurements](results/gcm-summary.csv).
+### AES-GCM
 
-![AES-GCM across C++, Go, Rust, Node.js and GoyGram, with context policies labeled separately](14-gcm-cross-language.png)
+Every case checks the known-answer vector and corrupt-tag behavior. Fresh and reused cipher contexts are separate categories. API-allocated outputs and Python boundary costs are part of the result; a reused native context is not the same API contract as a fresh Python call.
+
+![GoyGram vault AES-GCM throughput](07-aes-gcm-vault.png)
+
+![Cross-language AES-GCM and context reuse](14-gcm-cross-language.png)
+
+[All AES-GCM measurements](results/gcm-summary.csv).
 
 ## Cold imports and memory
 
-Fresh Python processes importing installed packages, not full client startup. RSS is the change in current resident memory before and after the import.
+Each measured package load runs in its own Python or Node.js process. Interpreter startup is outside the timer; the first package load is in it. Current RSS delta is measured directly through procfs. Rust and Go are statically linked in these tests and do not offer an equivalent runtime package import, so they are not assigned made-up rows.
 
-| Package | Import (ms) | RSS added (MiB) |
-| --- | ---: | ---: |
-| GoyGram | 66.7 | 12.7 |
-| python-telegram-bot | 146.3 | 21.0 |
-| Telethon | 342.7 | 51.3 |
-| Pyrogram | 473.9 | 36.9 |
-| aiogram | 2,746.5 | 147.3 |
+| Package | Runtime | Import (ms) | RSS delta (MiB) |
+| --- | ---: | ---: | ---: |
+| grammY | TypeScript | 32.6 | 6.1 |
+| Telegraf | TypeScript | 39.4 | 5.7 |
+| goygram | Python | 59.4 | 12.0 |
+| python-telegram-bot | Python | 136.0 | 20.2 |
+| Teleproto | TypeScript | 281.9 | 57.0 |
+| telethon | Python | 295.3 | 50.6 |
+| pyrogram | Python | 455.8 | 36.2 |
+| aiogram | Python | 2,679.3 | 146.6 |
 
-![Median cold Python import time by Telegram library](01-cold-import.png)
+![Fresh Python and Node package import time](01-cold-import.png)
 
-![Median resident memory added by importing each library](02-rss-memory.png)
+![Resident memory added by package imports](02-rss-memory.png)
 
-## Method
-
-- Pin libraries and schemas; use one client CPU and a separate fixture CPU for fresh MTProto. The Bot API runner keeps its server and clients on the same assigned CPU; persistent SDK processes record timing in their own runtime, outside orchestration IPC. No client runs concurrently with its comparators.
-- Alternate or shuffle implementation order with a fixed seed, do not issue unmeasured network requests to prime connections, compare medians across repeated runs, and keep raw timings. Bot API p95 is the median of each run's nearest-rank p95. Replications are on one shared cloud host, not a cloud fleet. Sub-5% deltas are not reliable wins here, and even larger deltas should be rerun on hardware relevant to your deployment.
-- Bot API SDKs produce different public representations. A validated Python object is more work than a dictionary, even when the same HTTP operation succeeds. Neither typed validation nor raw crypto throughput is proof of a faster complete application.
-- The IGE table explicitly names each backend. Telethon with optional `cryptg` and Telethon on OpenSSL are separate rows. Pyrogram's TgCrypto wrapper is not an independent AES implementation; both the legacy wrapper row and direct TgCrypto row are retained. Kurigram is installed in separate environments because it uses the same `pyrogram` import namespace; both its optional native module and its pure-Python fallback are reported.
-- The local DC is a small fixture, not an implementation of Telegram. It matches RPC responses to child message IDs, recognizes wrappers carrying independent calls, and applies the fixed delay to those requests concurrently. This avoids rewarding clients for not sending a container. Its permissive wrapper handling does not test ordered dependencies.
-- The fixture generates its own RSA key and verifies each new exchange. The benchmark clients receive only its public key as trust input, not an existing session. Each timed trial starts a new process, preventing DH-validation caches from priming the next trial. The DC uses the public DH group from the [Telegram protocol example](https://core.telegram.org/mtproto/samples-auth_key), not a saved session key. Local schema loading and Internet dependency resolution are outside the timer.
-- C++ OpenSSL, Go standard-library crypto, Rust `aes-gcm`, Node crypto and GoyGram's Python/Rust API are measured separately. The GoyGram GCM binding constructs its cipher per call and copies the result into Python bytes. Faster reused native contexts are a different API contract, not a shortcut that GoyGram exposes in this call. TDLib's public JSON API is not equivalent to raw MTProto method invocation and is not placed in that table.
+[All import and memory samples](results/legacy-import.json).
 
 ## Reproduce
 
-Linux, Python 3.13, Rust and a C/C++ compiler. Python development headers are required to build TgCrypto on Python builds without a wheel. Go 1.27.4 is used for the MTProto fixture. Node 24 is used for the JS SDKs. Versions are pinned in [requirements.txt](requirements.txt), the npm lock, Cargo locks and [environment metadata](results/environment.json). Use separate virtual environments for the 0.8.34 wheel and Kurigram. Choose available logical CPUs and run on an otherwise quiet host.
+Run from the repo root on Linux. Pin workers and servers to permitted CPUs on an otherwise quiet host. Local fixtures never connect to Telegram. Install Python 3.13, Node.js, and Go only to run their respective SDK adapters. Install Rust stable for the entire benchmark infrastructure.
 
-```bash
-python3.13 -m venv /tmp/goy35-bench
-P=/tmp/goy35-bench/bin/python
-"$P" -m pip install . -r benchmarks/requirements.txt
-python3.13 -m venv /tmp/goy34-bench
-P_OLD=/tmp/goy34-bench/bin/python
-"$P_OLD" -m pip install goygram==0.8.34
-npm ci --ignore-scripts --prefix benchmarks/mtproto
-benchmarks/mtproto/build.sh /tmp/goy-fixture
-CPU=0
-SERVER_CPU=1
-OUT=benchmarks/results
+1. Install exactly the Python and npm SDKs in [requirements.txt](requirements.txt) and [package-lock.json](mtproto/package-lock.json). Install the release under test in its own virtual environment; keep older versions in separate environments. Install the optional Python AES-GCM comparator in a separate environment with [its own requirements](native/rust/requirements.txt).
+2. Run `benchmarks/mtproto/build.sh /tmp/goy-fixture` to build the Rust DC, prepare a local pinned TL schema, and build the thin GTG Go adapters. The Git checkout and all dependency resolution finish before timing.
+3. Build `stand`, `renderer`, `html`, `tl/grammers`, `native/rust`, `mtproto/bot-stand`, and `mtproto/bot-stand/tgbot` with `cargo build --release --locked --manifest-path benchmarks/<crate>/Cargo.toml`. The [Grammers cold adapter](mtproto/cold/grammers/README.md) needs its mock identity patch before building.
+4. Build the thin Go adapters in `mtproto/go-botapi` and `mtproto/cold/gogram` and the Go AES-GCM worker in `native/aes_gcm.go`. See [example configs](config/) for eligible methods, pinned library versions, and worker arguments.
 
-taskset -c "$CPU" "$P" benchmarks/bench_import.py --runs 7 --json > "$OUT/legacy-import.json"
-taskset -c "$CPU" "$P" benchmarks/bench_crypto.py --runs 7 --json > "$OUT/legacy-crypto.json"
-taskset -c "$CPU" "$P" benchmarks/bench_codec.py --runs 7 --schema /tmp/goy-fixture --json > "$OUT/legacy-codec.json"
-taskset -c "$CPU" "$P_OLD" benchmarks/workloads.py --schema /tmp/goy-fixture --output "$OUT/workloads-0.8.34.json"
-taskset -c "$CPU" "$P" benchmarks/workloads.py --schema /tmp/goy-fixture --output "$OUT/workloads-0.8.35.json"
-taskset -c "$CPU" "$P" benchmarks/botapi_matrix.py --requests 30 --repeats 5 --output /tmp/goy-botapi.json --resume
-gzip -nc /tmp/goy-botapi.json > "$OUT/botapi.json.gz"
-
-"$P" benchmarks/mtproto/cold/matrix.py --server /tmp/goy-fixture/cold --schema /tmp/goy-fixture \
-    --python "$P" --client-cpu "$CPU" --server-cpu "$SERVER_CPU" --output "$OUT/mtproto.json.gz"
-
-g++ -std=c++17 -O3 benchmarks/native/aes_gcm.cpp -lcrypto -o /tmp/gcm-cpp
-go build -o /tmp/gcm-go benchmarks/native/aes_gcm.go
-cargo build --locked --release --manifest-path benchmarks/native/rust/Cargo.toml
-BENCH_ITERS=5000 BENCH_SAMPLES=7 taskset -c "$CPU" /tmp/gcm-cpp > "$OUT/gcm-cpp.json"
-BENCH_ITERS=5000 BENCH_SAMPLES=7 taskset -c "$CPU" /tmp/gcm-go > "$OUT/gcm-go.json"
-BENCH_ITERS=5000 BENCH_SAMPLES=7 taskset -c "$CPU" node benchmarks/native/aes_gcm.js > "$OUT/gcm-js.json"
-BENCH_ITERS=5000 BENCH_SAMPLES=7 taskset -c "$CPU" benchmarks/native/rust/target/release/goygram-bench-aes-gcm > "$OUT/gcm-rust.json"
-"$P" benchmarks/render.py
+```sh
+cargo run --release --locked --manifest-path benchmarks/stand/Cargo.toml -- cold /path/to/cold.json benchmarks/results/mtproto.json.gz
+cargo run --release --locked --manifest-path benchmarks/stand/Cargo.toml -- tl /path/to/tl.json benchmarks/results/tl-comparison.json
+cargo run --release --locked --manifest-path benchmarks/stand/Cargo.toml -- imports /path/to/imports.json benchmarks/results/legacy-import.json
+cargo run --release --locked --manifest-path benchmarks/stand/Cargo.toml -- ige /path/to/ige.json benchmarks/results/ige-matrix.json
+cargo run --release --locked --manifest-path benchmarks/stand/Cargo.toml -- samples /path/to/gcm.json benchmarks/results/gcm-cross-language.json
+cargo run --release --locked --manifest-path benchmarks/mtproto/bot-stand/Cargo.toml -- /path/to/botapi.json
+cargo run --release --locked --manifest-path benchmarks/renderer/Cargo.toml -- benchmarks/results benchmarks benchmarks/results
 ```
 
-See the [fresh-auth runner](mtproto/cold/README.md), [Telethon and Teleproto adapters](mtproto/cold/ADAPTERS.md), and [Grammers build](mtproto/cold/grammers/README.md). For all participants, pass repeated `--adapter NAME PROFILE_LIST JSON_COMMAND` options to the cold matrix. An example and the exact pinned commands are in [the matrix instructions](mtproto/cold/MATRIX.md). Separate Go and C++ Bot API cohorts compare only mutually supported methods in otherwise identical scenarios. For the detailed IGE matrix, run `ige_matrix.py` once in the main environment and with `--kurigram` in two isolated environments: `kurigram==2.2.28` alone, and with `kuricrypt==0.1.2`. Only merge rows with identical ciphertext hashes for each input size.
+To independently reproduce the original GoyGram-only application views, use `workloads.py` and `bench_codec.py` as local SDK workers with the published versions and the same prepared schema. The [published 0.8.35 snapshot](https://github.com/GoyGram/GoyGram/tree/v0.8.35/benchmarks) preserves old artifacts without moving its tag.

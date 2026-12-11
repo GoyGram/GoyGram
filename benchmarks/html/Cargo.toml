@@ -1,0 +1,11 @@
+[package]
+name = "goy-bench-html"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ferogram-parsers = "=0.6.8"
+ferogram-tl-types = {version = "=0.6.8", features=["tl-api"]}

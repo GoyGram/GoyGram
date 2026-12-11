@@ -1,0 +1,868 @@
+{
+  "results": [
+    {
+      "bytes": 256,
+      "implementation": "go_std",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        4577.4506,
+        981.1348,
+        1083.0376,
+        1153.599,
+        1044.7188,
+        922.4438,
+        843.0882
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 256,
+      "implementation": "go_std",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        901.983,
+        1079.7016,
+        969.4682,
+        868.5414,
+        813.3324,
+        964.9848,
+        1103.2996
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 256,
+      "implementation": "go_std",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        292.9036,
+        461.4416,
+        256.0036,
+        864.7948,
+        326.939,
+        288.5408,
+        238.1014
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 256,
+      "implementation": "go_std",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        276.3396,
+        265.981,
+        242.3296,
+        360.6724,
+        243.1582,
+        267.3626,
+        263.6858
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 4096,
+      "implementation": "go_std",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        5795.3226,
+        2985.4422,
+        2806.979,
+        4828.7604,
+        10184.5874,
+        3585.5312,
+        6704.0764
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 4096,
+      "implementation": "go_std",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        8157.3258,
+        7093.6482,
+        3139.1736,
+        2860.4812,
+        6994.7186,
+        9136.4618,
+        8500.5996
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 4096,
+      "implementation": "go_std",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        1884.395,
+        6458.2578,
+        4531.8656,
+        3380.8904,
+        2768.5684,
+        3641.6358,
+        3452.5432
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 4096,
+      "implementation": "go_std",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        1786.2206,
+        7053.0592,
+        2193.7576,
+        4733.2402,
+        2716.4676,
+        2123.4836,
+        3468.5132
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 65536,
+      "implementation": "go_std",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        51201.187,
+        47931.7684,
+        49558.5838,
+        30524.2306,
+        55440.061,
+        49486.0886,
+        55935.871
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 65536,
+      "implementation": "go_std",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        51764.1632,
+        54613.2694,
+        60575.3528,
+        44246.8534,
+        22811.8224,
+        23219.7732,
+        26307.5534
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 65536,
+      "implementation": "go_std",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        22412.9346,
+        33266.7288,
+        33877.0256,
+        64432.6114,
+        40907.9092,
+        34493.1442,
+        25473.1778
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 65536,
+      "implementation": "go_std",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        29356.1878,
+        46328.5756,
+        43497.7312,
+        35566.5658,
+        41138.8522,
+        28491.4782,
+        43769.1312
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 256,
+      "implementation": "node_crypto",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        25799.3752,
+        13121.0946,
+        11124.3738,
+        7865.182,
+        8623.8236,
+        7942.9226,
+        8655.987
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 256,
+      "implementation": "node_crypto",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        11022.3002,
+        5990.7376,
+        5247.8906,
+        4440.3686,
+        4150.3236,
+        4125.6418,
+        4979.6266
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 4096,
+      "implementation": "node_crypto",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        17896.4916,
+        10267.2192,
+        6989.0028,
+        7133.0014,
+        8281.3002,
+        16202.4176,
+        8267.9788
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 4096,
+      "implementation": "node_crypto",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        9909.5912,
+        6024.129,
+        10697.1362,
+        9862.44,
+        5431.6058,
+        6322.015,
+        12504.961
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 65536,
+      "implementation": "node_crypto",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        98627.565,
+        77274.9684,
+        61588.3372,
+        57629.9408,
+        67487.6608,
+        80576.238,
+        91627.8914
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 65536,
+      "implementation": "node_crypto",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        87698.6604,
+        88761.0388,
+        87516.5878,
+        69136.1718,
+        77907.7682,
+        53638.5014,
+        80314.2594
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 256,
+      "implementation": "rust_aes_gcm",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        641.443,
+        1044.3738,
+        602.2462,
+        777.0324,
+        440.1802,
+        849.8872,
+        945.6258
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 256,
+      "implementation": "rust_aes_gcm",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        761.7046,
+        461.8082,
+        457.8682,
+        1114.9854,
+        535.5864,
+        685.7898,
+        1286.9406
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 256,
+      "implementation": "rust_aes_gcm",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        256.9788,
+        460.1062,
+        281.9248,
+        832.2616,
+        270.0222,
+        667.4248,
+        253.363
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 256,
+      "implementation": "rust_aes_gcm",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        427.3148,
+        549.0466,
+        268.4724,
+        480.2404,
+        343.3916,
+        353.5792,
+        473.264
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 256,
+      "implementation": "rust_ring",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        731.3632,
+        707.1874,
+        718.6096,
+        1105.4648,
+        812.3333999999999,
+        668.8156,
+        807.3854
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 256,
+      "implementation": "rust_ring",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        708.5906,
+        679.653,
+        620.7872,
+        600.0068,
+        598.7086,
+        740.3884,
+        546.6324
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 256,
+      "implementation": "rust_ring",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        405.82200000000006,
+        208.3694,
+        280.4712,
+        652.21,
+        141.102,
+        150.084,
+        172.9808
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 256,
+      "implementation": "rust_ring",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        138.9068,
+        127.3772,
+        608.8596,
+        162.9056,
+        259.1338,
+        148.08,
+        659.7184
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 4096,
+      "implementation": "rust_aes_gcm",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        2303.7336,
+        2627.4894,
+        3211.328,
+        2807.173,
+        2817.4984,
+        2344.3342,
+        3003.1744
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 4096,
+      "implementation": "rust_aes_gcm",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        3143.63,
+        3351.8536,
+        4153.4826,
+        2963.987,
+        2380.8332,
+        2614.3264,
+        2323.2274
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 4096,
+      "implementation": "rust_aes_gcm",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        2354.237,
+        2928.9962,
+        1712.1778,
+        1910.0132,
+        1959.7698,
+        2367.139,
+        2360.2332
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 4096,
+      "implementation": "rust_aes_gcm",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        2205.1072,
+        2260.995,
+        2748.1338,
+        2351.3104,
+        2397.915,
+        2791.5888,
+        2399.874
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 4096,
+      "implementation": "rust_ring",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        1904.1912,
+        999.4872,
+        1868.5476,
+        902.1306,
+        1444.973,
+        1220.2184,
+        1749.317
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 4096,
+      "implementation": "rust_ring",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        1346.5652,
+        1508.2352,
+        1446.403,
+        1101.6332,
+        1020.5386,
+        1325.9796,
+        2311.4994
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 4096,
+      "implementation": "rust_ring",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        1021.2998,
+        1420.1208,
+        665.1632,
+        645.561,
+        647.0164,
+        631.88,
+        705.769
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 4096,
+      "implementation": "rust_ring",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        742.7494,
+        1897.7292,
+        649.4944,
+        949.518,
+        958.2558,
+        1355.58,
+        679.0076
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 65536,
+      "implementation": "rust_aes_gcm",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        41496.0348,
+        41832.8466,
+        36743.2884,
+        30525.335,
+        33375.9396,
+        45068.624,
+        44823.5212
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 65536,
+      "implementation": "rust_aes_gcm",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        59194.1936,
+        54207.8466,
+        54453.9512,
+        51668.774,
+        59458.4682,
+        58447.5256,
+        57813.5956
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 65536,
+      "implementation": "rust_aes_gcm",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        58220.5864,
+        76662.9046,
+        62759.4196,
+        66091.1368,
+        58268.3106,
+        56588.276,
+        53828.2274
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 65536,
+      "implementation": "rust_aes_gcm",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        55211.0836,
+        47317.0012,
+        37294.5338,
+        46992.1016,
+        46364.4002,
+        56773.3282,
+        48423.9366
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 65536,
+      "implementation": "rust_ring",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        18383.6312,
+        14896.1846,
+        15082.1482,
+        15802.203,
+        20235.3834,
+        25525.5038,
+        22705.3988
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 65536,
+      "implementation": "rust_ring",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        20285.756,
+        23662.007,
+        25751.5774,
+        22677.6438,
+        30367.2628,
+        24822.9798,
+        23583.34
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 65536,
+      "implementation": "rust_ring",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        22136.0858,
+        18137.1864,
+        15973.93,
+        24631.0,
+        21986.7658,
+        23632.9368,
+        24757.5246
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 65536,
+      "implementation": "rust_ring",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        21123.4836,
+        20541.9674,
+        17186.1476,
+        21164.3932,
+        22529.8988,
+        23372.8648,
+        19099.9416
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 256,
+      "implementation": "python_cryptography",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        3214.3636,
+        3505.507,
+        2145.6646,
+        2325.6506,
+        2196.6414,
+        2343.8438,
+        4261.3646
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 256,
+      "implementation": "python_cryptography",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        2426.5514,
+        2476.2008,
+        2298.5104,
+        2155.8974,
+        2113.5162,
+        1901.355,
+        2041.2356
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 256,
+      "implementation": "python_cryptography",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        4172.5102,
+        1154.945,
+        1178.8932,
+        2933.9272,
+        4862.7,
+        3189.4748,
+        3666.503
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 256,
+      "implementation": "python_cryptography",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        2367.9112,
+        1019.668,
+        1130.2498,
+        937.0102,
+        955.6022,
+        2081.3582,
+        3526.398
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 4096,
+      "implementation": "python_cryptography",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        6658.5408,
+        4714.5302,
+        6021.4404,
+        3279.6946,
+        3774.7286,
+        2418.0566,
+        5702.5896
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 4096,
+      "implementation": "python_cryptography",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        2993.7336,
+        1526.5204,
+        4385.4178,
+        4518.2902,
+        5052.4332,
+        4048.513,
+        5961.333
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 4096,
+      "implementation": "python_cryptography",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        1049.0824,
+        1439.2056,
+        1089.1062,
+        1227.9902,
+        1035.43,
+        1210.5914,
+        1066.1246
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 4096,
+      "implementation": "python_cryptography",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        1407.5556,
+        1098.9136,
+        1095.303,
+        949.224,
+        1202.5906,
+        970.6764,
+        1339.4686
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 65536,
+      "implementation": "python_cryptography",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        27465.2176,
+        17853.3856,
+        18420.9698,
+        19881.8396,
+        14534.6746,
+        21463.1936,
+        16499.286
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 65536,
+      "implementation": "python_cryptography",
+      "iterations": 5000,
+      "mode": "fresh",
+      "ns_per_op": [
+        15792.0526,
+        16144.214,
+        12602.4136,
+        9011.9324,
+        8603.5874,
+        8193.529,
+        9150.2798
+      ],
+      "operation": "decrypt"
+    },
+    {
+      "bytes": 65536,
+      "implementation": "python_cryptography",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        8085.8024,
+        8206.3082,
+        7827.4682,
+        9966.0846,
+        37624.8644,
+        7900.7914,
+        7626.8398
+      ],
+      "operation": "encrypt"
+    },
+    {
+      "bytes": 65536,
+      "implementation": "python_cryptography",
+      "iterations": 5000,
+      "mode": "reused",
+      "ns_per_op": [
+        8152.5374,
+        8109.4276,
+        7794.6272,
+        8099.7226,
+        8097.2292,
+        11330.3306,
+        11972.5044
+      ],
+      "operation": "decrypt"
+    }
+  ]
+}

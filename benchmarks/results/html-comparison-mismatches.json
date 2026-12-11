@@ -1,0 +1,7 @@
+[
+  {
+    "case": "URL with entities",
+    "library": "Ferogram parsers 0.6.8",
+    "reason": "different normalized output"
+  }
+]

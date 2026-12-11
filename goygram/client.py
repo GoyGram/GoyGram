@@ -417,6 +417,7 @@ class BotCfg:
     webhook_max_body: int = 1024 * 1024
     webhook_drop_pending_updates: bool = False
     offset_path: str | None = None
+    trust_env: bool = True
 
 
 @dataclass(frozen=True)
@@ -483,6 +484,7 @@ class AppCore:
                 webhook_max_body=cfg.bot.webhook_max_body,
                 webhook_drop_pending_updates=cfg.bot.webhook_drop_pending_updates,
                 offset_path=cfg.bot.offset_path,
+                trust_env=cfg.bot.trust_env,
             )
             self.api = BotAPI(self.bot)
         self.fsm = FSMEngine(backend=fsm_backend, on_change=fsm_on_change)
@@ -2412,6 +2414,8 @@ class GoyGram:
         webhook_drop_pending_updates: bool = False,
         bot_offset_path: str | None = None,
         intake: str = "auto",
+        *,
+        bot_trust_env: bool = True,
     ) -> None:
         if webhook_url is not None and bot_token is None:
             raise ValueError("webhook_url requires bot_token")
@@ -2427,6 +2431,7 @@ class GoyGram:
             webhook_max_body=webhook_max_body,
             webhook_drop_pending_updates=webhook_drop_pending_updates,
             offset_path=bot_offset_path,
+            trust_env=bot_trust_env,
         ) if bot_token is not None else None
         log = get_logger("goygram.dc")
         resolved_host = mt_host

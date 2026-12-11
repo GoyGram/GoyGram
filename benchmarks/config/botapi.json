@@ -1,0 +1,70 @@
+{
+  "output": "benchmarks/results/botapi.json",
+  "requests": 30,
+  "repeats": 5,
+  "resume": false,
+  "adapters": [
+    {
+      "name": "GoyGram",
+      "command": [
+        "/path/to/bench-venv/bin/python",
+        "benchmarks/mtproto/bot-stand/worker.py",
+        "GoyGram"
+      ]
+    },
+    {
+      "name": "aiogram",
+      "command": [
+        "/path/to/bench-venv/bin/python",
+        "benchmarks/mtproto/bot-stand/worker.py",
+        "aiogram"
+      ]
+    },
+    {
+      "name": "python-telegram-bot",
+      "command": [
+        "/path/to/bench-venv/bin/python",
+        "benchmarks/mtproto/bot-stand/worker.py",
+        "python-telegram-bot"
+      ]
+    },
+    {
+      "name": "grammY",
+      "command": [
+        "node",
+        "benchmarks/mtproto/botapi_node.cjs",
+        "grammY"
+      ]
+    },
+    {
+      "name": "Telegraf",
+      "command": [
+        "node",
+        "benchmarks/mtproto/botapi_node.cjs",
+        "Telegraf"
+      ]
+    },
+    {
+      "name": "tgbot",
+      "command": [
+        "/path/to/rustbot-benchmark"
+      ]
+    },
+    {
+      "name": "go-telegram/bot",
+      "command": [
+        "/path/to/go-botapi"
+      ],
+      "cases": [
+        "get-me",
+        "send-ascii",
+        "send-unicode",
+        "send-long",
+        "send-html-keyboard",
+        "edit-keyboard",
+        "answer-callback",
+        "delete"
+      ]
+    }
+  ]
+}

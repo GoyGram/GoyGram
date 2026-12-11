@@ -1,0 +1,12 @@
+[package]
+name = "goygram-bench-render"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+png = "0.18"
+fontdue = "0.9"
+serde_json = "1"
+flate2 = "1"
+csv = "1"

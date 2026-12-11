@@ -1,0 +1,15 @@
+{
+  "cpu": "6",
+  "baseline": "/tmp/goy-ige-python.json",
+  "workers": [
+    [
+      "/tmp/goy-fixture/gtg-ige"
+    ],
+    [
+      "env",
+      "NODE_PATH=benchmarks/mtproto/node_modules",
+      "node",
+      "benchmarks/native/ige-teleproto.cjs"
+    ]
+  ]
+}

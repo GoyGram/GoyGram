@@ -1,0 +1,155 @@
+{
+  "server": [
+    "/tmp/goy-fixture/cold"
+  ],
+  "client_cpu": "0",
+  "server_cpu": "1",
+  "repeats": 3,
+  "delays_ms": [
+    0,
+    20,
+    80
+  ],
+  "profiles": [
+    "ping",
+    "state",
+    "send",
+    "upload",
+    "dialog",
+    "file",
+    "batch"
+  ],
+  "adapters": [
+    {
+      "name": "GoyGram 0.8.36",
+      "command": [
+        "/path/to/bench-venv/bin/python",
+        "benchmarks/mtproto/cold/bench.py",
+        "{endpoint}",
+        "{profile}",
+        "/tmp/goy-fixture"
+      ],
+      "profiles": [
+        "ping",
+        "state",
+        "send",
+        "upload",
+        "dialog",
+        "file",
+        "batch"
+      ]
+    },
+    {
+      "name": "Grammers",
+      "command": [
+        "/path/to/g35-grammers-cold",
+        "{endpoint}",
+        "{profile}"
+      ],
+      "profiles": [
+        "ping",
+        "state",
+        "send",
+        "upload",
+        "dialog"
+      ]
+    },
+    {
+      "name": "GTG",
+      "command": [
+        "/tmp/goy-fixture/gtg-client",
+        "{endpoint}",
+        "{profile}"
+      ],
+      "profiles": [
+        "ping",
+        "state",
+        "send",
+        "upload",
+        "dialog",
+        "file",
+        "batch"
+      ]
+    },
+    {
+      "name": "Gogram",
+      "command": [
+        "/path/to/gogram-bench",
+        "{endpoint}",
+        "{profile}",
+        "1"
+      ],
+      "profiles": [
+        "state",
+        "send",
+        "upload",
+        "dialog",
+        "file",
+        "batch"
+      ]
+    },
+    {
+      "name": "Teleproto",
+      "command": [
+        "env",
+        "NODE_PATH=benchmarks/mtproto/node_modules",
+        "node",
+        "benchmarks/mtproto/cold/teleproto_cold.cjs",
+        "{endpoint}",
+        "{profile}",
+        "1"
+      ],
+      "profiles": [
+        "ping",
+        "state",
+        "send",
+        "upload",
+        "dialog",
+        "file",
+        "batch"
+      ]
+    },
+    {
+      "name": "Telethon / cryptg",
+      "command": [
+        "env",
+        "BENCH_CRYPTO=cryptg",
+        "/path/to/bench-venv/bin/python",
+        "benchmarks/mtproto/cold/telethon_cold.py",
+        "{endpoint}",
+        "{profile}",
+        "1"
+      ],
+      "profiles": [
+        "ping",
+        "state",
+        "send",
+        "upload",
+        "dialog",
+        "file",
+        "batch"
+      ]
+    },
+    {
+      "name": "Telethon / OpenSSL",
+      "command": [
+        "env",
+        "BENCH_CRYPTO=libssl",
+        "/path/to/bench-venv/bin/python",
+        "benchmarks/mtproto/cold/telethon_cold.py",
+        "{endpoint}",
+        "{profile}",
+        "1"
+      ],
+      "profiles": [
+        "ping",
+        "state",
+        "send",
+        "upload",
+        "dialog",
+        "file",
+        "batch"
+      ]
+    }
+  ]
+}

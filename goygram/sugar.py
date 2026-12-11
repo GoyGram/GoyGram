@@ -4,6 +4,7 @@ from __future__ import annotations
 import re as _re
 import importlib
 from html import unescape as _unescape
+from html.entities import html5 as _HTML5_ENTITIES
 from typing import Any, cast
 
 
@@ -324,8 +325,17 @@ def _u16n(s: str) -> int:
 
 
 def _utf16_fix(plain: str, ents: list[dict[str, Any]]) -> None:
+    if not ents or plain.isascii():
+        return
+    if len(ents) == 1:
+        entity = ents[0]
+        start = entity["offset"]
+        end = start + entity["length"]
+        entity["offset"] = _u16n(plain[:start]) if start else 0
+        entity["length"] = _u16n(plain[start:end])
+        return
     n = len(plain)
-    if not ents or n == _u16n(plain):
+    if n == _u16n(plain):
         return
     m = [0] * (n + 1)
     u = 0
@@ -594,12 +604,20 @@ def md_escape(text: str) -> str:
 _ATTR_ENTITY = _re.compile(r"&(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]+);")
 
 
-def _attrs(raw: str) -> dict[str, str]:
-    out: dict[str, str] = {}
-    for m in _ATTR_RE.finditer(raw):
-        raw_value = m.group(2) or m.group(3) or m.group(4) or ""
-        out[m.group(1).lower()] = _ATTR_ENTITY.sub(lambda match: _unescape(match.group()), raw_value) if "&" in raw_value else raw_value
-    return out
+def _unescape_attr_match(match: _re.Match[str]) -> str:
+    reference = match.group()
+    value = _HTML5_ENTITIES.get(reference[1:])
+    return value if value is not None else _unescape(reference)
+
+
+def _named_attr(raw: str, name: str, default: str = "") -> str:
+    if not raw:
+        return default
+    value = default
+    for match in _ATTR_RE.finditer(raw):
+        if match.group(1).lower() == name:
+            value = match.group(2) or match.group(3) or match.group(4) or ""
+    return _ATTR_ENTITY.sub(_unescape_attr_match, value) if "&" in value else value
 
 
 def _markup_id(raw: str, *, positive: bool = False) -> int | None:
@@ -627,6 +645,8 @@ def _finish_entities(plain: str, entities: list[dict[str, Any]]) -> list[dict[st
 
 
 def html_to_entities(html_src: str) -> tuple[str, list[dict[str, Any]]]:
+    if "<" not in html_src:
+        return _unescape(html_src), []
     out: list[str] = []
     ents: list[dict[str, Any]] = []
     stack: list[tuple[str, int, dict[str, Any]]] = []
@@ -674,15 +694,14 @@ def html_to_entities(html_src: str) -> tuple[str, list[dict[str, Any]]]:
             continue
         if pre is not None:
             if tag == "code":
-                language = _attrs(match.group(2)).get("class", "")
+                language = _named_attr(match.group(2), "class")
                 if language.startswith("language-"):
                     pre["language"] = language[9:]
             continue
         ent: dict[str, Any] = {}
         raw_attrs = match.group(2)
-        attrs = _attrs(raw_attrs) if raw_attrs else {}
         if tag == "a":
-            href = attrs.get("href", "")
+            href = _named_attr(raw_attrs, "href")
             if href.startswith("tg://user?id="):
                 value = _markup_id(href.removeprefix("tg://user?id="), positive=True)
                 if value is not None:
@@ -694,18 +713,18 @@ def html_to_entities(html_src: str) -> tuple[str, list[dict[str, Any]]]:
             elif href:
                 ent = {"_": "messageEntityTextUrl", "url": href}
         elif tag == "tg-emoji":
-            value = _markup_id(attrs.get("emoji-id", ""))
+            value = _markup_id(_named_attr(raw_attrs, "emoji-id"))
             if value is not None:
                 ent = {"_": "messageEntityCustomEmoji", "document_id": value}
-        elif tag == "span" and "tg-spoiler" in attrs.get("class", "").split():
+        elif tag == "span" and "tg-spoiler" in _named_attr(raw_attrs, "class").split():
             ent = {"_": "messageEntitySpoiler"}
         elif tag in _ENT_MAP:
             ent = {"_": _ENT_MAP[tag]}
             if tag == "pre":
-                language = attrs.get("class", "")
+                language = _named_attr(raw_attrs, "class")
                 ent["language"] = language[9:] if language.startswith("language-") else ""
                 pre = ent
-            elif tag == "blockquote" and attrs.get("expandable", "false").lower() != "false":
+            elif tag == "blockquote" and _named_attr(raw_attrs, "expandable", "false").lower() != "false":
                 ent["collapsed"] = True
         else:
             continue

@@ -4,4 +4,3 @@ pyrogram==2.0.106
 aiogram==3.34.0
 python-telegram-bot==22.8
 cryptg==0.6.1
-matplotlib==3.11.2

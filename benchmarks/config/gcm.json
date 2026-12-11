@@ -1,0 +1,31 @@
+{
+  "cpu": "6",
+  "workers": [
+    [
+      "env",
+      "BENCH_ITERS=5000",
+      "BENCH_SAMPLES=7",
+      "/tmp/gcm-go"
+    ],
+    [
+      "env",
+      "BENCH_ITERS=5000",
+      "BENCH_SAMPLES=7",
+      "node",
+      "benchmarks/native/aes_gcm.js"
+    ],
+    [
+      "env",
+      "BENCH_ITERS=5000",
+      "BENCH_SAMPLES=7",
+      "/path/to/g35-rust-aes-gcm"
+    ],
+    [
+      "env",
+      "BENCH_ITERS=5000",
+      "BENCH_SAMPLES=7",
+      "/path/to/crypto-venv/bin/python",
+      "benchmarks/native/rust/aes_gcm.py"
+    ]
+  ]
+}

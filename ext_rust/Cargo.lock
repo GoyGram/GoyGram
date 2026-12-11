@@ -159,7 +159,7 @@ dependencies = [
 
 [[package]]
 name = "goygram_ext"
-version = "0.8.35"
+version = "0.8.36"
 dependencies = [
  "aes",
  "aes-gcm",

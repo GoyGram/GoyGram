@@ -5,7 +5,6 @@ Each sample opens a new TCP Intermediate socket and performs a full fresh RSA/DH
 The binary uses generated TL types and does not download a schema. Dependency preparation and compilation are outside timed runs. No package or production library is modified or published. The adapter uses stock Sender on one connection through the handshake and first encrypted request. It omits concurrent batch: stock Sender serializes invocations and the pool performs extra initialization.
 
     sh stage-fixture-dependency.sh
-    python3 generate-fixture-payload.py
     cargo build --release --locked
     target/release/g35-grammers-cold "$ENDPOINT_JSON" ping
 

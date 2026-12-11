@@ -7,10 +7,9 @@
   "native_go": "1.24.6",
   "mtproto_go": "1.27.4",
   "rust": "1.100.1",
-  "cpp": "g++ 14.2.0",
   "openssl": "3.5.10",
   "application_source_before_release_version_bump": "cd4f0d970265d5fa80c452ed28d2decba8c6d7a2",
-  "candidate": "GoyGram 0.8.35 built from benchmark checkout",
+  "candidate": "GoyGram 0.8.36 built from the release code with installed native extension",
   "baseline": "GoyGram 0.8.34 installed from PyPI",
   "schema": {
     "layer": 236,
@@ -32,7 +31,13 @@
     "Telegraf": "4.16.3",
     "Grammers": "0.12.0",
     "go-telegram/bot": "1.31.1",
-    "tgbot-cpp": "1.14 (aa6d3fd2)"
+    "tgbot": "0.49.0",
+    "Gogram": "1.7.3",
+    "RustCrypto aes-gcm": "0.11.1",
+    "ring": "0.17.14",
+    "cryptography": "51.0.1",
+    "Ferogram parsers": "0.6.8",
+    "mtcute HTML parser": "0.32.8"
   },
   "fresh_mtproto": {
     "repeats": 3,
@@ -44,29 +49,38 @@
     "schema_network_in_timing": false,
     "preloaded_session": false,
     "client_cpu_server_cpu": {
-      "primary": [
-        0,
-        1
-      ],
-      "dialog_and_file": [
+      "matrix": [
         5,
         8
+      ],
+      "version_a_b": [
+        2,
+        7
       ]
     },
-    "public_dh_group": "Telegram protocol example, 2048-bit, g=3"
+    "public_dh_group": "Telegram protocol example, 2048-bit, g=3",
+    "fixture_language": "Rust",
+    "failures": "reported separately, no replacement"
   },
   "botapi": {
     "requests_per_sample": 30,
     "repeats": 5,
     "prewarmed_requests": 0,
     "client_and_server_cpu": {
-      "main": 3,
-      "go": 7,
-      "cpp": 7
-    }
+      "matrix": 3,
+      "version_a_b": 4
+    },
+    "fixture_language": "Rust"
   },
   "not_measured": {
-    "gotd/td": "v0.179.0 generated code did not fit this build environment",
-    "TDLib": "not the same public raw RPC contract"
+    "gotd/td": "v0.179.0 generated code did not fit this build environment"
+  },
+  "comparison_versions": {
+    "cold_mtproto": "0.8.36, with separate 0.8.35 vs 0.8.36 paired run",
+    "bot_api_matrix": "0.8.35; 0.8.36 and direct mode measured in a separate paired run",
+    "html_and_tl_codec": "0.8.36",
+    "imports": "0.8.35",
+    "legacy_crypto": "0.8.35",
+    "cross_language_crypto": "sources and output-mode labels in each worker"
   }
 }

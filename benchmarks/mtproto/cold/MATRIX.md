@@ -1,26 +1,9 @@
-# Reproduce the full fresh-session matrix
+# Full cold matrix
 
-Run from the repository root after building the fixture and installing the pinned npm and Python dependencies from the main benchmark guide. Use absolute paths for the virtual environment and fixture directory. Each adapter process handles exactly one fresh connection.
+Build the [Rust fixture](dc/README.md), compile the peer SDK workers, and copy [the example config](../../config/cold.json) to a working path. Set the absolute paths and choose allowed CPUs. Run the Rust orchestrator:
 
-```bash
-D="$PWD/benchmarks/mtproto/cold"
-P=/tmp/goy35-bench/bin/python
-FIX=/tmp/goy-fixture
-G="$D/grammers/target/release/g35-grammers-cold"
-(
-    cd "$D/grammers"
-    sh stage-fixture-dependency.sh
-    python3 generate-fixture-payload.py
-    cargo build --locked --release
-)
-
-every=ping,state,send,upload,batch,dialog,file
-"$P" "$D/matrix.py" --server "$FIX/cold" --schema "$FIX" --python "$P" \
-    --adapter 'Telethon / cryptg' "$every" "[\"env\",\"BENCH_CRYPTO=cryptg\",\"$P\",\"$D/telethon_cold.py\",\"{endpoint}\",\"{profile}\",\"1\"]" \
-    --adapter 'Telethon / OpenSSL' "$every" "[\"env\",\"BENCH_CRYPTO=libssl\",\"$P\",\"$D/telethon_cold.py\",\"{endpoint}\",\"{profile}\",\"1\"]" \
-    --adapter Teleproto "$every" "[\"node\",\"$D/teleproto_cold.cjs\",\"{endpoint}\",\"{profile}\",\"1\"]" \
-    --adapter Grammers ping,state,send,upload,dialog "[\"$G\",\"{endpoint}\",\"{profile}\"]" \
-    --delays 0 20 80 --repeats 3 --client-cpu 0 --server-cpu 1 --output /tmp/fresh-mtproto.json.gz
+```sh
+cargo run --release --locked --manifest-path benchmarks/stand/Cargo.toml -- cold cold.json /tmp/fresh-mtproto.json.gz
 ```
 
-The published trials use logical CPUs 0/1 for the first five profiles and 5/8 for `dialog` and `file`. Compare implementations *within* a workload. Grammers does not enter the concurrent batch or file profiles because its fixture-compatible public sender serializes raw calls. Do not substitute serial calls for a concurrent workload. Shape and timing assertions require the right reply, expected request count, and a genuinely generated key. Prepared local declarations are not a prepared session. This is transport-level client behavior, not a benchmark of login, client initialization, a Telegram account, or Telegram production servers.
+Each adapter receives only a local fixture address and generated public trust anchor, then negotiates its own session. For the same profile all participating libraries see the same payloads and delay. Connection topology can differ by SDK: for example, one library can reopen TCP after negotiation. The Rust fixture accepts that second socket only for the same freshly negotiated key and only once. Authentication failures are in the neighboring `*.failures.json`; they are not replaced by retries. Verify response counts before interpreting timing differences.

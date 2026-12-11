@@ -39,10 +39,13 @@ class BotNet:
         webhook_max_body: int = 1024 * 1024,
         webhook_drop_pending_updates: bool = False,
         offset_path: str | Path | None = None,
+        *,
+        trust_env: bool = True,
     ) -> None:
         self.token = token
         self.bus = bus
         self.timeout = timeout
+        self.trust_env = trust_env
         self.base = f"{base}/bot{token}"
         self.sess: Any | None = None
         if offset_path is None:
@@ -95,7 +98,7 @@ class BotNet:
         mod = self.mod()
         self.sess = mod.ClientSession(
             timeout=mod.ClientTimeout(total=self.timeout + 10),
-            trust_env=True,
+            trust_env=self.trust_env,
         )
 
     async def close(self) -> None:

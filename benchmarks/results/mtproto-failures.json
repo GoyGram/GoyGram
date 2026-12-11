@@ -1,0 +1,26 @@
+[
+  {
+    "accepted_calls": 0,
+    "client": "Gogram",
+    "delay_ms": 0,
+    "profile": "upload",
+    "reason": "worker exit or timeout",
+    "repeat": 0
+  },
+  {
+    "accepted_calls": 0,
+    "client": "Gogram",
+    "delay_ms": 0,
+    "profile": "batch",
+    "reason": "worker exit or timeout",
+    "repeat": 2
+  },
+  {
+    "accepted_calls": 0,
+    "client": "Gogram",
+    "delay_ms": 80,
+    "profile": "file",
+    "reason": "SDK rejected authentication nonce hash",
+    "repeat": 0
+  }
+]

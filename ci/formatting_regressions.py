@@ -9,6 +9,32 @@ class FormattingRegressions(unittest.TestCase):
         self.assertEqual(text, "🙂x")
         self.assertEqual(entities, [{"_": "messageEntityTextUrl", "url": "tg://resolve?domain=demo&note=a>b", "offset": 2, "length": 1}])
 
+    def test_short_unicode_link_has_decoded_url_and_utf16_length(self):
+        self.assertEqual(
+            html_to_entities('<a href="https://example.org/?ok=1&amp;sort=2">Résumé 🔔</a>'),
+            ("Résumé 🔔", [{
+                "_": "messageEntityTextUrl", "url": "https://example.org/?ok=1&sort=2", "offset": 0, "length": 9,
+            }]),
+        )
+
+    def test_duplicate_link_attribute_uses_last_and_does_not_decode_bare_ampersands(self):
+        self.assertEqual(
+            html_to_entities('🐍<a HREF="https://first.example" href="https://x.example/?x=a>b&notit;=1&next=2">🧑‍🍳 café </A>'),
+            ("🐍🧑‍🍳 café ", [{
+                "_": "messageEntityTextUrl", "url": "https://x.example/?x=a>b¬it;=1&next=2", "offset": 2, "length": 10,
+            }]),
+        )
+
+    def test_unpaired_surrogate_and_html_entities_preserve_utf16_offsets(self):
+        self.assertEqual(
+            html_to_entities("\ud800&#x1f514;<a href='u'>&#x10400;é</a>"),
+            ("\ud800🔔𐐀é", [{"_": "messageEntityTextUrl", "url": "u", "offset": 3, "length": 3}]),
+        )
+
+    def test_plain_text_and_unclosed_quoted_tag_keep_existing_behavior(self):
+        self.assertEqual(html_to_entities("a &lt; b &amp; 🔔"), ("a < b & 🔔", []))
+        self.assertEqual(html_to_entities('<a href="x>y>🔔 &amp;'), ('<a href="x>y>🔔 &', []))
+
     def test_blank_invalid_ids_do_not_abort_formatting(self):
         text, entities = html_to_entities('<tg-emoji emoji-id="oops">🙂</tg-emoji><a href="tg://user?id=no">user</a><b>x</b>')
         self.assertEqual(text, "🙂userx")

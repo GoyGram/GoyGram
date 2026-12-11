@@ -1,29 +1,28 @@
 [
   {
-    "implementation": "GoyGram / built-in",
-    "version": "0.8.35",
-    "operation": "encrypt",
     "bytes": 256,
     "ciphertext_sha256": "1ddf3dc56319059bac3bf8315e87912b3d2cf51eb64520bece1f6fd8ccf79dbc",
+    "implementation": "GoyGram / built-in",
     "iterations": 6793,
+    "median_ns": 391.9056381569263,
     "ns_per_op": [
       492.309583394671,
       329.82084498748713,
       391.9056381569263,
-      503.70027969969084,
+      503.7002796996909,
       324.726630354777,
       335.0712498159871,
       398.58619166789344
     ],
-    "median_ns": 391.9056381569263
+    "operation": "encrypt",
+    "version": "0.8.35"
   },
   {
-    "implementation": "GoyGram / built-in",
-    "version": "0.8.35",
-    "operation": "decrypt",
     "bytes": 256,
     "ciphertext_sha256": "1ddf3dc56319059bac3bf8315e87912b3d2cf51eb64520bece1f6fd8ccf79dbc",
+    "implementation": "GoyGram / built-in",
     "iterations": 15765,
+    "median_ns": 353.08924833491915,
     "ns_per_op": [
       395.7916270218839,
       317.4811290834126,
@@ -33,33 +32,33 @@
       328.3245797653029,
       342.20317158261975
     ],
-    "median_ns": 353.08924833491915
+    "operation": "decrypt",
+    "version": "0.8.35"
   },
   {
-    "implementation": "Telethon / cryptg",
-    "version": "1.46.0",
-    "operation": "encrypt",
     "bytes": 256,
     "ciphertext_sha256": "1ddf3dc56319059bac3bf8315e87912b3d2cf51eb64520bece1f6fd8ccf79dbc",
+    "implementation": "Telethon / cryptg",
     "iterations": 10644,
+    "median_ns": 684.8270387072529,
     "ns_per_op": [
       894.8077790304396,
       683.20697106351,
       794.4403419767004,
-      1003.7866403607667,
+      1003.7866403607668,
       613.8203682826005,
       649.728391582112,
       684.8270387072529
     ],
-    "median_ns": 684.8270387072529
+    "operation": "encrypt",
+    "version": "1.46.0"
   },
   {
-    "implementation": "Telethon / cryptg",
-    "version": "1.46.0",
-    "operation": "decrypt",
     "bytes": 256,
     "ciphertext_sha256": "1ddf3dc56319059bac3bf8315e87912b3d2cf51eb64520bece1f6fd8ccf79dbc",
+    "implementation": "Telethon / cryptg",
     "iterations": 27494,
+    "median_ns": 724.9358041754565,
     "ns_per_op": [
       715.8383283625518,
       607.8597875900197,
@@ -69,15 +68,15 @@
       759.9833054484615,
       724.9358041754565
     ],
-    "median_ns": 724.9358041754565
+    "operation": "decrypt",
+    "version": "1.46.0"
   },
   {
-    "implementation": "cryptg / direct",
-    "version": "0.6.1",
-    "operation": "encrypt",
     "bytes": 256,
     "ciphertext_sha256": "1ddf3dc56319059bac3bf8315e87912b3d2cf51eb64520bece1f6fd8ccf79dbc",
+    "implementation": "cryptg / direct",
     "iterations": 31789,
+    "median_ns": 655.389222687093,
     "ns_per_op": [
       625.1034320047816,
       631.201296045802,
@@ -87,15 +86,15 @@
       691.0448268268898,
       591.6962785869326
     ],
-    "median_ns": 655.389222687093
+    "operation": "encrypt",
+    "version": "0.6.1"
   },
   {
-    "implementation": "cryptg / direct",
-    "version": "0.6.1",
-    "operation": "decrypt",
     "bytes": 256,
     "ciphertext_sha256": "1ddf3dc56319059bac3bf8315e87912b3d2cf51eb64520bece1f6fd8ccf79dbc",
+    "implementation": "cryptg / direct",
     "iterations": 39817,
+    "median_ns": 667.33033628852,
     "ns_per_op": [
       635.5658889419092,
       779.394680664038,
@@ -105,15 +104,15 @@
       639.4148981590778,
       578.6274455634529
     ],
-    "median_ns": 667.33033628852
+    "operation": "decrypt",
+    "version": "0.6.1"
   },
   {
-    "implementation": "Pyrogram / TgCrypto",
-    "version": "2.0.106",
-    "operation": "encrypt",
     "bytes": 256,
     "ciphertext_sha256": "1ddf3dc56319059bac3bf8315e87912b3d2cf51eb64520bece1f6fd8ccf79dbc",
+    "implementation": "Pyrogram / TgCrypto",
     "iterations": 10438,
+    "median_ns": 2366.1968767963212,
     "ns_per_op": [
       2427.762023376126,
       3083.7203487258093,
@@ -123,15 +122,15 @@
       2160.2773519831385,
       2140.9197164207703
     ],
-    "median_ns": 2366.1968767963212
+    "operation": "encrypt",
+    "version": "2.0.106"
   },
   {
-    "implementation": "Pyrogram / TgCrypto",
-    "version": "2.0.106",
-    "operation": "decrypt",
     "bytes": 256,
     "ciphertext_sha256": "1ddf3dc56319059bac3bf8315e87912b3d2cf51eb64520bece1f6fd8ccf79dbc",
+    "implementation": "Pyrogram / TgCrypto",
     "iterations": 11082,
+    "median_ns": 2298.395055044216,
     "ns_per_op": [
       2625.8901822775674,
       2285.3208807074534,
@@ -141,15 +140,15 @@
       2257.6199242014077,
       2259.637881248872
     ],
-    "median_ns": 2298.395055044216
+    "operation": "decrypt",
+    "version": "2.0.106"
   },
   {
-    "implementation": "TgCrypto / direct",
-    "version": "1.2.5",
-    "operation": "encrypt",
     "bytes": 256,
     "ciphertext_sha256": "1ddf3dc56319059bac3bf8315e87912b3d2cf51eb64520bece1f6fd8ccf79dbc",
+    "implementation": "TgCrypto / direct",
     "iterations": 12934,
+    "median_ns": 2333.4058295964123,
     "ns_per_op": [
       2333.4058295964123,
       2183.03749806711,
@@ -159,15 +158,15 @@
       2223.420364929643,
       2306.705504870883
     ],
-    "median_ns": 2333.4058295964123
+    "operation": "encrypt",
+    "version": "1.2.5"
   },
   {
-    "implementation": "TgCrypto / direct",
-    "version": "1.2.5",
-    "operation": "decrypt",
     "bytes": 256,
     "ciphertext_sha256": "1ddf3dc56319059bac3bf8315e87912b3d2cf51eb64520bece1f6fd8ccf79dbc",
+    "implementation": "TgCrypto / direct",
     "iterations": 12722,
+    "median_ns": 2376.896006917151,
     "ns_per_op": [
       2898.006681339412,
       2376.896006917151,
@@ -177,15 +176,15 @@
       2243.1398365036944,
       2321.3865744379814
     ],
-    "median_ns": 2376.896006917151
+    "operation": "decrypt",
+    "version": "1.2.5"
   },
   {
-    "implementation": "Telethon / OpenSSL",
-    "version": "1.46.0",
-    "operation": "encrypt",
     "bytes": 256,
     "ciphertext_sha256": "1ddf3dc56319059bac3bf8315e87912b3d2cf51eb64520bece1f6fd8ccf79dbc",
+    "implementation": "Telethon / OpenSSL",
     "iterations": 579,
+    "median_ns": 38515.27633851468,
     "ns_per_op": [
       59261.157167530226,
       37133.80310880829,
@@ -195,15 +194,15 @@
       36060.31088082901,
       37211.30224525043
     ],
-    "median_ns": 38515.27633851468
+    "operation": "encrypt",
+    "version": "1.46.0"
   },
   {
-    "implementation": "Telethon / OpenSSL",
-    "version": "1.46.0",
-    "operation": "decrypt",
     "bytes": 256,
     "ciphertext_sha256": "1ddf3dc56319059bac3bf8315e87912b3d2cf51eb64520bece1f6fd8ccf79dbc",
+    "implementation": "Telethon / OpenSSL",
     "iterations": 589,
+    "median_ns": 42466.4584040747,
     "ns_per_op": [
       39324.45670628183,
       42481.57215619694,
@@ -213,15 +212,15 @@
       40235.89134125636,
       42400.32088285229
     ],
-    "median_ns": 42466.4584040747
+    "operation": "decrypt",
+    "version": "1.46.0"
   },
   {
-    "implementation": "GoyGram / built-in",
-    "version": "0.8.35",
-    "operation": "encrypt",
     "bytes": 4096,
     "ciphertext_sha256": "8bd72db2a2ff62ab61d2294f622eaaccde93b803e886e798e57cd06013429dc1",
+    "implementation": "GoyGram / built-in",
     "iterations": 7047,
+    "median_ns": 4887.460479636725,
     "ns_per_op": [
       4814.546047963672,
       5096.930324960977,
@@ -231,15 +230,15 @@
       4803.76486448134,
       4957.391514119484
     ],
-    "median_ns": 4887.460479636725
+    "operation": "encrypt",
+    "version": "0.8.35"
   },
   {
-    "implementation": "GoyGram / built-in",
-    "version": "0.8.35",
-    "operation": "decrypt",
     "bytes": 4096,
     "ciphertext_sha256": "8bd72db2a2ff62ab61d2294f622eaaccde93b803e886e798e57cd06013429dc1",
+    "implementation": "GoyGram / built-in",
     "iterations": 8060,
+    "median_ns": 4517.456947890819,
     "ns_per_op": [
       4677.2906947890815,
       4427.09094292804,
@@ -249,15 +248,15 @@
       6696.18064516129,
       4465.841439205955
     ],
-    "median_ns": 4517.456947890819
+    "operation": "decrypt",
+    "version": "0.8.35"
   },
   {
-    "implementation": "Telethon / cryptg",
-    "version": "1.46.0",
-    "operation": "encrypt",
     "bytes": 4096,
     "ciphertext_sha256": "8bd72db2a2ff62ab61d2294f622eaaccde93b803e886e798e57cd06013429dc1",
+    "implementation": "Telethon / cryptg",
     "iterations": 5380,
+    "median_ns": 7215.545910780669,
     "ns_per_op": [
       6490.044795539034,
       7160.160966542751,
@@ -267,15 +266,15 @@
       8031.403903345725,
       7828.959851301115
     ],
-    "median_ns": 7215.545910780669
+    "operation": "encrypt",
+    "version": "1.46.0"
   },
   {
-    "implementation": "Telethon / cryptg",
-    "version": "1.46.0",
-    "operation": "decrypt",
     "bytes": 4096,
     "ciphertext_sha256": "8bd72db2a2ff62ab61d2294f622eaaccde93b803e886e798e57cd06013429dc1",
+    "implementation": "Telethon / cryptg",
     "iterations": 5507,
+    "median_ns": 7610.524060286908,
     "ns_per_op": [
       7610.524060286908,
       7837.800617396041,
@@ -285,33 +284,33 @@
       8634.05266025059,
       7966.578354821137
     ],
-    "median_ns": 7610.524060286908
+    "operation": "decrypt",
+    "version": "1.46.0"
   },
   {
-    "implementation": "cryptg / direct",
-    "version": "0.6.1",
-    "operation": "encrypt",
     "bytes": 4096,
     "ciphertext_sha256": "8bd72db2a2ff62ab61d2294f622eaaccde93b803e886e798e57cd06013429dc1",
+    "implementation": "cryptg / direct",
     "iterations": 5920,
+    "median_ns": 6901.5565878378375,
     "ns_per_op": [
       6547.05777027027,
       6901.5565878378375,
       6853.462162162162,
       6958.186148648649,
-      7243.1523648648645,
+      7243.152364864864,
       6703.677364864865,
       7513.847128378378
     ],
-    "median_ns": 6901.5565878378375
+    "operation": "encrypt",
+    "version": "0.6.1"
   },
   {
-    "implementation": "cryptg / direct",
-    "version": "0.6.1",
-    "operation": "decrypt",
     "bytes": 4096,
     "ciphertext_sha256": "8bd72db2a2ff62ab61d2294f622eaaccde93b803e886e798e57cd06013429dc1",
+    "implementation": "cryptg / direct",
     "iterations": 5642,
+    "median_ns": 7177.263204537398,
     "ns_per_op": [
       6942.897022332506,
       9581.735023041474,
@@ -321,51 +320,51 @@
       8853.047678128323,
       9002.056185749734
     ],
-    "median_ns": 7177.263204537398
+    "operation": "decrypt",
+    "version": "0.6.1"
   },
   {
-    "implementation": "Pyrogram / TgCrypto",
-    "version": "2.0.106",
-    "operation": "encrypt",
     "bytes": 4096,
     "ciphertext_sha256": "8bd72db2a2ff62ab61d2294f622eaaccde93b803e886e798e57cd06013429dc1",
+    "implementation": "Pyrogram / TgCrypto",
     "iterations": 1441,
+    "median_ns": 29311.613462873003,
     "ns_per_op": [
       28344.46079111728,
       29311.613462873003,
       29053.65579458709,
       28587.47814018043,
-      29425.901457321306,
+      29425.901457321303,
       35776.941013185286,
       35970.47883414296
     ],
-    "median_ns": 29311.613462873003
+    "operation": "encrypt",
+    "version": "2.0.106"
   },
   {
-    "implementation": "Pyrogram / TgCrypto",
-    "version": "2.0.106",
-    "operation": "decrypt",
     "bytes": 4096,
     "ciphertext_sha256": "8bd72db2a2ff62ab61d2294f622eaaccde93b803e886e798e57cd06013429dc1",
+    "implementation": "Pyrogram / TgCrypto",
     "iterations": 1453,
+    "median_ns": 27472.55196145905,
     "ns_per_op": [
       26600.96765313145,
-      30264.906400550586,
+      30264.906400550582,
       27575.59532002753,
       26786.474191328285,
       27472.55196145905,
       31063.370956641433,
       26768.0240880936
     ],
-    "median_ns": 27472.55196145905
+    "operation": "decrypt",
+    "version": "2.0.106"
   },
   {
-    "implementation": "TgCrypto / direct",
-    "version": "1.2.5",
-    "operation": "encrypt",
     "bytes": 4096,
     "ciphertext_sha256": "8bd72db2a2ff62ab61d2294f622eaaccde93b803e886e798e57cd06013429dc1",
+    "implementation": "TgCrypto / direct",
     "iterations": 1450,
+    "median_ns": 29280.003448275864,
     "ns_per_op": [
       29157.14827586207,
       31948.95724137931,
@@ -375,15 +374,15 @@
       31215.512413793105,
       28412.291724137933
     ],
-    "median_ns": 29280.003448275864
+    "operation": "encrypt",
+    "version": "1.2.5"
   },
   {
-    "implementation": "TgCrypto / direct",
-    "version": "1.2.5",
-    "operation": "decrypt",
     "bytes": 4096,
     "ciphertext_sha256": "8bd72db2a2ff62ab61d2294f622eaaccde93b803e886e798e57cd06013429dc1",
+    "implementation": "TgCrypto / direct",
     "iterations": 1465,
+    "median_ns": 28680.11399317406,
     "ns_per_op": [
       27724.95290102389,
       35214.53924914676,
@@ -393,15 +392,15 @@
       28680.11399317406,
       28601.180887372015
     ],
-    "median_ns": 28680.11399317406
+    "operation": "decrypt",
+    "version": "1.2.5"
   },
   {
-    "implementation": "Telethon / OpenSSL",
-    "version": "1.46.0",
-    "operation": "encrypt",
     "bytes": 4096,
     "ciphertext_sha256": "8bd72db2a2ff62ab61d2294f622eaaccde93b803e886e798e57cd06013429dc1",
+    "implementation": "Telethon / OpenSSL",
     "iterations": 60,
+    "median_ns": 538534.0666666667,
     "ns_per_op": [
       494163.25,
       538534.0666666667,
@@ -411,15 +410,15 @@
       554321.7833333333,
       472610.9666666667
     ],
-    "median_ns": 538534.0666666667
+    "operation": "encrypt",
+    "version": "1.46.0"
   },
   {
-    "implementation": "Telethon / OpenSSL",
-    "version": "1.46.0",
-    "operation": "decrypt",
     "bytes": 4096,
     "ciphertext_sha256": "8bd72db2a2ff62ab61d2294f622eaaccde93b803e886e798e57cd06013429dc1",
+    "implementation": "Telethon / OpenSSL",
     "iterations": 67,
+    "median_ns": 561055.895522388,
     "ns_per_op": [
       542952.0298507463,
       561835.9104477612,
@@ -429,15 +428,15 @@
       523137.6119402985,
       536838.6865671641
     ],
-    "median_ns": 561055.895522388
+    "operation": "decrypt",
+    "version": "1.46.0"
   },
   {
-    "implementation": "GoyGram / built-in",
-    "version": "0.8.35",
-    "operation": "encrypt",
     "bytes": 65536,
     "ciphertext_sha256": "de95db220eecb4afd212054e3d093d9bbdbbf66d04037a1d40c681cb2cc95db6",
+    "implementation": "GoyGram / built-in",
     "iterations": 545,
+    "median_ns": 82270.95412844037,
     "ns_per_op": [
       85701.52293577982,
       75942.85137614679,
@@ -447,33 +446,33 @@
       80716.06055045871,
       83234.55412844037
     ],
-    "median_ns": 82270.95412844037
+    "operation": "encrypt",
+    "version": "0.8.35"
   },
   {
-    "implementation": "GoyGram / built-in",
-    "version": "0.8.35",
-    "operation": "decrypt",
     "bytes": 65536,
     "ciphertext_sha256": "de95db220eecb4afd212054e3d093d9bbdbbf66d04037a1d40c681cb2cc95db6",
+    "implementation": "GoyGram / built-in",
     "iterations": 552,
+    "median_ns": 83246.11413043478,
     "ns_per_op": [
       85594.96739130435,
       74188.75724637682,
       83733.87318840579,
       82404.01811594203,
-      99744.25905797101,
+      99744.259057971,
       83063.63405797101,
       83246.11413043478
     ],
-    "median_ns": 83246.11413043478
+    "operation": "decrypt",
+    "version": "0.8.35"
   },
   {
-    "implementation": "Telethon / cryptg",
-    "version": "1.46.0",
-    "operation": "encrypt",
     "bytes": 65536,
     "ciphertext_sha256": "de95db220eecb4afd212054e3d093d9bbdbbf66d04037a1d40c681cb2cc95db6",
+    "implementation": "Telethon / cryptg",
     "iterations": 375,
+    "median_ns": 123314.448,
     "ns_per_op": [
       123703.256,
       111221.592,
@@ -483,69 +482,69 @@
       123314.448,
       136731.66933333332
     ],
-    "median_ns": 123314.448
+    "operation": "encrypt",
+    "version": "1.46.0"
   },
   {
-    "implementation": "Telethon / cryptg",
-    "version": "1.46.0",
-    "operation": "decrypt",
     "bytes": 65536,
     "ciphertext_sha256": "de95db220eecb4afd212054e3d093d9bbdbbf66d04037a1d40c681cb2cc95db6",
+    "implementation": "Telethon / cryptg",
     "iterations": 366,
+    "median_ns": 129718.41530054645,
     "ns_per_op": [
       134955.368852459,
       118715.0218579235,
       116462.3169398907,
-      119665.64207650273,
+      119665.64207650271,
       129718.41530054645,
       135324.8005464481,
       138553.6174863388
     ],
-    "median_ns": 129718.41530054645
+    "operation": "decrypt",
+    "version": "1.46.0"
   },
   {
-    "implementation": "cryptg / direct",
-    "version": "0.6.1",
-    "operation": "encrypt",
     "bytes": 65536,
     "ciphertext_sha256": "de95db220eecb4afd212054e3d093d9bbdbbf66d04037a1d40c681cb2cc95db6",
+    "implementation": "cryptg / direct",
     "iterations": 382,
+    "median_ns": 123983.2277486911,
     "ns_per_op": [
       122220.09162303664,
       138281.43193717278,
       112066.88219895288,
       123983.2277486911,
-      127318.73036649215,
+      127318.73036649216,
       120839.82984293194,
       147169.1544502618
     ],
-    "median_ns": 123983.2277486911
+    "operation": "encrypt",
+    "version": "0.6.1"
   },
   {
-    "implementation": "cryptg / direct",
-    "version": "0.6.1",
-    "operation": "decrypt",
     "bytes": 65536,
     "ciphertext_sha256": "de95db220eecb4afd212054e3d093d9bbdbbf66d04037a1d40c681cb2cc95db6",
+    "implementation": "cryptg / direct",
     "iterations": 369,
+    "median_ns": 128114.9620596206,
     "ns_per_op": [
       116194.56910569106,
       143686.9864498645,
       128114.9620596206,
-      123805.62601626017,
+      123805.62601626015,
       117717.33604336044,
       130647.081300813,
       173706.21951219512
     ],
-    "median_ns": 128114.9620596206
+    "operation": "decrypt",
+    "version": "0.6.1"
   },
   {
-    "implementation": "Pyrogram / TgCrypto",
-    "version": "2.0.106",
-    "operation": "encrypt",
     "bytes": 65536,
     "ciphertext_sha256": "de95db220eecb4afd212054e3d093d9bbdbbf66d04037a1d40c681cb2cc95db6",
+    "implementation": "Pyrogram / TgCrypto",
     "iterations": 85,
+    "median_ns": 630671.1294117647,
     "ns_per_op": [
       503173.38823529414,
       683841.5176470588,
@@ -555,15 +554,15 @@
       690737.0823529412,
       618951.2470588235
     ],
-    "median_ns": 630671.1294117647
+    "operation": "encrypt",
+    "version": "2.0.106"
   },
   {
-    "implementation": "Pyrogram / TgCrypto",
-    "version": "2.0.106",
-    "operation": "decrypt",
     "bytes": 65536,
     "ciphertext_sha256": "de95db220eecb4afd212054e3d093d9bbdbbf66d04037a1d40c681cb2cc95db6",
+    "implementation": "Pyrogram / TgCrypto",
     "iterations": 78,
+    "median_ns": 626447.0641025641,
     "ns_per_op": [
       571715.2692307692,
       598811.7307692308,
@@ -573,15 +572,15 @@
       656223.5769230769,
       626447.0641025641
     ],
-    "median_ns": 626447.0641025641
+    "operation": "decrypt",
+    "version": "2.0.106"
   },
   {
-    "implementation": "TgCrypto / direct",
-    "version": "1.2.5",
-    "operation": "encrypt",
     "bytes": 65536,
     "ciphertext_sha256": "de95db220eecb4afd212054e3d093d9bbdbbf66d04037a1d40c681cb2cc95db6",
+    "implementation": "TgCrypto / direct",
     "iterations": 72,
+    "median_ns": 611309.9305555555,
     "ns_per_op": [
       566699.8333333334,
       591128.875,
@@ -591,15 +590,15 @@
       589536.8194444445,
       611309.9305555555
     ],
-    "median_ns": 611309.9305555555
+    "operation": "encrypt",
+    "version": "1.2.5"
   },
   {
-    "implementation": "TgCrypto / direct",
-    "version": "1.2.5",
-    "operation": "decrypt",
     "bytes": 65536,
     "ciphertext_sha256": "de95db220eecb4afd212054e3d093d9bbdbbf66d04037a1d40c681cb2cc95db6",
+    "implementation": "TgCrypto / direct",
     "iterations": 72,
+    "median_ns": 607093.375,
     "ns_per_op": [
       525221.75,
       605959.6944444445,
@@ -609,15 +608,15 @@
       606244.4027777778,
       610478.4722222222
     ],
-    "median_ns": 607093.375
+    "operation": "decrypt",
+    "version": "1.2.5"
   },
   {
-    "implementation": "Telethon / OpenSSL",
-    "version": "1.46.0",
-    "operation": "encrypt",
     "bytes": 65536,
     "ciphertext_sha256": "de95db220eecb4afd212054e3d093d9bbdbbf66d04037a1d40c681cb2cc95db6",
+    "implementation": "Telethon / OpenSSL",
     "iterations": 3,
+    "median_ns": 13885794.333333334,
     "ns_per_op": [
       11626743.0,
       10540374.333333334,
@@ -627,15 +626,15 @@
       13702154.333333334,
       14704795.0
     ],
-    "median_ns": 13885794.333333334
+    "operation": "encrypt",
+    "version": "1.46.0"
   },
   {
-    "implementation": "Telethon / OpenSSL",
-    "version": "1.46.0",
-    "operation": "decrypt",
     "bytes": 65536,
     "ciphertext_sha256": "de95db220eecb4afd212054e3d093d9bbdbbf66d04037a1d40c681cb2cc95db6",
+    "implementation": "Telethon / OpenSSL",
     "iterations": 3,
+    "median_ns": 16361069.0,
     "ns_per_op": [
       12272284.333333334,
       9047982.0,
@@ -645,15 +644,15 @@
       15024133.333333334,
       16450156.666666666
     ],
-    "median_ns": 16361069.0
+    "operation": "decrypt",
+    "version": "1.46.0"
   },
   {
-    "implementation": "Kurigram / kuricrypt",
-    "version": "2.2.28",
-    "operation": "encrypt",
     "bytes": 256,
     "ciphertext_sha256": "1ddf3dc56319059bac3bf8315e87912b3d2cf51eb64520bece1f6fd8ccf79dbc",
+    "implementation": "Kurigram / kuricrypt",
     "iterations": 3146,
+    "median_ns": 661.6137952956135,
     "ns_per_op": [
       658.6357279084552,
       556.5610298792117,
@@ -663,15 +662,15 @@
       1664.185950413223,
       1231.45263827082
     ],
-    "median_ns": 661.6137952956135
+    "operation": "encrypt",
+    "version": "2.2.28"
   },
   {
-    "implementation": "Kurigram / kuricrypt",
-    "version": "2.2.28",
-    "operation": "decrypt",
     "bytes": 256,
     "ciphertext_sha256": "1ddf3dc56319059bac3bf8315e87912b3d2cf51eb64520bece1f6fd8ccf79dbc",
+    "implementation": "Kurigram / kuricrypt",
     "iterations": 10732,
+    "median_ns": 738.0764070070816,
     "ns_per_op": [
       719.6331531867313,
       659.5158404770779,
@@ -681,15 +680,15 @@
       738.0764070070816,
       677.375698844577
     ],
-    "median_ns": 738.0764070070816
+    "operation": "decrypt",
+    "version": "2.2.28"
   },
   {
-    "implementation": "Kurigram / kuricrypt",
-    "version": "2.2.28",
-    "operation": "encrypt",
     "bytes": 4096,
     "ciphertext_sha256": "8bd72db2a2ff62ab61d2294f622eaaccde93b803e886e798e57cd06013429dc1",
+    "implementation": "Kurigram / kuricrypt",
     "iterations": 5094,
+    "median_ns": 6569.039850804868,
     "ns_per_op": [
       6433.627012171181,
       7008.810954063604,
@@ -699,15 +698,15 @@
       5772.648017275225,
       6774.256380054967
     ],
-    "median_ns": 6569.039850804868
+    "operation": "encrypt",
+    "version": "2.2.28"
   },
   {
-    "implementation": "Kurigram / kuricrypt",
-    "version": "2.2.28",
-    "operation": "decrypt",
     "bytes": 4096,
     "ciphertext_sha256": "8bd72db2a2ff62ab61d2294f622eaaccde93b803e886e798e57cd06013429dc1",
+    "implementation": "Kurigram / kuricrypt",
     "iterations": 6367,
+    "median_ns": 6423.686508559761,
     "ns_per_op": [
       7070.091251766923,
       5797.454688236218,
@@ -717,33 +716,33 @@
       5601.315847337835,
       5604.392335479818
     ],
-    "median_ns": 6423.686508559761
+    "operation": "decrypt",
+    "version": "2.2.28"
   },
   {
-    "implementation": "Kurigram / kuricrypt",
-    "version": "2.2.28",
-    "operation": "encrypt",
     "bytes": 65536,
     "ciphertext_sha256": "de95db220eecb4afd212054e3d093d9bbdbbf66d04037a1d40c681cb2cc95db6",
+    "implementation": "Kurigram / kuricrypt",
     "iterations": 450,
+    "median_ns": 95794.31777777776,
     "ns_per_op": [
-      95075.29777777777,
+      95075.29777777776,
       105938.73555555556,
       93723.4088888889,
-      95794.31777777777,
-      101134.78444444445,
+      95794.31777777776,
+      101134.78444444443,
       84090.08666666667,
-      97127.30888888889
+      97127.30888888887
     ],
-    "median_ns": 95794.31777777777
+    "operation": "encrypt",
+    "version": "2.2.28"
   },
   {
-    "implementation": "Kurigram / kuricrypt",
-    "version": "2.2.28",
-    "operation": "decrypt",
     "bytes": 65536,
     "ciphertext_sha256": "de95db220eecb4afd212054e3d093d9bbdbbf66d04037a1d40c681cb2cc95db6",
+    "implementation": "Kurigram / kuricrypt",
     "iterations": 459,
+    "median_ns": 89621.39869281046,
     "ns_per_op": [
       87796.11764705883,
       89354.16775599128,
@@ -751,35 +750,35 @@
       88444.36165577342,
       89621.39869281046,
       106051.36383442266,
-      91222.62745098039
+      91222.6274509804
     ],
-    "median_ns": 89621.39869281046
+    "operation": "decrypt",
+    "version": "2.2.28"
   },
   {
-    "implementation": "Kurigram / pyaes",
-    "version": "2.2.28",
-    "operation": "encrypt",
     "bytes": 256,
     "ciphertext_sha256": "1ddf3dc56319059bac3bf8315e87912b3d2cf51eb64520bece1f6fd8ccf79dbc",
+    "implementation": "Kurigram / pyaes",
     "iterations": 33,
+    "median_ns": 1207194.0,
     "ns_per_op": [
       1148035.8484848484,
       1147631.5757575757,
-      1263207.9696969697,
+      1263207.9696969695,
       1207194.0,
       1341964.8484848484,
       1114977.5454545454,
       1360774.6363636365
     ],
-    "median_ns": 1207194.0
+    "operation": "encrypt",
+    "version": "2.2.28"
   },
   {
-    "implementation": "Kurigram / pyaes",
-    "version": "2.2.28",
-    "operation": "decrypt",
     "bytes": 256,
     "ciphertext_sha256": "1ddf3dc56319059bac3bf8315e87912b3d2cf51eb64520bece1f6fd8ccf79dbc",
+    "implementation": "Kurigram / pyaes",
     "iterations": 26,
+    "median_ns": 1139342.8846153845,
     "ns_per_op": [
       1166939.3461538462,
       1068001.4615384615,
@@ -789,15 +788,15 @@
       1270185.8461538462,
       1152175.2692307692
     ],
-    "median_ns": 1139342.8846153845
+    "operation": "decrypt",
+    "version": "2.2.28"
   },
   {
-    "implementation": "Kurigram / pyaes",
-    "version": "2.2.28",
-    "operation": "encrypt",
     "bytes": 4096,
     "ciphertext_sha256": "8bd72db2a2ff62ab61d2294f622eaaccde93b803e886e798e57cd06013429dc1",
+    "implementation": "Kurigram / pyaes",
     "iterations": 1,
+    "median_ns": 17402009.0,
     "ns_per_op": [
       17402009.0,
       16229506.0,
@@ -807,15 +806,15 @@
       17296278.0,
       19733807.0
     ],
-    "median_ns": 17402009.0
+    "operation": "encrypt",
+    "version": "2.2.28"
   },
   {
-    "implementation": "Kurigram / pyaes",
-    "version": "2.2.28",
-    "operation": "decrypt",
     "bytes": 4096,
     "ciphertext_sha256": "8bd72db2a2ff62ab61d2294f622eaaccde93b803e886e798e57cd06013429dc1",
+    "implementation": "Kurigram / pyaes",
     "iterations": 1,
+    "median_ns": 16745532.0,
     "ns_per_op": [
       17817145.0,
       15954831.0,
@@ -825,15 +824,15 @@
       18085711.0,
       16745532.0
     ],
-    "median_ns": 16745532.0
+    "operation": "decrypt",
+    "version": "2.2.28"
   },
   {
-    "implementation": "Kurigram / pyaes",
-    "version": "2.2.28",
-    "operation": "encrypt",
     "bytes": 65536,
     "ciphertext_sha256": "de95db220eecb4afd212054e3d093d9bbdbbf66d04037a1d40c681cb2cc95db6",
+    "implementation": "Kurigram / pyaes",
     "iterations": 1,
+    "median_ns": 259242908.0,
     "ns_per_op": [
       245379093.0,
       208288226.0,
@@ -843,15 +842,15 @@
       259242908.0,
       264942752.0
     ],
-    "median_ns": 259242908.0
+    "operation": "encrypt",
+    "version": "2.2.28"
   },
   {
-    "implementation": "Kurigram / pyaes",
-    "version": "2.2.28",
-    "operation": "decrypt",
     "bytes": 65536,
     "ciphertext_sha256": "de95db220eecb4afd212054e3d093d9bbdbbf66d04037a1d40c681cb2cc95db6",
+    "implementation": "Kurigram / pyaes",
     "iterations": 1,
+    "median_ns": 190816639.0,
     "ns_per_op": [
       148021816.0,
       150291938.0,
@@ -861,6 +860,235 @@
       190816639.0,
       137281157.0
     ],
-    "median_ns": 190816639.0
+    "operation": "decrypt",
+    "version": "2.2.28"
+  },
+  {
+    "bytes": 256,
+    "ciphertext_sha256": "1ddf3dc56319059bac3bf8315e87912b3d2cf51eb64520bece1f6fd8ccf79dbc",
+    "implementation": "GTG / reused key",
+    "iterations": 2000,
+    "language": "Go",
+    "median_ns": 480.8825,
+    "ns_per_op": [
+      403.03,
+      560.658,
+      480.8825,
+      515.886,
+      280.4295,
+      396.06,
+      616.2575
+    ],
+    "operation": "encrypt",
+    "version": "a425eaf57"
+  },
+  {
+    "bytes": 256,
+    "ciphertext_sha256": "1ddf3dc56319059bac3bf8315e87912b3d2cf51eb64520bece1f6fd8ccf79dbc",
+    "implementation": "GTG / reused key",
+    "iterations": 2000,
+    "language": "Go",
+    "median_ns": 273.057,
+    "ns_per_op": [
+      374.905,
+      232.8115,
+      225.663,
+      273.057,
+      227.4885,
+      316.507,
+      401.2195
+    ],
+    "operation": "decrypt",
+    "version": "a425eaf57"
+  },
+  {
+    "bytes": 4096,
+    "ciphertext_sha256": "8bd72db2a2ff62ab61d2294f622eaaccde93b803e886e798e57cd06013429dc1",
+    "implementation": "GTG / reused key",
+    "iterations": 2000,
+    "language": "Go",
+    "median_ns": 4643.244,
+    "ns_per_op": [
+      5050.9385,
+      4958.2215,
+      4658.506,
+      4493.2005,
+      4099.8135,
+      4424.742,
+      4643.244
+    ],
+    "operation": "encrypt",
+    "version": "a425eaf57"
+  },
+  {
+    "bytes": 4096,
+    "ciphertext_sha256": "8bd72db2a2ff62ab61d2294f622eaaccde93b803e886e798e57cd06013429dc1",
+    "implementation": "GTG / reused key",
+    "iterations": 2000,
+    "language": "Go",
+    "median_ns": 4744.4375,
+    "ns_per_op": [
+      4653.634,
+      4619.621,
+      4744.4375,
+      5165.5925,
+      4945.983,
+      4974.8115,
+      4500.4845
+    ],
+    "operation": "decrypt",
+    "version": "a425eaf57"
+  },
+  {
+    "bytes": 65536,
+    "ciphertext_sha256": "de95db220eecb4afd212054e3d093d9bbdbbf66d04037a1d40c681cb2cc95db6",
+    "implementation": "GTG / reused key",
+    "iterations": 2000,
+    "language": "Go",
+    "median_ns": 70956.284,
+    "ns_per_op": [
+      72198.017,
+      69843.791,
+      73193.596,
+      69729.4765,
+      72967.069,
+      70956.284,
+      70195.6385
+    ],
+    "operation": "encrypt",
+    "version": "a425eaf57"
+  },
+  {
+    "bytes": 65536,
+    "ciphertext_sha256": "de95db220eecb4afd212054e3d093d9bbdbbf66d04037a1d40c681cb2cc95db6",
+    "implementation": "GTG / reused key",
+    "iterations": 2000,
+    "language": "Go",
+    "median_ns": 86227.226,
+    "ns_per_op": [
+      85409.0905,
+      85024.411,
+      83067.8085,
+      86227.226,
+      87065.5625,
+      110894.0555,
+      94513.611
+    ],
+    "operation": "decrypt",
+    "version": "a425eaf57"
+  },
+  {
+    "bytes": 256,
+    "ciphertext_sha256": "1ddf3dc56319059bac3bf8315e87912b3d2cf51eb64520bece1f6fd8ccf79dbc",
+    "implementation": "Teleproto / native reused key",
+    "iterations": 2000,
+    "language": "TypeScript",
+    "median_ns": 4032.848,
+    "ns_per_op": [
+      5358.341,
+      4032.848,
+      3000.716,
+      2541.7955,
+      5689.556,
+      6822.4675,
+      1857.201
+    ],
+    "operation": "encrypt",
+    "version": "1.236.0"
+  },
+  {
+    "bytes": 256,
+    "ciphertext_sha256": "1ddf3dc56319059bac3bf8315e87912b3d2cf51eb64520bece1f6fd8ccf79dbc",
+    "implementation": "Teleproto / native reused key",
+    "iterations": 2000,
+    "language": "TypeScript",
+    "median_ns": 2271.0605,
+    "ns_per_op": [
+      9170.365,
+      2271.0605,
+      1759.9555,
+      1756.1985,
+      2682.167,
+      6682.9115,
+      1286.6545
+    ],
+    "operation": "decrypt",
+    "version": "1.236.0"
+  },
+  {
+    "bytes": 4096,
+    "ciphertext_sha256": "8bd72db2a2ff62ab61d2294f622eaaccde93b803e886e798e57cd06013429dc1",
+    "implementation": "Teleproto / native reused key",
+    "iterations": 2000,
+    "language": "TypeScript",
+    "median_ns": 8096.7275,
+    "ns_per_op": [
+      8098.8225,
+      9272.275,
+      8096.7275,
+      16252.4145,
+      6343.8295,
+      5883.677,
+      7090.4295
+    ],
+    "operation": "encrypt",
+    "version": "1.236.0"
+  },
+  {
+    "bytes": 4096,
+    "ciphertext_sha256": "8bd72db2a2ff62ab61d2294f622eaaccde93b803e886e798e57cd06013429dc1",
+    "implementation": "Teleproto / native reused key",
+    "iterations": 2000,
+    "language": "TypeScript",
+    "median_ns": 6514.049,
+    "ns_per_op": [
+      8380.8355,
+      6332.881,
+      6425.1025,
+      6320.142,
+      6937.0995,
+      7669.744,
+      6514.049
+    ],
+    "operation": "decrypt",
+    "version": "1.236.0"
+  },
+  {
+    "bytes": 65536,
+    "ciphertext_sha256": "de95db220eecb4afd212054e3d093d9bbdbbf66d04037a1d40c681cb2cc95db6",
+    "implementation": "Teleproto / native reused key",
+    "iterations": 2000,
+    "language": "TypeScript",
+    "median_ns": 99536.3375,
+    "ns_per_op": [
+      162664.734,
+      107933.717,
+      99536.3375,
+      93144.238,
+      95585.8005,
+      115956.488,
+      94545.281
+    ],
+    "operation": "encrypt",
+    "version": "1.236.0"
+  },
+  {
+    "bytes": 65536,
+    "ciphertext_sha256": "de95db220eecb4afd212054e3d093d9bbdbbf66d04037a1d40c681cb2cc95db6",
+    "implementation": "Teleproto / native reused key",
+    "iterations": 2000,
+    "language": "TypeScript",
+    "median_ns": 93689.2435,
+    "ns_per_op": [
+      91160.5585,
+      96682.555,
+      94179.26,
+      93307.1655,
+      92892.732,
+      93689.2435,
+      96846.481
+    ],
+    "operation": "decrypt",
+    "version": "1.236.0"
   }
 ]

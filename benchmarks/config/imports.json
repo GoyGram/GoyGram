@@ -1,0 +1,89 @@
+{
+  "cpu": "6",
+  "repeats": 7,
+  "probes": [
+    {
+      "name": "goygram",
+      "language": "Python",
+      "command": [
+        "/path/to/bench-venv/bin/python",
+        "-P",
+        "benchmarks/imports/measure.py",
+        "goygram"
+      ]
+    },
+    {
+      "name": "telethon",
+      "language": "Python",
+      "command": [
+        "/path/to/bench-venv/bin/python",
+        "-P",
+        "benchmarks/imports/measure.py",
+        "telethon"
+      ]
+    },
+    {
+      "name": "aiogram",
+      "language": "Python",
+      "command": [
+        "/path/to/bench-venv/bin/python",
+        "-P",
+        "benchmarks/imports/measure.py",
+        "aiogram"
+      ]
+    },
+    {
+      "name": "pyrogram",
+      "language": "Python",
+      "command": [
+        "/path/to/bench-venv/bin/python",
+        "-P",
+        "benchmarks/imports/measure.py",
+        "pyrogram"
+      ]
+    },
+    {
+      "name": "python-telegram-bot",
+      "language": "Python",
+      "command": [
+        "/path/to/bench-venv/bin/python",
+        "-P",
+        "benchmarks/imports/measure.py",
+        "telegram"
+      ]
+    },
+    {
+      "name": "grammY",
+      "language": "TypeScript",
+      "command": [
+        "env",
+        "NODE_PATH=benchmarks/mtproto/node_modules",
+        "node",
+        "benchmarks/imports/measure.cjs",
+        "grammy"
+      ]
+    },
+    {
+      "name": "Telegraf",
+      "language": "TypeScript",
+      "command": [
+        "env",
+        "NODE_PATH=benchmarks/mtproto/node_modules",
+        "node",
+        "benchmarks/imports/measure.cjs",
+        "telegraf"
+      ]
+    },
+    {
+      "name": "Teleproto",
+      "language": "TypeScript",
+      "command": [
+        "env",
+        "NODE_PATH=benchmarks/mtproto/node_modules",
+        "node",
+        "benchmarks/imports/measure.cjs",
+        "teleproto"
+      ]
+    }
+  ]
+}

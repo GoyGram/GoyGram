@@ -4,7 +4,8 @@ use pyo3::types::{PyBytes, PyDict, PyInt, PyList, PyModule};
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::exceptions::PyValueError;
 use pyo3::ToPyObject;
-use aes_gcm::{Aes256Gcm, KeyInit, aead::{Aead, Payload}, Nonce};
+use aes_gcm::{aead::AeadInPlace, Aes256Gcm, KeyInit, Nonce, Tag};
+use zeroize::Zeroize;
 use serde::{Deserialize, Serialize};
 use serde_json;
 use std::cell::RefCell;
@@ -845,6 +846,8 @@ fn aes_ige_dec_raw(py: Python<'_>, data: &[u8], key: &Bound<'_, PyBytes>, iv: &[
     aes_ige_cached(py, data, key, iv, 0)
 }
 
+const GCM_TAG_LEN: usize = 16;
+
 #[pyfunction]
 fn aes_gcm_encrypt(py: Python<'_>, key: &[u8], nonce: &[u8], plaintext: &[u8], aad: &[u8]) -> PyResult<Py<PyBytes>> {
     let cipher = Aes256Gcm::new_from_slice(key)
@@ -852,10 +855,23 @@ fn aes_gcm_encrypt(py: Python<'_>, key: &[u8], nonce: &[u8], plaintext: &[u8], a
     if nonce.len() != 12 {
         return Err(PyValueError::new_err("AES-GCM nonce must be 12 bytes"));
     }
-    let n = Nonce::from_slice(nonce);
-    let ct = cipher.encrypt(n, Payload { msg: plaintext, aad })
-        .map_err(|e| PyRuntimeError::new_err(format!("AES-GCM encrypt error: {}", e)))?;
-    Ok(PyBytes::new_bound(py, &ct).unbind())
+    let size = plaintext.len().checked_add(GCM_TAG_LEN).filter(|&n| n <= isize::MAX as usize)
+        .ok_or_else(|| PyValueError::new_err("AES-GCM output is too large"))?;
+    let output = PyBytes::new_with(py, size, |output| {
+        let (body, tag) = output.split_at_mut(plaintext.len());
+        body.copy_from_slice(plaintext);
+        match cipher.encrypt_in_place_detached(Nonce::from_slice(nonce), aad, body) {
+            Ok(auth) => {
+                tag.copy_from_slice(&auth);
+                Ok(())
+            }
+            Err(e) => {
+                output.zeroize();
+                Err(PyRuntimeError::new_err(format!("AES-GCM encrypt error: {}", e)))
+            }
+        }
+    })?;
+    Ok(output.unbind())
 }
 
 #[pyfunction]
@@ -865,10 +881,18 @@ fn aes_gcm_decrypt(py: Python<'_>, key: &[u8], nonce: &[u8], ciphertext: &[u8], 
     if nonce.len() != 12 {
         return Err(PyValueError::new_err("AES-GCM nonce must be 12 bytes"));
     }
-    let n = Nonce::from_slice(nonce);
-    let pt = cipher.decrypt(n, Payload { msg: ciphertext, aad })
-        .map_err(|e| PyRuntimeError::new_err(format!("AES-GCM decrypt error: {}", e)))?;
-    Ok(PyBytes::new_bound(py, &pt).unbind())
+    let size = ciphertext.len().checked_sub(GCM_TAG_LEN)
+        .ok_or_else(|| PyRuntimeError::new_err("AES-GCM decrypt error: aead::Error"))?;
+    let (body, tag) = ciphertext.split_at(size);
+    let output = PyBytes::new_with(py, size, |output| {
+        output.copy_from_slice(body);
+        cipher.decrypt_in_place_detached(Nonce::from_slice(nonce), aad, output, Tag::from_slice(tag))
+            .map_err(|e| {
+                output.zeroize();
+                PyRuntimeError::new_err(format!("AES-GCM decrypt error: {}", e))
+            })
+    })?;
+    Ok(output.unbind())
 }
 
 #[pyfunction]

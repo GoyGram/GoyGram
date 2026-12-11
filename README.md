@@ -93,6 +93,8 @@ async def echo(msg):
 asyncio.run(app.run())
 ```
 
+If your Bot API connection is direct and does not use environment proxies or `.netrc` credentials, set `bot_trust_env=False` to skip those lookups on every request. The default remains `True`.
+
 ### Key features
 
 - **Ready**: `pip install goygram`. Python 3.13 and newer, with wheels for Linux, Windows, macOS and Android.
