@@ -30,25 +30,155 @@ A configured **20 ms** means the fixture sleeps 20 ms before a response, **not**
 - **Native crypto:** With an already constructed native cipher context, some direct C++, Go or Rust AES-GCM calls are faster. Look at the fresh-context rows before attributing the difference to the cipher implementation alone. GoyGram's Python API constructs a cipher and returns a new Python bytes object on every call.
 - **Fresh MTProto:** The cold exchange is the main GoyGram loss. A separate instrumented loopback run spent **1,446 ms of 1,609 ms** checking the DH prime and its subgroup prime in Python. Only total timings from uninstrumented samples are used in cross-library comparisons, and they include key negotiation for every library. At 20 ms per fixture reply, GoyGram took **1,728 ms** to the first message response versus **128 ms** for the fastest client in that case. For the 1 MiB transfer it was **1,691 ms vs 228 ms**, including the same fresh key exchange.
 
+## MTProto: fresh sessions
 
+Every measurement starts before opening the TCP connection, includes fresh RSA/Diffie–Hellman negotiation and ends with a verified reply. No stored session, warmup request or internet schema download. The fixture delays every server reply, including handshake replies. These are **median milliseconds**, lower is better. A dash means the implementation was not measured for that case.
 
-## Charts
+| Client | Connect + ping (0 ms) | First message (20 ms) | 1 MiB upload (20 ms) |
+| --- | ---: | ---: | ---: |
+| GoyGram 0.8.35 | 3,258 | 1,728 | 1,691 |
+| Grammers | 47 | 128 | — |
+| Telethon / cryptg | 176 | 167 | 228 |
+| Telethon / OpenSSL | 304 | 182 | 355 |
+| Teleproto | 349 | 297 | 323 |
+| GTG | 1,046 | 671 | 608 |
 
-| Original coverage | New views |
-| --- | --- |
-| [01 Cold imports](01-cold-import.png) | [08 HTML workloads: speedup dot plot](08-html-workloads.png) |
-| [02 RSS delta](02-rss-memory.png) | [09 HTML outcome breakdown](09-html-outcomes.png) |
-| [03 AES-IGE throughput](03-aes-ige-throughput.png) | [10 Bot API update-batch scaling](10-botapi-updates.png) |
-| [04 AES-IGE latency](04-aes-ige-latency.png) | [11 Bot API throughput heatmap](11-botapi-heatmap.png) |
-| [05 TL codec throughput](05-tl-codec.png) | [12 Fresh MTProto message](12-mtproto-first-send.png) |
-| [06 Realistic TL decode percentiles](06-loads-latency.png) | [13 Whole upload wall time](13-mtproto-file.png) |
-| [07 Vault AES-GCM](07-aes-gcm-vault.png) | [14 Cross-language AES-GCM](14-gcm-cross-language.png) |
-| | [15 Fresh MTProto key exchange](15-mtproto-cold.png) |
-| | [16 Go Bot API SDK](16-botapi-go.png) |
-| | [17 C++ Bot API SDK](17-botapi-cpp.png) |
-| | [18 Handshake versus total workload](18-fresh-handshake-and-workload.png) |
+### First message
+![Time to first message from a fresh MTProto connection at 0, 20 and 80 ms fixture delays](12-mtproto-first-send.png)
 
-The donut shows the share of the fixed HTML cases, not representative traffic share. No 3D perspective is used because it distorts slice proportions.
+### Multipart upload
+![Time to confirm eight 128 KiB parts, including fresh key exchange](13-mtproto-file.png)
+
+### Fresh key exchange and its share of the total
+The key exchange is the main bottleneck for GoyGram in these tests. In a separate instrumented run, Python’s DH prime checks took **1,446 ms of 1,609 ms**. That run is not used in the comparison charts.
+
+![Fresh MTProto connection, key exchange and verified ping at zero fixture delay](15-mtproto-cold.png)
+
+![Measured handshake time versus total cold workload time at zero fixture delay](18-fresh-handshake-and-workload.png)
+
+[All 21 scenarios and their timings](results/mtproto-summary.csv).
+
+## Bot API: HTTP requests
+
+Median requests per second on the same loopback fixture; higher is better. The first request of each batch is measured. SDKs may return different representations of the same verified payload: parsing typed objects isn’t the same work as returning dictionaries.
+
+| Scenario | GoyGram | aiogram | python-telegram-bot | grammY | Telegraf |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `getMe` · 1 worker · 0 ms | 1,060 | 2,262 | 587 | 267 | 308 |
+| Send Unicode · 1 worker · 0 ms | 1,101 | 1,201 | 533 | 383 | 371 |
+| Fetch 50 updates · 1 worker · 0 ms | 884 | 275 | 120 | 257 | 232 |
+| Fetch 100 updates · 1 worker · 0 ms | 711 | 250 | 98 | 318 | 274 |
+| Fetch 50 updates · 20 workers · 20 ms | 510 | 315 | 158 | 313 | 310 |
+
+### Update batch size and the full workload matrix
+![Bot API throughput as the number of updates in each response increases](10-botapi-updates.png)
+
+![Bot API throughput relative to GoyGram across the complete workload matrix](11-botapi-heatmap.png)
+
+### Go and C++ SDKs
+These are separate paired runs against GoyGram, restricted to operations both SDKs support.
+
+| Scenario | GoyGram | go-telegram/bot |
+| --- | ---: | ---: |
+| `getMe` · 1 worker · 0 ms | 1,239 | 4,210 |
+| Send HTML and keyboard · 8 workers · 0 ms | 1,508 | 582 |
+
+![Bot API throughput for GoyGram and go-telegram/bot on shared operations](16-botapi-go.png)
+
+| Scenario | GoyGram | tgbot-cpp |
+| --- | ---: | ---: |
+| Send HTML and keyboard · 8 workers · 0 ms | 1,587 | 517 |
+| Fetch 50 updates · 8 workers · 0 ms | 1,341 | 355 |
+
+![Bot API throughput for GoyGram and tgbot-cpp on shared operations](17-botapi-cpp.png)
+
+Full tables: [Python and JS](results/botapi-summary.csv) · [Go](results/botapi-go-summary.csv) · [C++](results/botapi-cpp-summary.csv).
+
+## HTML parsing and splitting
+
+Only matching output is compared. Version 0.8.35 was more than 5% faster in **23 of 24** cases. It was slower on a short Unicode link; the result is shown in both charts.
+
+| Case | 0.8.34 (µs) | 0.8.35 (µs) | Speed ratio |
+| --- | ---: | ---: | ---: |
+| html-parse/long-report | 941.45 | 5.50 | 171.31× |
+| html-split/rich-digest | 348.31 | 177.44 | 1.96× |
+| html-parse/unicode-link | 5.00 | 7.69 | 0.65× |
+
+![HTML parsing and splitting speed ratios versus 0.8.34 across all matched cases](08-html-workloads.png)
+
+![Share of the 24 measured HTML cases that were faster, unchanged within 5%, or slower](09-html-outcomes.png)
+
+The chart counts test cases, not actual traffic. [Every HTML and application workload](results/workload-summary.csv).
+
+## TL codec
+
+### Encoding and decoding throughput
+| Operation | Operations/s |
+| --- | ---: |
+| Serialize `messages.sendMessage` | 534,123 |
+| Decode a 60-byte message | 517,464 |
+| Encode a 356-byte update | 124,634 |
+| Decode a 356-byte update | 181,172 |
+| Decode update, then encode a pong | 109,429 |
+| Round-trip a 356-byte update | 72,543 |
+| AES-IGE encrypt and decrypt a 368-byte packet | 1,022,889 |
+
+![Throughput for TL encoding, decoding and round-trips](05-tl-codec.png)
+
+### Update decode latency
+| Percentile | Latency (µs) |
+| --- | ---: |
+| p50 | 4.51 |
+| p95 | 4.81 |
+| p99 | 33.48 |
+| p99.9 | 189.06 |
+
+![Latency percentiles for decoding a 356-byte TL update](06-loads-latency.png)
+
+## Cryptography
+
+### AES-IGE throughput and latency
+Pyrogram uses the TgCrypto backend in this run. Its row measures the wrapper, not a separate cipher implementation. Telethon uses optional `cryptg` in this table; other backends are in the [full comparison](results/ige-matrix.json).
+
+| Implementation | 256 B (MB/s) | 4 KiB (MB/s) | 64 KiB (MB/s) | 256 B (µs/call) |
+| --- | ---: | ---: | ---: | ---: |
+| GoyGram | 619.5 | 865.9 | 840.0 | 0.33 |
+| Telethon + cryptg | 326.4 | 542.4 | 595.2 | 0.75 |
+| TgCrypto | 116.1 | 139.9 | 146.0 | 2.19 |
+| Pyrogram + TgCrypto | 111.9 | 144.4 | 144.1 | 1.90 |
+
+![AES-IGE throughput by library at 256 bytes, 4 KiB and 64 KiB](03-aes-ige-throughput.png)
+
+![AES-IGE encryption latency for a 256-byte input](04-aes-ige-latency.png)
+
+### AES-GCM: vault and native implementations
+
+| GoyGram vault operation, 4 KiB | Operations/s |
+| --- | ---: |
+| Encrypt | 216,360 |
+| Decrypt | 212,836 |
+
+![GoyGram AES-GCM vault encryption and decryption throughput](07-aes-gcm-vault.png)
+
+Native comparisons distinguish fresh and reused cipher contexts. These are isolated crypto calls, not Telegram SDK timings. [All AES-GCM measurements](results/gcm-summary.csv).
+
+![AES-GCM across C++, Go, Rust, Node.js and GoyGram, with context policies labeled separately](14-gcm-cross-language.png)
+
+## Cold imports and memory
+
+Fresh Python processes importing installed packages, not full client startup. RSS is the change in current resident memory before and after the import.
+
+| Package | Import (ms) | RSS added (MiB) |
+| --- | ---: | ---: |
+| GoyGram | 66.7 | 12.7 |
+| python-telegram-bot | 146.3 | 21.0 |
+| Telethon | 342.7 | 51.3 |
+| Pyrogram | 473.9 | 36.9 |
+| aiogram | 2,746.5 | 147.3 |
+
+![Median cold Python import time by Telegram library](01-cold-import.png)
+
+![Median resident memory added by importing each library](02-rss-memory.png)
 
 ## Method
 
