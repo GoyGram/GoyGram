@@ -204,7 +204,7 @@ GoyGram uses the application's event loop and does not change it globally. On Li
 <!-- DOCUMENTATION -->
 ## Documentation
 
-[Optional Linux x86-64 AES-GCM assembly backend](docs/gcm-asm.md). Default builds are unchanged.
+[Automatic AES-GCM acceleration on supported Linux x86-64 CPUs](docs/gcm-asm.md).
 
 The rest of the library has its own pages:
 

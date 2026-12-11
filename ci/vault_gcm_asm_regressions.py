@@ -8,12 +8,18 @@ class BulkAESGCM(unittest.TestCase):
     def test_bulk_matches_existing_api_at_dispatch_boundary(self):
         key = bytes(range(32))
         aad = b"local GCM fixture"
-        with ext.AesGcmContext(key) as portable, ext.AesGcmContext(key, bulk=True) as bulk:
+        with (
+            ext.AesGcmContext(key, bulk=False) as portable,
+            ext.AesGcmContext(key) as automatic,
+            ext.AesGcmContext(key, bulk=True) as bulk,
+        ):
             for size in (0, 65535, 65536, 65537):
                 with self.subTest(size=size):
                     nonce = size.to_bytes(12, "big")
                     data = (bytes(range(256)) * ((size + 255) // 256))[:size]
                     sealed = portable.encrypt(nonce, data, aad)
+                    self.assertEqual(automatic.encrypt(nonce, data, aad), sealed)
+                    self.assertEqual(automatic.decrypt(nonce, sealed, aad), data)
                     self.assertEqual(bulk.encrypt(nonce, data, aad), sealed)
                     self.assertEqual(ext.aes_gcm_encrypt(key, nonce, data, aad), sealed)
                     self.assertEqual(bulk.decrypt(nonce, sealed, aad), data)

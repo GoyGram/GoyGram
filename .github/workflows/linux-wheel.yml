@@ -1,0 +1,50 @@
+name: Linux wheel compatibility
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ext_rust/**'
+      - 'goygram/security.py'
+      - 'goygram/ext.pyi'
+      - 'ci/check-wheels.py'
+      - 'ci/vault_gcm*'
+      - 'pyproject.toml'
+      - '.github/workflows/linux-wheel.yml'
+  pull_request:
+    paths:
+      - 'ext_rust/**'
+      - 'goygram/security.py'
+      - 'goygram/ext.pyi'
+      - 'ci/check-wheels.py'
+      - 'ci/vault_gcm*'
+      - 'pyproject.toml'
+      - '.github/workflows/linux-wheel.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  manylinux-x86-64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b
+        with:
+          target: x86_64-unknown-linux-gnu
+          manylinux: '2_34'
+          args: --release --locked --out d
+      - name: Check default wheel ABI, backend and vault behavior
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          python "$GITHUB_WORKSPACE/ci/check-wheels.py" "$GITHUB_WORKSPACE/d"
+          python -m pip install "$GITHUB_WORKSPACE"/d/*-cp313-abi3-manylinux_2_34_x86_64.whl
+          python -I -c 'from goygram import ext; compiled, available = ext._aes_gcm_asm_status(); assert compiled; print("CPU supports the accelerated backend:", available)'
+          python -m unittest discover -s "$GITHUB_WORKSPACE/ci" -p 'vault*_regressions.py'
+          python "$GITHUB_WORKSPACE/ci/vault_gcm_regressions.py"
+          python "$GITHUB_WORKSPACE/ci/vault_storage_regressions.py"

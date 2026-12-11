@@ -178,15 +178,15 @@ impl AesGcmContext {
 #[pymethods]
 impl AesGcmContext {
     #[new]
-    #[pyo3(signature = (key, *, bulk=false))]
-    fn new(key: &[u8], bulk: bool) -> PyResult<Self> {
+    #[pyo3(signature = (key, *, bulk=None))]
+    fn new(key: &[u8], bulk: Option<bool>) -> PyResult<Self> {
         #[cfg(all(
             feature = "gcm-asm",
             target_arch = "x86_64",
             target_os = "linux",
             target_env = "gnu"
         ))]
-        if let Some(cipher) = optional_asm(key, bulk)? {
+        if let Some(cipher) = optional_asm(key, bulk.unwrap_or(true))? {
             return Ok(Self {
                 cipher: Some(OwnedCipher::Asm(cipher)),
             });
@@ -290,8 +290,31 @@ fn aes_gcm_decrypt(
     )
 }
 
+#[pyfunction]
+fn _aes_gcm_asm_status() -> (bool, bool) {
+    #[cfg(all(
+        feature = "gcm-asm",
+        target_arch = "x86_64",
+        target_os = "linux",
+        target_env = "gnu"
+    ))]
+    {
+        (true, gcm_asm::available())
+    }
+    #[cfg(not(all(
+        feature = "gcm-asm",
+        target_arch = "x86_64",
+        target_os = "linux",
+        target_env = "gnu"
+    )))]
+    {
+        (false, false)
+    }
+}
+
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<AesGcmContext>()?;
+    m.add_function(wrap_pyfunction!(_aes_gcm_asm_status, m)?)?;
     m.add_function(wrap_pyfunction!(aes_gcm_encrypt, m)?)?;
     m.add_function(wrap_pyfunction!(aes_gcm_decrypt, m)?)?;
     Ok(())

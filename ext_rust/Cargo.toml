@@ -12,6 +12,7 @@ name = "goygram_ext"
 crate-type = ["cdylib"]
 
 [features]
+default = ["gcm-asm"]
 gcm-asm = ["dep:aws-lc-sys"]
 
 [dependencies]
