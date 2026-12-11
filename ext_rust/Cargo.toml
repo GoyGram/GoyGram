@@ -11,6 +11,9 @@ repository = "https://github.com/GoyGram/GoyGram"
 name = "goygram_ext"
 crate-type = ["cdylib"]
 
+[features]
+gcm-asm = ["dep:aws-lc-sys"]
+
 [dependencies]
 pyo3 = { version = "0.24", features = ["extension-module", "abi3", "abi3-py313"] }
 aes = { version = "0.8.4", features = ["zeroize"] }
@@ -25,6 +28,9 @@ hex = "0.4"
 zeroize = "1.8"
 crypto-bigint = { version = "=0.7.12", default-features = false, features = ["zeroize"] }
 getrandom = "0.4"
+
+[target.'cfg(all(target_arch = "x86_64", target_os = "linux", target_env = "gnu"))'.dependencies]
+aws-lc-sys = { version = "=0.47.0", default-features = false, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 pyo3 = { version = "0.24", features = ["generate-import-lib"] }

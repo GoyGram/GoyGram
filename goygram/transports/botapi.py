@@ -263,8 +263,13 @@ class BotNet:
         async with self._request_session().post(f"{self.base}/{m}", **body) as r:
             try:
                 raw: dict[str, Any] | None = None
-                if _botapi_decode_json is not None and r.status == 200 and r.headers.get("Content-Type") == "application/json":
-                    raw = _botapi_decode_json(await r.read())
+                if _botapi_decode_json is not None and r.status == 200:
+                    media_type = r.headers.get("Content-Type", "")
+                    if media_type == "application/json" or (
+                        media_type.partition(";")[0].strip().lower() == "application/json"
+                        and r.get_encoding() == "utf-8"
+                    ):
+                        raw = _botapi_decode_json(await r.read())
                 if raw is None:
                     raw = await r.json(content_type=None)
             except Exception:

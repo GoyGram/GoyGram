@@ -46,6 +46,8 @@ class BotJsonHTTPTests(unittest.IsolatedAsyncioTestCase):
     async def test_canonical_and_alternate_encodings_preserve_results(self):
         samples = {
             "getUpdates": ({"id": 123, "label": "🥷"}, "utf-8", "application/json"),
+            "getExplicitUtf8": ({"id": 789, "label": "café🥷"}, "utf-8", "application/json; charset=UTF-8"),
+            "getUtf8Bom": ({"id": 456, "label": "🥷"}, "utf-8-sig", "application/json; charset=utf-8-sig"),
             "getLegacy": ({"id": 124, "label": "café"}, "iso-8859-1", "application/json; charset=iso-8859-1"),
             "getFallback": ({"id": 1 << 100, "latitude": 1.25}, "utf-8", "application/json"),
         }
@@ -69,7 +71,7 @@ class BotJsonHTTPTests(unittest.IsolatedAsyncioTestCase):
                 with patch("goygram.transports.botapi._botapi_decode_json", wraps=botapi_decode_json) as decoder:
                     for name, (value, _, _) in samples.items():
                         self.assertEqual(await bot.req(name), value)
-                self.assertEqual(decoder.call_count, 2)
+                self.assertEqual(decoder.call_count, 3)
             finally:
                 await bot.close()
 

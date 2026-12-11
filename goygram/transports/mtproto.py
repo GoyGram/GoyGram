@@ -1,6 +1,6 @@
 # CopyLeft 2026 github.com/sepiol026-wq | telegram:@goymods. Licensed under AGPLv3.
 from __future__ import annotations
-import asyncio, hashlib, inspect, io, json, os, secrets, struct, tempfile, time, urllib.parse, logging
+import asyncio, hashlib, inspect, io, json, os, secrets, struct, time, logging
 from contextlib import suppress
 from hashlib import sha1
 from pathlib import Path
@@ -367,10 +367,12 @@ class MTNet:
         path = self.cursor_path
         if not self._cursor_dirty or path is None:
             return
+        from tempfile import NamedTemporaryFile
+
         temp_path: Path | None = None
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as handle:
+            with NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as handle:
                 temp_path = Path(handle.name)
                 json.dump(self.cursor, handle, separators=(",", ":"))
             os.chmod(temp_path, 0o600)
@@ -401,14 +403,16 @@ class MTNet:
             )
         if not raw:
             return None
-        p = urllib.parse.urlparse(raw)
+        from urllib.parse import unquote, urlparse
+
+        p = urlparse(raw)
         scheme = p.scheme.lower()
         if scheme not in {"socks5", "socks5h", "http"}:
             return None
         if not p.hostname or not p.port:
             return None
-        user = urllib.parse.unquote(p.username) if p.username else None
-        pwd = urllib.parse.unquote(p.password) if p.password else None
+        user = unquote(p.username) if p.username else None
+        pwd = unquote(p.password) if p.password else None
         return ProxyCfg(scheme, p.hostname, p.port, user, pwd)
 
     async def open_via_proxy(self, px:ProxyCfg)->tuple[asyncio.StreamReader, asyncio.StreamWriter]:
@@ -1952,9 +1956,11 @@ class MTNet:
         close_target = False
         temp_path: Path | None = None
         if isinstance(destination, (str, os.PathLike)):
+            from tempfile import NamedTemporaryFile
+
             target = Path(os.fsdecode(cast("str | os.PathLike[str] | os.PathLike[bytes]", destination)))
             target.parent.mkdir(parents=True, exist_ok=True)
-            handle = tempfile.NamedTemporaryFile(dir=target.parent, delete=False)
+            handle = NamedTemporaryFile(dir=target.parent, delete=False)
             temp_path = Path(handle.name)
             close_target = True
         else:

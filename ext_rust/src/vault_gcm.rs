@@ -8,6 +8,69 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 const NONCE_LEN: usize = 12;
 const TAG_LEN: usize = 16;
 
+#[cfg(all(
+    feature = "gcm-asm",
+    target_arch = "x86_64",
+    target_os = "linux",
+    target_env = "gnu"
+))]
+#[path = "vault_gcm_asm.rs"]
+mod gcm_asm;
+
+enum CipherRef<'a> {
+    Rust(&'a Aes256Gcm),
+    #[cfg(all(
+        feature = "gcm-asm",
+        target_arch = "x86_64",
+        target_os = "linux",
+        target_env = "gnu"
+    ))]
+    Asm(&'a gcm_asm::AsmCipher),
+}
+
+enum OwnedCipher {
+    Rust(Box<Aes256Gcm>),
+    #[cfg(all(
+        feature = "gcm-asm",
+        target_arch = "x86_64",
+        target_os = "linux",
+        target_env = "gnu"
+    ))]
+    Asm(gcm_asm::AsmCipher),
+}
+
+impl OwnedCipher {
+    fn as_ref(&self) -> CipherRef<'_> {
+        match self {
+            Self::Rust(cipher) => CipherRef::Rust(cipher),
+            #[cfg(all(
+                feature = "gcm-asm",
+                target_arch = "x86_64",
+                target_os = "linux",
+                target_env = "gnu"
+            ))]
+            Self::Asm(cipher) => CipherRef::Asm(cipher),
+        }
+    }
+}
+
+#[cfg(all(
+    feature = "gcm-asm",
+    target_arch = "x86_64",
+    target_os = "linux",
+    target_env = "gnu"
+))]
+fn optional_asm(key: &[u8], requested: bool) -> PyResult<Option<gcm_asm::AsmCipher>> {
+    if !requested || !gcm_asm::available() {
+        return Ok(None);
+    }
+    let key = <&[u8; 32]>::try_from(key)
+        .map_err(|_| PyRuntimeError::new_err("AES-GCM key error: Invalid Length"))?;
+    gcm_asm::AsmCipher::new(key)
+        .map(Some)
+        .map_err(|_| PyRuntimeError::new_err("AES-GCM key error: Invalid Length"))
+}
+
 fn new_cipher(key: &[u8]) -> PyResult<Aes256Gcm> {
     fn assert_zeroize_on_drop<T: ZeroizeOnDrop>() {}
     assert_zeroize_on_drop::<Aes256Gcm>();
@@ -22,13 +85,13 @@ fn nonce_bytes(nonce: &[u8]) -> PyResult<[u8; NONCE_LEN]> {
 }
 
 fn encrypt(
-    cipher: &Aes256Gcm,
+    cipher: CipherRef<'_>,
     py: Python<'_>,
     nonce: &[u8],
     plaintext: &[u8],
     aad: &[u8],
 ) -> PyResult<Py<PyBytes>> {
-    let nonce = Nonce::from(nonce_bytes(nonce)?);
+    let nonce = nonce_bytes(nonce)?;
     let size = plaintext
         .len()
         .checked_add(TAG_LEN)
@@ -36,61 +99,78 @@ fn encrypt(
         .ok_or_else(|| PyValueError::new_err("AES-GCM output is too large"))?;
     let output = PyBytes::new_with(py, size, |output| {
         let (body, tag) = output.split_at_mut(plaintext.len());
-        match bulk_crypto(py, plaintext.len(), || {
-            let buffer = InOutBuf::new(plaintext, body).expect("same length");
-            cipher.encrypt_inout_detached(&nonce, aad, buffer)
-        }) {
-            Ok(auth) => {
-                tag.copy_from_slice(&auth);
-                Ok(())
+        let result = bulk_crypto(py, plaintext.len(), || match cipher {
+            CipherRef::Rust(cipher) => {
+                let buffer = InOutBuf::new(plaintext, body).expect("same length");
+                cipher
+                    .encrypt_inout_detached(&Nonce::from(nonce), aad, buffer)
+                    .map(|auth| tag.copy_from_slice(&auth))
+                    .map_err(|_| ())
             }
-            Err(e) => {
-                output.zeroize();
-                Err(PyRuntimeError::new_err(format!(
-                    "AES-GCM encrypt error: {e}"
-                )))
-            }
-        }
+            #[cfg(all(
+                feature = "gcm-asm",
+                target_arch = "x86_64",
+                target_os = "linux",
+                target_env = "gnu"
+            ))]
+            CipherRef::Asm(cipher) => cipher.encrypt(&nonce, aad, plaintext, body, tag),
+        });
+        result.map_err(|_| {
+            output.zeroize();
+            PyRuntimeError::new_err("AES-GCM encrypt error: aead::Error")
+        })
     })?;
     Ok(output.unbind())
 }
 
 fn decrypt(
-    cipher: &Aes256Gcm,
+    cipher: CipherRef<'_>,
     py: Python<'_>,
     nonce: &[u8],
     ciphertext: &[u8],
     aad: &[u8],
 ) -> PyResult<Py<PyBytes>> {
-    let nonce = Nonce::from(nonce_bytes(nonce)?);
+    let nonce = nonce_bytes(nonce)?;
     let size = ciphertext
         .len()
         .checked_sub(TAG_LEN)
         .ok_or_else(|| PyRuntimeError::new_err("AES-GCM decrypt error: aead::Error"))?;
     let (body, tag) = ciphertext.split_at(size);
-    let tag = Tag::from(<[u8; TAG_LEN]>::try_from(tag).expect("fixed tag length"));
     let output = PyBytes::new_with(py, size, |output| {
-        bulk_crypto(py, size, || {
-            let buffer = InOutBuf::new(body, &mut *output).expect("same length");
-            cipher.decrypt_inout_detached(&nonce, aad, buffer, &tag)
+        let result = bulk_crypto(py, size, || match cipher {
+            CipherRef::Rust(cipher) => {
+                let tag = Tag::from(<[u8; TAG_LEN]>::try_from(tag).expect("fixed tag length"));
+                let buffer = InOutBuf::new(body, &mut *output).expect("same length");
+                cipher
+                    .decrypt_inout_detached(&Nonce::from(nonce), aad, buffer, &tag)
+                    .map_err(|_| ())
+            }
+            #[cfg(all(
+                feature = "gcm-asm",
+                target_arch = "x86_64",
+                target_os = "linux",
+                target_env = "gnu"
+            ))]
+            CipherRef::Asm(cipher) => cipher.decrypt(&nonce, aad, body, tag, &mut *output),
+        });
+        result.map_err(|_| {
+            output.zeroize();
+            PyRuntimeError::new_err("AES-GCM decrypt error: aead::Error")
         })
-            .map_err(|e| {
-                output.zeroize();
-                PyRuntimeError::new_err(format!("AES-GCM decrypt error: {e}"))
-            })
     })?;
     Ok(output.unbind())
 }
 
 #[pyclass(module = "goygram.ext")]
 struct AesGcmContext {
-    cipher: Option<Box<Aes256Gcm>>,
+    cipher: Option<OwnedCipher>,
 }
 
 impl AesGcmContext {
-    fn cipher(&self) -> PyResult<&Aes256Gcm> {
+    fn cipher(&self) -> PyResult<CipherRef<'_>> {
         self.cipher
-            .as_deref()
+            .as_ref()
+            .map(OwnedCipher::as_ref)
             .ok_or_else(|| PyRuntimeError::new_err("AES-GCM context is closed"))
     }
 }
@@ -98,9 +178,22 @@ impl AesGcmContext {
 #[pymethods]
 impl AesGcmContext {
     #[new]
-    fn new(key: &[u8]) -> PyResult<Self> {
+    #[pyo3(signature = (key, *, bulk=false))]
+    fn new(key: &[u8], bulk: bool) -> PyResult<Self> {
+        #[cfg(all(
+            feature = "gcm-asm",
+            target_arch = "x86_64",
+            target_os = "linux",
+            target_env = "gnu"
+        ))]
+        if let Some(cipher) = optional_asm(key, bulk)? {
+            return Ok(Self {
+                cipher: Some(OwnedCipher::Asm(cipher)),
+            });
+        }
+        let _ = bulk;
         Ok(Self {
-            cipher: Some(Box::new(new_cipher(key)?)),
+            cipher: Some(OwnedCipher::Rust(Box::new(new_cipher(key)?))),
         })
     }
 
@@ -151,7 +244,22 @@ fn aes_gcm_encrypt(
     plaintext: &[u8],
     aad: &[u8],
 ) -> PyResult<Py<PyBytes>> {
-    encrypt(&new_cipher(key)?, py, nonce, plaintext, aad)
+    #[cfg(all(
+        feature = "gcm-asm",
+        target_arch = "x86_64",
+        target_os = "linux",
+        target_env = "gnu"
+    ))]
+    if let Some(cipher) = optional_asm(key, gcm_asm::bulk(plaintext.len()))? {
+        return encrypt(CipherRef::Asm(&cipher), py, nonce, plaintext, aad);
+    }
+    encrypt(
+        CipherRef::Rust(&new_cipher(key)?),
+        py,
+        nonce,
+        plaintext,
+        aad,
+    )
 }
 
 #[pyfunction]
@@ -162,7 +270,24 @@ fn aes_gcm_decrypt(
     ciphertext: &[u8],
     aad: &[u8],
 ) -> PyResult<Py<PyBytes>> {
-    decrypt(&new_cipher(key)?, py, nonce, ciphertext, aad)
+    #[cfg(all(
+        feature = "gcm-asm",
+        target_arch = "x86_64",
+        target_os = "linux",
+        target_env = "gnu"
+    ))]
+    if let Some(cipher) =
+        optional_asm(key, gcm_asm::bulk(ciphertext.len().saturating_sub(TAG_LEN)))?
+    {
+        return decrypt(CipherRef::Asm(&cipher), py, nonce, ciphertext, aad);
+    }
+    decrypt(
+        CipherRef::Rust(&new_cipher(key)?),
+        py,
+        nonce,
+        ciphertext,
+        aad,
+    )
 }
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

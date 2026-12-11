@@ -5,7 +5,6 @@ import json
 import logging
 import os
 import re
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -83,8 +82,10 @@ def cached_schema_layer() -> int | None:
 
 
 def _atomic_write(path: Path, text: str) -> None:
+    from tempfile import NamedTemporaryFile
+
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w", dir=CACHE_DIR, delete=False) as handle:
+    with NamedTemporaryFile(mode="w", dir=CACHE_DIR, delete=False) as handle:
         handle.write(text)
         temp_path = Path(handle.name)
     os.replace(temp_path, path)

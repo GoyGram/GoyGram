@@ -1,6 +1,6 @@
 // CopyLeft 2026 github.com/sepiol026-wq | telegram:@goymods. Licensed under AGPLv3.
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict, PyInt, PyList, PyModule};
+use pyo3::types::{PyBytes, PyDict, PyInt, PyList, PyModule, PyString};
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::exceptions::PyValueError;
 use pyo3::ToPyObject;
@@ -157,10 +157,6 @@ fn schema_info(py: Python<'_>) -> PyResult<PyObject> {
     }
 }
 
-fn get_ctor_by_cid(cid: u32) -> Option<(Arc<str>, Arc<TlConstructor>)> {
-    schema_arc()?.by_cid.get(&cid).cloned()
-}
-
 fn read_u32(data: &[u8], pos: &mut usize) -> Result<u32, String> {
     let end = match pos.checked_add(4) {
         Some(e) => e,
@@ -207,7 +203,7 @@ fn read_f64(data: &[u8], pos: &mut usize) -> Result<f64, String> {
     Ok(f64::from_le_bytes(buf))
 }
 
-fn read_bytes(data: &[u8], pos: &mut usize, len: usize) -> Result<Vec<u8>, String> {
+fn read_bytes<'a>(data: &'a [u8], pos: &mut usize, len: usize) -> Result<&'a [u8], String> {
     let end = match pos.checked_add(len) {
         Some(e) => e,
         None => return Err("unexpected eof".to_string()),
@@ -215,7 +211,7 @@ fn read_bytes(data: &[u8], pos: &mut usize, len: usize) -> Result<Vec<u8>, Strin
     if end > data.len() {
         return Err("unexpected eof".to_string());
     }
-    let v = data[*pos..end].to_vec();
+    let v = &data[*pos..end];
     *pos = end;
     Ok(v)
 }
@@ -235,7 +231,7 @@ fn skip_padding(data: &[u8], pos: &mut usize, padding: usize) -> Result<(), Stri
     Ok(())
 }
 
-fn read_tl_string(data: &[u8], pos: &mut usize) -> Result<String, String> {
+fn read_tl_string<'a>(data: &'a [u8], pos: &mut usize) -> Result<&'a str, String> {
     if *pos >= data.len() {
         return Err("unexpected eof".to_string());
     }
@@ -257,10 +253,10 @@ fn read_tl_string(data: &[u8], pos: &mut usize) -> Result<String, String> {
     let header = 1 + if len <= 253 { 0 } else { 3 };
     let padding = (4 - ((header + str_len) % 4)) % 4;
     skip_padding(data, pos, padding)?;
-    String::from_utf8(raw).map_err(|e| format!("utf8: {}", e))
+    std::str::from_utf8(raw).map_err(|e| format!("utf8: {}", e))
 }
 
-fn read_tl_bytes_raw(data: &[u8], pos: &mut usize) -> Result<Vec<u8>, String> {
+fn read_tl_bytes_raw<'a>(data: &'a [u8], pos: &mut usize) -> Result<&'a [u8], String> {
     if *pos >= data.len() {
         return Err("unexpected eof".to_string());
     }
@@ -285,18 +281,49 @@ fn read_tl_bytes_raw(data: &[u8], pos: &mut usize) -> Result<Vec<u8>, String> {
     Ok(raw)
 }
 
-fn read_field_value(py: Python<'_>, data: &[u8], pos: &mut usize, f: &TlFieldDef) -> PyResult<PyObject> {
+type FieldKey<'schema, 'py> = Option<(&'schema str, Bound<'py, PyString>)>;
+
+struct FieldKeys<'schema, 'py> {
+    entries: Option<Box<[FieldKey<'schema, 'py>; 64]>>,
+}
+
+impl<'schema, 'py> FieldKeys<'schema, 'py> {
+    fn repeated_objects(&mut self, count: usize) {
+        if count >= 8 && self.entries.is_none() {
+            self.entries = Some(Box::new(std::array::from_fn(|_| None)));
+        }
+    }
+
+    fn insert<V: IntoPyObject<'py>>(&mut self, obj: &Bound<'py, PyDict>, name: &'schema str, value: V) -> PyResult<()> {
+        let Some(entries) = self.entries.as_mut() else {
+            return obj.set_item(name, value);
+        };
+        let hash = name.as_ptr() as usize;
+        let entry = &mut entries[((hash >> 4) ^ (hash >> 10)) & 63];
+        if let Some((prior, key)) = entry {
+            if *prior == name {
+                return obj.set_item(&*key, value);
+            }
+        }
+        let key = PyString::new(obj.py(), name);
+        obj.set_item(&key, value)?;
+        *entry = Some((name, key));
+        Ok(())
+    }
+}
+
+fn read_field_value<'schema, 'py>(py: Python<'py>, schema: Option<&'schema Schema>, keys: &mut FieldKeys<'schema, 'py>, data: &[u8], pos: &mut usize, f: &TlFieldDef) -> PyResult<PyObject> {
     match f.ftype.as_str() {
         "#" => Ok(read_u32(data, pos).map_err(PyValueError::new_err)?.to_object(py)),
         "int" | "Int" => Ok(read_i32(data, pos).map_err(PyValueError::new_err)?.to_object(py)),
         "long" | "Long" => Ok(read_i64(data, pos).map_err(PyValueError::new_err)?.to_object(py)),
         "int128" => {
             let b = read_bytes(data, pos, 16).map_err(PyValueError::new_err)?;
-            Ok(PyBytes::new_bound(py, &b).to_object(py))
+            Ok(PyBytes::new_bound(py, b).to_object(py))
         }
         "int256" => {
             let b = read_bytes(data, pos, 32).map_err(PyValueError::new_err)?;
-            Ok(PyBytes::new_bound(py, &b).to_object(py))
+            Ok(PyBytes::new_bound(py, b).to_object(py))
         }
         "string" | "String" => {
             let s = read_tl_string(data, pos).map_err(PyValueError::new_err)?;
@@ -304,7 +331,7 @@ fn read_field_value(py: Python<'_>, data: &[u8], pos: &mut usize, f: &TlFieldDef
         }
         "bytes" | "Bytes" => {
             let b = read_tl_bytes_raw(data, pos).map_err(PyValueError::new_err)?;
-            Ok(PyBytes::new_bound(py, &b).to_object(py))
+            Ok(PyBytes::new_bound(py, b).to_object(py))
         }
         "double" | "Double" => Ok(read_f64(data, pos).map_err(PyValueError::new_err)?.to_object(py)),
         "Bool" | "boolTrue" | "boolFalse" => {
@@ -318,17 +345,17 @@ fn read_field_value(py: Python<'_>, data: &[u8], pos: &mut usize, f: &TlFieldDef
         "true" | "True" => Ok(true.to_object(py)),
         _ => {
             if f.is_vector {
-                read_tl_vector(py, data, pos, f)
-            } else if let Some(ctor) = schema_arc().and_then(|s| s.ctors.get(&f.ftype).cloned()) {
-                Ok(deserialize_fields(py, data, pos, &ctor.fields, ctor.has_flags, &f.ftype)?.into_any().unbind())
+                read_tl_vector(py, schema, keys, data, pos, f)
+            } else if let Some(ctor) = schema.and_then(|s| s.ctors.get(&f.ftype)) {
+                Ok(deserialize_fields(py, schema, keys, data, pos, &ctor.fields, ctor.has_flags, &f.ftype)?.into_any().unbind())
             } else {
-                deserialize_tl(py, data, pos)
+                deserialize_tl(py, schema, keys, data, pos)
             }
         }
     }
 }
 
-fn read_tl_vector(py: Python<'_>, data: &[u8], pos: &mut usize, f: &TlFieldDef) -> PyResult<PyObject> {
+fn read_tl_vector<'schema, 'py>(py: Python<'py>, schema: Option<&'schema Schema>, keys: &mut FieldKeys<'schema, 'py>, data: &[u8], pos: &mut usize, f: &TlFieldDef) -> PyResult<PyObject> {
     if !f.vector_bare {
         let vec_cid = read_u32(data, pos).map_err(PyValueError::new_err)?;
         if vec_cid != 0x1cb5c415 {
@@ -341,6 +368,13 @@ fn read_tl_vector(py: Python<'_>, data: &[u8], pos: &mut usize, f: &TlFieldDef) 
     }
     let count = count as usize;
     let inner_type = f.vector_inner.as_deref().unwrap_or("int");
+    if !f.vector_inner_is_vector && !matches!(inner_type,
+        "#" | "int" | "Int" | "long" | "Long" | "int128" | "int256" |
+        "string" | "String" | "bytes" | "Bytes" | "double" | "Double" |
+        "Bool" | "boolTrue" | "boolFalse" | "true" | "True"
+    ) {
+        keys.repeated_objects(count);
+    }
     let inner_field = TlFieldDef {
         name: "item".to_string(),
         ftype: inner_type.to_string(),
@@ -354,16 +388,18 @@ fn read_tl_vector(py: Python<'_>, data: &[u8], pos: &mut usize, f: &TlFieldDef) 
     };
     let arr = PyList::empty_bound(py);
     for _ in 0..count {
-        arr.append(read_field_value(py, data, pos, &inner_field)?)?;
+        arr.append(read_field_value(py, schema, keys, data, pos, &inner_field)?)?;
     }
     Ok(arr.into_any().unbind())
 }
 
-fn deserialize_fields<'py>(
+fn deserialize_fields<'schema, 'py>(
     py: Python<'py>,
+    schema: Option<&'schema Schema>,
+    keys: &mut FieldKeys<'schema, 'py>,
     data: &[u8],
     pos: &mut usize,
-    fields: &[TlFieldDef],
+    fields: &'schema [TlFieldDef],
     has_flags: bool,
     name: &str,
 ) -> PyResult<Bound<'py, PyDict>> {
@@ -375,7 +411,7 @@ fn deserialize_fields<'py>(
         if f.ftype == "#" {
             let val = read_u32(data, pos).map_err(PyValueError::new_err)?;
             buckets[flag_index(&f.name)] = val;
-            obj.set_item(&f.name, val)?;
+            keys.insert(&obj, &f.name, val)?;
             continue;
         }
 
@@ -385,25 +421,25 @@ fn deserialize_fields<'py>(
                 let flags_val = buckets[flag_index(group)];
                 if flags_val & (1 << bit) == 0 {
                     if f.is_bare {
-                        obj.set_item(&f.name, false)?;
+                        keys.insert(&obj, &f.name, false)?;
                     }
                     continue;
                 }
                 if f.is_bare {
-                    obj.set_item(&f.name, true)?;
+                    keys.insert(&obj, &f.name, true)?;
                     continue;
                 }
             }
         }
 
-        let val = read_field_value(py, data, pos, f)?;
-        obj.set_item(&f.name, val)?;
+        let val = read_field_value(py, schema, keys, data, pos, f)?;
+        keys.insert(&obj, &f.name, val)?;
     }
 
     Ok(obj)
 }
 
-fn deserialize_tl(py: Python<'_>, data: &[u8], pos: &mut usize) -> PyResult<PyObject> {
+fn deserialize_tl<'schema, 'py>(py: Python<'py>, schema: Option<&'schema Schema>, keys: &mut FieldKeys<'schema, 'py>, data: &[u8], pos: &mut usize) -> PyResult<PyObject> {
     let cid = read_u32(data, pos).map_err(PyValueError::new_err)?;
     if cid == 0x1cb5c415 {
         let count = read_i32(data, pos).map_err(PyValueError::new_err)?;
@@ -411,14 +447,15 @@ fn deserialize_tl(py: Python<'_>, data: &[u8], pos: &mut usize) -> PyResult<PyOb
             return Err(PyValueError::new_err("invalid vector count"));
         }
         let count = count as usize;
+        keys.repeated_objects(count);
         let arr = PyList::empty_bound(py);
         for _ in 0..count {
-            arr.append(deserialize_tl(py, data, pos)?)?;
+            arr.append(deserialize_tl(py, schema, keys, data, pos)?)?;
         }
         return Ok(arr.into_any().unbind());
     }
-    if let Some((name, ctor)) = get_ctor_by_cid(cid) {
-        let result = deserialize_fields(py, data, pos, &ctor.fields, ctor.has_flags, name.as_ref())?;
+    if let Some((name, ctor)) = schema.and_then(|s| s.by_cid.get(&cid)) {
+        let result = deserialize_fields(py, schema, keys, data, pos, &ctor.fields, ctor.has_flags, name.as_ref())?;
         Ok(result.into_any().unbind())
     } else {
         let start = *pos - 4;
@@ -435,7 +472,9 @@ fn deserialize_tl(py: Python<'_>, data: &[u8], pos: &mut usize) -> PyResult<PyOb
 #[pyfunction]
 fn deserialize_constructor(py: Python<'_>, data: &[u8]) -> PyResult<PyObject> {
     let mut pos = 0;
-    deserialize_tl(py, data, &mut pos)
+    let schema = schema_arc();
+    let mut keys = FieldKeys { entries: None };
+    deserialize_tl(py, schema.as_deref(), &mut keys, data, &mut pos)
 }
 
 
