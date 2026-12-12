@@ -322,7 +322,7 @@ def generate(out_dir: Path, *, api_tl: Path | None = None, mtproto_tl: Path | No
         "from .api.methods import BotAPI",
         "from .core.disp import Middleware",
         "from .core.fsm import AsyncStorage, FSMEngine",
-        "from .filters import Filter",
+        "from .filters import FilterLike",
         "from .session import Session",
         "from .transports.botapi import BotNet",
         "from .transports.mtproto import MTNet",

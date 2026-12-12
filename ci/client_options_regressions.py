@@ -68,3 +68,41 @@ class ClientOptions(unittest.IsolatedAsyncioTestCase):
             await emit(3, 2)
             self.assertEqual((await pending).text, "2")
             self.assertEqual(seen, ["2"])
+
+    async def test_plain_callable_filters_compose_and_register(self):
+        app = GoyGram(bot_token="fixture:token")
+        seen = []
+
+        def private(event):
+            return event.from_id == 2
+
+        @app.on_msg(filt=private, once=True)
+        async def register_plain(event):
+            seen.append(("plain", event.text))
+
+        @app.on_msg(filt=filters.text & private)
+        async def register_composite(event):
+            seen.append(("composite", event.text))
+
+        pending = asyncio.create_task(app.conv_wait(1, 2, lambda event: event.from_id if private(event) else None, timeout=1))
+        await asyncio.sleep(0)
+        for msg_id, user in enumerate([3, 2, 2], 1):
+            packet = {"kind": "msg", "chat_id": 1, "from_id": user, "msg_id": msg_id, "text": str(msg_id)}
+            await app.core.disp.one({"src": "bot", "data": packet})
+        self.assertEqual((await pending).text, "2")
+        self.assertEqual(seen, [("plain", "2"), ("composite", "2"), ("composite", "3")])
+
+    async def test_callable_composes_with_persisted_state_filter(self):
+        with TemporaryDirectory() as path:
+            app = GoyGram(bot_token="fixture:token", fsm_storage=SQLiteStorage(Path(path) / "state.db"))
+            await app.fsm.aset(1, 2, "ready")
+            seen = []
+
+            @app.on_msg(filt=filters.state("ready") & (lambda event: event.text == "accept"))
+            async def receive(event):
+                seen.append(event.text)
+
+            for msg_id, body in enumerate(["ignore", "accept"], 1):
+                packet = {"kind": "msg", "chat_id": 1, "from_id": 2, "msg_id": msg_id, "text": body}
+                await app.core.disp.one({"src": "bot", "data": packet})
+            self.assertEqual(seen, ["accept"])

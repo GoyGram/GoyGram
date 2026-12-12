@@ -39,7 +39,8 @@ class Filter:
     def __call__(self, event: Obj) -> bool:
         return bool(self.fn(event))
 
-    def __and__(self, other: Filter) -> Filter:
+    def __and__(self, other: FilterLike) -> Filter:
+        other = _as_filter(other)
         f = Filter(lambda e: self(e) and other(e), name="and")
         f._left = self
         f._right = other
@@ -51,7 +52,8 @@ class Filter:
         f._async_fn = _async_if(check, self, other)
         return f
 
-    def __or__(self, other: Filter) -> Filter:
+    def __or__(self, other: FilterLike) -> Filter:
+        other = _as_filter(other)
         f = Filter(lambda e: self(e) or other(e), name="or")
         f._left = self
         f._right = other
@@ -74,7 +76,8 @@ class Filter:
         f._async_fn = _async_if(check, self)
         return f
 
-    def __xor__(self, other: Filter) -> Filter:
+    def __xor__(self, other: FilterLike) -> Filter:
+        other = _as_filter(other)
         f = Filter(lambda e: self(e) ^ other(e), name="xor")
         f._left = self
         f._right = other
@@ -86,8 +89,8 @@ class Filter:
         f._async_fn = _async_if(check, self, other)
         return f
 
-    def __sub__(self, other: Filter) -> Filter:
-        return self & ~other
+    def __sub__(self, other: FilterLike) -> Filter:
+        return self & ~_as_filter(other)
 
     def __repr__(self) -> str:
         if self.name:
@@ -162,6 +165,13 @@ class Filter:
                 out += self._right.tree(depth + 1)
             return out
         return f"{prefix}{self.name or 'custom'}\n"
+
+
+type FilterLike = Filter | Callable[[Obj], bool]
+
+
+def _as_filter(value: FilterLike) -> Filter:
+    return value if isinstance(value, Filter) else Filter(value)
 
 
 def _async_if(
@@ -1411,27 +1421,27 @@ class func(Filter):
         super().__init__(fn=fn, name=name or f"func({getattr(fn, '__name__', 'λ')})")
 
 
-def all_of(*filters: Filter) -> Filter:
+def all_of(*filters: FilterLike) -> Filter:
     if not filters:
         return any_filter
-    r = filters[0]
+    r = _as_filter(filters[0])
     for f in filters[1:]:
         r = r & f
     r.name = f"all_of({len(filters)})"
     return r
 
 
-def any_of(*filters: Filter) -> Filter:
+def any_of(*filters: FilterLike) -> Filter:
     if not filters:
         return none_filter
-    r = filters[0]
+    r = _as_filter(filters[0])
     for f in filters[1:]:
         r = r | f
     r.name = f"any_of({len(filters)})"
     return r
 
 
-def none_of(*filters: Filter) -> Filter:
+def none_of(*filters: FilterLike) -> Filter:
     return ~any_of(*filters)
 
 

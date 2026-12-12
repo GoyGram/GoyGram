@@ -26,7 +26,7 @@ from goygram.utils import print_methods
 if TYPE_CHECKING:
     from goygram.core.disp import Middleware
     from goygram.core.fsm import AsyncStorage
-    from goygram.filters import Filter
+    from goygram.filters import Filter, FilterLike
 
 Fn = Callable[["Obj"], Awaitable[Any]]
 CbFn = Fn
@@ -469,18 +469,18 @@ class AppCore:
         self._entity_cache_flush(final=False)
 
     @overload
-    def _reg(self, host: list[Fn], fn: None, filt: Filter | None, once: bool = False) -> Callable[[Fn], Fn]: ...
+    def _reg(self, host: list[Fn], fn: None, filt: FilterLike | None, once: bool = False) -> Callable[[Fn], Fn]: ...
 
     @overload
-    def _reg(self, host: list[Fn], fn: Fn, filt: Filter | None, once: bool = False) -> Fn: ...
+    def _reg(self, host: list[Fn], fn: Fn, filt: FilterLike | None, once: bool = False) -> Fn: ...
 
-    def _reg(self, host: list[Fn], fn: Fn | None, filt: Filter | None, once: bool = False) -> Fn | Callable[[Fn], Fn]:
+    def _reg(self, host: list[Fn], fn: Fn | None, filt: FilterLike | None, once: bool = False) -> Fn | Callable[[Fn], Fn]:
         if _is_filter(fn):
             filt = cast("Filter", fn)
             fn = None
         active_filter = filt
-        if active_filter is not None and active_filter.requires_async and self.fsm.is_async:
-            matches = active_filter.matches
+        if getattr(active_filter, "requires_async", False) and self.fsm.is_async:
+            matches = cast("Filter", active_filter).matches
             def wrap_async(inner: Fn) -> Fn:
                 async def guarded(msg: Obj) -> Any:
                     if (once and guarded not in host) or not await matches(msg):
@@ -524,25 +524,25 @@ class AppCore:
     def middleware[M: Middleware](self, fn: M, /) -> M:
         return self.disp.middleware(fn)
 
-    def on_msg(self, fn: Fn | None = None, filt: Filter | None = None, once: bool = False):
+    def on_msg(self, fn: Fn | None = None, filt: FilterLike | None = None, once: bool = False):
         return self._reg(self.hook, fn, filt, once)
 
-    def on_edit(self, fn: Fn | None = None, filt: Filter | None = None, once: bool = False):
+    def on_edit(self, fn: Fn | None = None, filt: FilterLike | None = None, once: bool = False):
         return self._reg(self.edit_hook, fn, filt, once)
 
-    def on_cb(self, fn: CbFn | None = None, *, filt: Filter | None = None, once: bool = False):
+    def on_cb(self, fn: CbFn | None = None, *, filt: FilterLike | None = None, once: bool = False):
         return self._reg(self.cb_hook, fn, filt, once)
 
-    def on_inline(self, fn: InlineFn | None = None, *, filt: Filter | None = None, once: bool = False):
+    def on_inline(self, fn: InlineFn | None = None, *, filt: FilterLike | None = None, once: bool = False):
         return self._reg(self.inline_hook, fn, filt, once)
 
-    def on_poll(self, fn: PollFn | None = None, *, filt: Filter | None = None, once: bool = False):
+    def on_poll(self, fn: PollFn | None = None, *, filt: FilterLike | None = None, once: bool = False):
         return self._reg(self.poll_hook, fn, filt, once)
 
-    def on_member(self, fn: MemFn | None = None, *, filt: Filter | None = None, once: bool = False):
+    def on_member(self, fn: MemFn | None = None, *, filt: FilterLike | None = None, once: bool = False):
         return self._reg(self.member_hook, fn, filt, once)
 
-    def on_update(self, fn: Callable[[object], Awaitable[Any]] | None = None, *, filt: Filter | None = None, once: bool = False):
+    def on_update(self, fn: Callable[[object], Awaitable[Any]] | None = None, *, filt: FilterLike | None = None, once: bool = False):
         return self._reg(self.update_hook, fn, filt, once)
 
     def on_cmd(self, *name: str) -> Callable[[Fn], Fn]:
@@ -696,9 +696,10 @@ class AppCore:
         if current is not None and current[0] is fut:
             self._conv.pop(key, None)
 
-    async def conv_wait(self, chat_id: int | str, user_id: int | str | None = None, filt: Filter | None = None, timeout: float = 60.0) -> "Obj | None":
+    async def conv_wait(self, chat_id: int | str, user_id: int | str | None = None, filt: FilterLike | None = None, timeout: float = 60.0) -> "Obj | None":
         key = (chat_id, user_id)
-        fut = self._conv_register(key, filt.matches if filt is not None and filt.requires_async and self.fsm.is_async else filt)
+        matcher = cast("Filter", filt).matches if getattr(filt, "requires_async", False) and self.fsm.is_async else filt
+        fut = self._conv_register(key, matcher)
         try:
             return await asyncio.wait_for(fut, timeout)
         except TimeoutError:
@@ -739,7 +740,7 @@ class AppCore:
             try:
                 if filt is not None:
                     matched = filt(msg)
-                    if not isinstance(matched, bool):
+                    if not isinstance(matched, bool) and inspect.isawaitable(matched):
                         matched = await matched
                     if not matched or target.done():
                         continue
@@ -2300,28 +2301,28 @@ class GoyGram:
             fsm_storage=fsm_storage,
         )
 
-    def on_msg(self, fn: Fn | None = None, filt: Filter | None = None, once: bool = False):
+    def on_msg(self, fn: Fn | None = None, filt: FilterLike | None = None, once: bool = False):
         return self.core.on_msg(fn, filt=filt, once=once)
 
-    def on_cb(self, fn: CbFn | None = None, *, filt: Filter | None = None, once: bool = False):
+    def on_cb(self, fn: CbFn | None = None, *, filt: FilterLike | None = None, once: bool = False):
         return self.core.on_cb(fn, filt=filt, once=once)
 
-    def on_inline(self, fn: InlineFn | None = None, *, filt: Filter | None = None, once: bool = False):
+    def on_inline(self, fn: InlineFn | None = None, *, filt: FilterLike | None = None, once: bool = False):
         return self.core.on_inline(fn, filt=filt, once=once)
 
     def on_cmd(self, *name: str) -> Callable[[Fn], Fn]:
         return self.core.on_cmd(*name)
 
-    def on_poll(self, fn: PollFn | None = None, *, filt: Filter | None = None, once: bool = False):
+    def on_poll(self, fn: PollFn | None = None, *, filt: FilterLike | None = None, once: bool = False):
         return self.core.on_poll(fn, filt=filt, once=once)
 
-    def on_member(self, fn: MemFn | None = None, *, filt: Filter | None = None, once: bool = False):
+    def on_member(self, fn: MemFn | None = None, *, filt: FilterLike | None = None, once: bool = False):
         return self.core.on_member(fn, filt=filt, once=once)
 
-    def on_edit(self, fn: Fn | None = None, filt: Filter | None = None, once: bool = False):
+    def on_edit(self, fn: Fn | None = None, filt: FilterLike | None = None, once: bool = False):
         return self.core.on_edit(fn, filt=filt, once=once)
 
-    def on_update(self, fn: Callable[[object], Awaitable[Any]] | None = None, *, filt: Filter | None = None, once: bool = False):
+    def on_update(self, fn: Callable[[object], Awaitable[Any]] | None = None, *, filt: FilterLike | None = None, once: bool = False):
         return self.core.on_update(fn, filt=filt, once=once)
 
     def help(self) -> None:
