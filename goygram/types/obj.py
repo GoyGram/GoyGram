@@ -474,8 +474,12 @@ class Obj:
         if self.app.mt is not None:
             data = dict(kw)
             peer = await self.app.mt.resolve_peer(self.chat_id)
-            if self.msg_id is not None:
-                data["reply_to"] = {"_": "inputReplyToMessage", "reply_to_msg_id": int(self.msg_id)}
+            reply_id = int(self.msg_id) if self.msg_id is not None else topic_id if topic_id != 1 else None
+            if reply_id is not None:
+                reply: dict[str, Any] = {"_": "inputReplyToMessage", "reply_to_msg_id": reply_id}
+                if topic_id is not None and topic_id not in (1, reply_id):
+                    reply["top_msg_id"] = topic_id
+                data["reply_to"] = reply
             if kbd is not None:
                 data["kbd"] = kbd
             if link_options is not None:
@@ -526,14 +530,13 @@ class Obj:
     async def download(self, destination: str | None = None) -> Any:
         if self.src != "bot":
             if destination is None:
-                import tempfile
-                import os
-                fd, path = tempfile.mkstemp(prefix="goygram-dl-")
-                os.close(fd)
-                os.unlink(path)
-                return await self.app.download_media(self.raw, path)
-            return await self.app.download_media(self.raw, destination)
-        media: dict[str, str] | list[dict[str, str]] | None = self.get("document") or self.get("video") or self.get("audio") or self.get("voice") or self.get("animation") or self.get("video_note") or self.get("photo")
+                from io import BytesIO
+
+                with BytesIO() as buffer:
+                    await self.app.download_media(self.raw, buffer, via="mt")
+                    return buffer.getvalue()
+            return await self.app.download_media(self.raw, destination, via="mt")
+        media: dict[str, str] | list[dict[str, str]] | None = self.get("document") or self.get("video") or self.get("audio") or self.get("voice") or self.get("sticker") or self.get("animation") or self.get("video_note") or self.get("photo")
         if isinstance(media, list):
             media = media[-1] if media else None
         file_id = media.get("file_id") if isinstance(media, dict) else None

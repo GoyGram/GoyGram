@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import secrets
+from collections.abc import Awaitable, Buffer, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -74,6 +75,96 @@ def guess_mime(source: Any, kind: str) -> str:
     return _MIME_GUESS.get(kind, "application/octet-stream")
 
 
+_BOT_FILE_MEDIA = ("document", "video", "audio", "voice", "sticker", "animation", "video_note")
+_BOT_MESSAGE_FIELDS = ("message", "edited_message", "channel_post", "edited_channel_post", "business_message", "edited_business_message")
+
+
+def _media_dict(value: object) -> dict[str, Any] | None:
+    return cast(dict[str, Any], value) if isinstance(value, dict) else None
+
+
+def _photo_rank(item: dict[str, Any]) -> tuple[int, int]:
+    width, height, size = item.get("width"), item.get("height"), item.get("file_size")
+    area = width * height if isinstance(width, int) and isinstance(height, int) else 0
+    return area, size if isinstance(size, int) else 0
+
+
+def _bot_media_file_id(source: object) -> str | None:
+    if not isinstance(source, dict):
+        return None
+    values = cast(dict[str, Any], source)
+    for key in ("file_id", *_BOT_FILE_MEDIA):
+        item: object = values.get(key)
+        nested = _media_dict(item)
+        file_id: object = nested.get("file_id") if nested is not None else item if key == "file_id" else None
+        if isinstance(file_id, str) and file_id:
+            return file_id
+    photo = values.get("photo")
+    if isinstance(photo, list):
+        best: dict[str, Any] | None = None
+        rank = (-1, -1)
+        for item in cast(list[object], photo):
+            if not isinstance(item, dict):
+                continue
+            data = cast(dict[str, Any], item)
+            file_id = data.get("file_id")
+            if isinstance(file_id, str) and file_id:
+                current = _photo_rank(data)
+                if current >= rank:
+                    rank, best = current, data
+        if best is not None:
+            return cast(str, best["file_id"])
+    return None
+
+
+def _bot_message_file_id(source: object) -> str | None:
+    found = _bot_media_file_id(source)
+    if found is not None or not isinstance(source, dict):
+        return found
+    values = cast(dict[str, Any], source)
+    for key in _BOT_MESSAGE_FIELDS:
+        found = _bot_media_file_id(values.get(key))
+        if found is not None:
+            return found
+    return None
+
+
+async def _bot_file(source: Any, filename: str | None = None) -> Any:
+    if isinstance(source, Path):
+        path, explicit = source, True
+    elif isinstance(source, str) and not source.startswith(("http://", "https://", "attach://")):
+        explicit = source.startswith("file://")
+        path = Path(source[7:] if explicit else source)
+    else:
+        return source
+    if not explicit and not await asyncio.to_thread(path.is_file):
+        return source
+    from goygram.transports._botapi_files import PathUpload
+    return PathUpload(path, filename or path.name)
+
+
+async def _album_media(call: Callable[..., Awaitable[dict[str, Any]]], peer: Any, media: dict[str, Any]) -> dict[str, Any]:
+    kind = media.get("_")
+    if kind in ("inputMediaUploadedPhoto", "inputMediaPhotoExternal"):
+        field, ctor, input_ctor, optional = "photo", "inputMediaPhoto", "inputPhoto", ("spoiler", "ttl_seconds", "live_photo", "video")
+    elif kind in ("inputMediaUploadedDocument", "inputMediaDocumentExternal"):
+        field, ctor, input_ctor, optional = "document", "inputMediaDocument", "inputDocument", ("spoiler", "ttl_seconds", "video_cover", "video_timestamp")
+    else:
+        return media
+    result = await call("messages.uploadMedia", peer=peer, media=media)
+    obj = result.get(field)
+    if not isinstance(obj, dict):
+        raise RuntimeError(f"messages.uploadMedia did not return a {field}")
+    record = cast(dict[str, object], obj)
+    ref = record.get("file_reference")
+    if not isinstance(record.get("id"), int) or not isinstance(record.get("access_hash"), int) or not isinstance(ref, (bytes, bytearray, memoryview)):
+        raise RuntimeError(f"messages.uploadMedia returned an invalid {field} reference")
+    return {
+        "_": ctor,
+        "id": {"_": input_ctor, "id": record["id"], "access_hash": record["access_hash"], "file_reference": bytes(cast(Buffer, ref))},
+        **{key: media[key] for key in optional if key in media},
+    }
+
 class ClientMedia:
     if TYPE_CHECKING:
         bot: BotNet | None
@@ -121,52 +212,57 @@ class ClientMedia:
         return None
 
     async def download_media(self, source: Any, destination: str, *, via: str | None = None, progress: Any = None) -> Any:
-        media: dict[str, Any] | None = None
-        src_kind = None
+        src_kind: object = None
+        raw: dict[str, Any] | None
+        media: object
         origin: dict[str, Any] | None = None
         if isinstance(source, tuple) and len(cast(tuple[object, ...], source)) == 2 and isinstance(source[0], (int, str)) and isinstance(source[1], int):
             origin = {"peer": source[0], "msg_id": int(source[1])}
             source = await self.get_msg(source[0], source[1], via=via)
         if isinstance(source, dict):
-            source = cast(dict[str, Any], source)
-            src_kind = source.get("src")
-            media = source.get("media") if isinstance(source.get("media"), dict) else source
-            if origin is None and isinstance(source.get("msg_id"), int) and source.get("chat_id") is not None:
-                origin = {"peer": source.get("chat_id"), "msg_id": int(cast(int, source.get("msg_id")))}
+            raw = cast(dict[str, Any], source)
+            src_kind = raw.get("src")
+            media = raw.get("media", raw)
+            if origin is None and isinstance(raw.get("msg_id"), int) and raw.get("chat_id") is not None:
+                origin = {"peer": raw["chat_id"], "msg_id": raw["msg_id"]}
         else:
-            src_kind = getattr(cast(object, source), "src", None)
-            media = getattr(cast(object, source), "media", None)
-            raw: dict[str, Any] | None = getattr(cast(object, source), "raw", None)
-            if media is None and isinstance(raw, dict):
-                media = raw.get("media")
+            receiver = cast(object, source)
+            src_kind = getattr(receiver, "src", None)
+            media = getattr(receiver, "media", None)
+            raw = _media_dict(getattr(receiver, "raw", None))
+            if media is None and raw is not None:
+                media = raw.get("media", raw)
         if via is not None:
-            src_kind = "bot" if self.via(0, via) == "bot" else "mtproto"
-        if src_kind == "bot" and self.bot is not None and isinstance(media, dict):
-            doc: dict[str, Any] | None = media.get("document") if isinstance(media.get("document"), dict) else media
-            file_id = doc.get("file_id") if isinstance(doc, dict) else None
-            if file_id:
-                return await self.bot.download_file(file_id, destination)
+            src_kind = "bot" if self.via(0, via) == "bot" else "mt"
+        if src_kind not in ("mt", "mtproto"):
+            raw_update: object = raw.get("raw") if raw is not None else None
+            file_id = _bot_message_file_id(media) or _bot_message_file_id(raw) or _bot_message_file_id(raw_update)
+            if file_id is not None or src_kind == "bot":
+                bot = self.bot
+                if bot is None:
+                    raise RuntimeError("bot net is not configured")
+                if file_id is None:
+                    raise ValueError("message has no downloadable Bot API file_id")
+                if progress is None:
+                    return await bot.download_file(file_id, destination)
+                return await bot.download_file(file_id, destination, progress=progress)
         if self.mt is None:
             raise RuntimeError("mt net is not configured")
-        location = self._media_location(media) or self._media_location(source if isinstance(source, dict) else getattr(cast(object, source), "raw", None))
+        location = self._media_location(media) or self._media_location(raw)
         if location is None:
             raise ValueError("no downloadable media found in source")
-        media_source: Any = {**media, "message": origin} if (origin is not None and isinstance(media, dict)) else media
+        details = _media_dict(media)
+        media_source: object = {**details, "message": origin} if origin is not None and details is not None else media
         if progress is not None:
-            size = 0
-            doc = media.get("document") if isinstance(media, dict) and isinstance(media.get("document"), dict) else media
-            if isinstance(doc, dict):
-                size = int(doc.get("size") or 0)
-            wrap_total = size
+            doc = _media_dict(details.get("document") or details.get("photo") or details) if details is not None else None
+            size: object = doc.get("size") if doc is not None else None
+            wrap_total = size if isinstance(size, int) else 0
 
-            if inspect.iscoroutinefunction(progress):
-                async def async_progress_cb(done: int, _t: int) -> Any:
-                    return await progress(done, wrap_total or done)
-                progress_cb = async_progress_cb
-            else:
-                def sync_progress_cb(done: int, _t: int) -> None:
-                    progress(done, wrap_total or done)
-                progress_cb = sync_progress_cb
+            async def progress_cb(done: int, reported_total: int) -> None:
+                result = progress(done, wrap_total or reported_total or done)
+                if inspect.isawaitable(result):
+                    await result
+
             return await self.mt.download_file(location, destination, progress=progress_cb, media_source=media_source)
         return await self.mt.download_file(location, destination, media_source=media_source)
 
@@ -221,22 +317,8 @@ class ClientMedia:
                 data["reply_markup"] = dump(kbd)
             if isinstance(source, (bytes, bytearray)):
                 data[kind] = (file_name or "file.bin", bytes(source))
-            elif isinstance(source, str) and (source.startswith("http://") or source.startswith("https://")):
-                data[kind] = source
-            elif isinstance(source, (str, Path)):
-                from goygram.transports._botapi_files import PathUpload
-
-                if isinstance(source, Path):
-                    path, force_file = source, True
-                else:
-                    force_file = source.startswith("file://")
-                    path = Path(source[7:] if force_file else source)
-                if force_file or await asyncio.to_thread(path.is_file):
-                    data[kind] = PathUpload(path, file_name or path.name)
-                else:
-                    data[kind] = str(source)
             else:
-                data[kind] = source
+                data[kind] = await _bot_file(source, file_name)
             return await self.bot_req(_SEND_METHODS.get(kind, "sendDocument"), chat_id=target, **data)
         if self.mt is None:
             raise RuntimeError("mt net is not configured")
@@ -256,25 +338,28 @@ class ClientMedia:
                 }
             else:
                 attrs: list[dict[str, Any]] = [{"_": "documentAttributeFilename", "file_name": up["name"]}]
-                if kind in {"audio", "voice"}:
+                p = source if isinstance(source, (str, Path)) else None
+                dur = None
+                if p is not None and kind in {"audio", "voice", "video"}:
                     from goygram.sugar import media_duration
-                    p = source if isinstance(source, (str, Path)) else None
-                    dur = media_duration(str(p)) if p is not None and Path(p).exists() else None
+                    dur = await asyncio.to_thread(media_duration, str(p))
+                if kind in {"audio", "voice"}:
                     if kind == "voice":
                         attrs.append({"_": "documentAttributeAudio", "voice": True, "duration": dur or 0})
                     else:
                         attrs.append({"_": "documentAttributeAudio", "voice": False, "duration": dur or 0, "title": Path(p).stem if p else up["name"], "performer": ""})
-                elif kind == "video":
-                    from goygram.sugar import media_duration
-                    p = source if isinstance(source, (str, Path)) else None
-                    dur = media_duration(str(p)) if p is not None and Path(p).exists() else None
-                    if dur:
-                        attrs.append({"_": "documentAttributeVideo", "duration": dur, "w": 0, "h": 0})
+                elif kind == "video" and dur:
+                    attrs.append({"_": "documentAttributeVideo", "duration": dur, "w": 0, "h": 0})
                 media = {"_": "inputMediaUploadedDocument", "file": file_obj, "mime_type": guess_mime(source, kind), "attributes": attrs}
             media_raw = media
         else:
             media_raw = cast(dict[str, Any], source)
         data = dict(kw)
+        entities = data.pop("caption_entities", None)
+        if entities is not None:
+            data.setdefault("entities", entities)
+        if data.get("entities") is not None:
+            data.pop("parse_mode", None)
         if caption is not None:
             data["message"] = caption
         elif "message" not in data:
@@ -308,6 +393,10 @@ class ClientMedia:
                 item.setdefault("parse_mode", parse_mode)
             group.append(item)
         if transport == "bot":
+            for item in group:
+                for field in ("media", "thumbnail", "cover"):
+                    if field in item:
+                        item[field] = await _bot_file(item[field])
             if reply_to is not None:
                 data["reply_parameters"] = {"message_id": reply_to}
             return await self.bot_req("sendMediaGroup", chat_id=target, media=group, **data)
@@ -334,6 +423,7 @@ class ClientMedia:
                     im = {"_": "inputMediaUploadedPhoto", "file": file}
                 else:
                     im = {"_": "inputMediaUploadedDocument", "file": file, "mime_type": guess_mime(source, kind), "attributes": [{"_": "documentAttributeFilename", "file_name": info["name"]}]}
+            im = await _album_media(self.mt_req, peer, im)
             single: dict[str, Any] = {"_": "inputSingleMedia", "media": im, "random_id": secrets.randbits(63), "message": caption}
             if entities is not None:
                 single["entities"] = entities

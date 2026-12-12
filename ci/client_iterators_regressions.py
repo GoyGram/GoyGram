@@ -62,3 +62,32 @@ class ClientIteratorsRegressions(unittest.IsolatedAsyncioTestCase):
             with self.subTest(symbol=symbol), patch(f"goygram.client.{symbol}") as factory:
                 self.assertIs(method(*args), factory.return_value)
                 self.assertIs(factory.call_args.args[0], app)
+
+    async def test_repeated_or_forward_message_cursor_stops_permanently(self):
+        for method, args in (("iter_history", (12,)), ("iter_search", (12, "q"))):
+            with self.subTest(method=method):
+                app = self.app({"messages": [{"id": 8}, {"id": 7}]}, {"messages": [{"id": 8}, {"id": 7}]})
+                it = getattr(app, method)(*args, batch=2)
+                self.assertEqual([row["id"] async for row in it], [8, 7])
+                with self.assertRaises(StopAsyncIteration):
+                    await anext(it)
+                self.assertEqual(app.mt_req.await_count, 2)
+
+    async def test_short_sliced_history_can_continue(self):
+        app = self.app(
+            {"result": {"_": "messages.messagesSlice", "messages": [{"id": 9}]}},
+            {"result": {"_": "messages.messages", "messages": [{"id": 7}]}},
+        )
+        self.assertEqual([row["id"] async for row in app.iter_history(12, batch=5)], [9, 7])
+        self.assertEqual(app.mt_req.await_count, 2)
+
+    async def test_repeated_dialog_cursor_stops_without_dropping_first_page(self):
+        peer = {"user_id": 42}
+        data = {
+            "_": "messages.dialogsSlice",
+            "dialogs": [{"peer": peer, "top_message": 8}],
+            "messages": [{"peer_id": peer, "id": 8, "date": 99}],
+        }
+        app = self.app({"result": data}, {"result": data})
+        self.assertEqual([row["top_message"] async for row in app.iter_dialogs(batch=1)], [8])
+        self.assertEqual(app.mt_req.await_count, 2)

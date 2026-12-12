@@ -2,10 +2,74 @@
 from __future__ import annotations
 from typing import Any
 from html import escape
+from html.parser import HTMLParser
+import re
 
 
 def _attr(value: Any) -> str:
     return escape(str(value), quote=True)
+
+
+def _text(value: Any) -> str:
+    return escape(str(value), quote=False)
+
+
+def _content(value: Any) -> str:
+    return value.build() if isinstance(value, Rich) else _text(value)
+
+
+def _caption(caption: str | None, cite: str | None = None) -> str:
+    if caption is None and cite is None:
+        return ""
+    credit = f"<cite>{_text(cite)}</cite>" if cite else ""
+    return f"<figcaption>{_text(caption or '')}{credit}</figcaption>"
+
+
+class _RichBreaks(HTMLParser):
+    _literal = frozenset({"pre", "code", "tg-math", "script", "style", "textarea"})
+
+    def __init__(self, source: str) -> None:
+        super().__init__(convert_charrefs=False)
+        self._lines = [0, *(m.end() for m in re.finditer("\n", source))]
+        self._stack: list[str] = []
+        self.breaks: list[int] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in self._literal:
+            self._stack.append(tag)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        return
+
+    def handle_endtag(self, tag: str) -> None:
+        if self._stack and self._stack[-1] == tag:
+            self._stack.pop()
+
+    def handle_data(self, data: str) -> None:
+        if not self._stack and "\n" in data:
+            line, column = self.getpos()
+            start = self._lines[line - 1] + column
+            self.breaks.extend(start + m.start() for m in re.finditer("\n", data))
+
+
+def _line_breaks(source: str) -> str:
+    if "\n" not in source:
+        return source
+    if "<" not in source:
+        return source.replace("\n", "<br>")
+    parser = _RichBreaks(source)
+    try:
+        parser.feed(source)
+        parser.close()
+    except (AssertionError, ValueError):
+        return source
+    chunks: list[str] = []
+    start = 0
+    for pos in parser.breaks:
+        chunks.extend((source[start:pos], "<br>"))
+        start = pos + 1
+    chunks.append(source[start:])
+    return "".join(chunks)
 
 
 class Rich:
@@ -28,90 +92,92 @@ class Rich:
         return self
 
     def text(self, s: Any) -> "Rich":
-        return self.add(s)
+        return self.add(_text(s)) if s is not None else self
 
     def nl(self, n: int = 1) -> "Rich":
-        return self.add("\n" * n)
+        if type(n) is not int or n < 0:
+            raise ValueError("newline count must be a nonnegative integer")
+        return self.add("\n" * n) if n else self
 
     def b(self, s: Any) -> "Rich":
-        return self.add(f"<b>{s}</b>")
+        return self.add(f"<b>{_content(s)}</b>")
 
     def i(self, s: Any) -> "Rich":
-        return self.add(f"<i>{s}</i>")
+        return self.add(f"<i>{_content(s)}</i>")
 
     def u(self, s: Any) -> "Rich":
-        return self.add(f"<u>{s}</u>")
+        return self.add(f"<u>{_content(s)}</u>")
 
     def s(self, s: Any) -> "Rich":
-        return self.add(f"<s>{s}</s>")
+        return self.add(f"<s>{_content(s)}</s>")
 
     def spoiler(self, s: Any) -> "Rich":
-        return self.add(f"<tg-spoiler>{s}</tg-spoiler>")
+        return self.add(f"<tg-spoiler>{_content(s)}</tg-spoiler>")
 
     def code(self, s: Any) -> "Rich":
-        return self.add(f"<code>{s}</code>")
+        return self.add(f"<code>{_text(s)}</code>")
 
     def pre(self, s: Any, lang: str | None = None) -> "Rich":
         if lang:
-            return self.add(f'<pre><code class="language-{lang}">{s}</code></pre>')
-        return self.add(f"<pre>{s}</pre>")
+            return self.add(f'<pre><code class="language-{_attr(lang)}">{_text(s)}</code></pre>')
+        return self.add(f"<pre>{_text(s)}</pre>")
 
     def link(self, s: Any, url: str) -> "Rich":
-        return self.add(f'<a href="{_attr(url)}">{s}</a>')
+        return self.add(f'<a href="{_attr(url)}">{_content(s)}</a>')
 
     def mention(self, uid: Any, name: str) -> "Rich":
-        return self.add(f'<a href="tg://user?id={uid}">{name}</a>')
+        return self.add(f'<a href="tg://user?id={_attr(uid)}">{_text(name)}</a>')
 
     def emoji(self, eid: Any, alt: str = "❤") -> "Rich":
-        return self.add(f'<tg-emoji emoji-id="{_attr(eid)}">{alt}</tg-emoji>')
+        return self.add(f'<tg-emoji emoji-id="{_attr(eid)}">{_text(alt)}</tg-emoji>')
 
     def time(self, ts: Any, fmt: str = "wDT", label: str | None = None) -> "Rich":
-        inner = label if label is not None else ""
+        inner = _text(label) if label is not None else ""
         return self.add(f'<tg-time unix="{_attr(ts)}" format="{_attr(fmt)}">{inner}</tg-time>')
 
     def heading(self, s: Any, level: int = 1) -> "Rich":
-        lv = max(1, min(6, int(level)))
-        return self.add(f"<h{lv}>{s}</h{lv}>")
+        try:
+            lv = max(1, min(6, int(level)))
+        except (TypeError, ValueError, OverflowError):
+            lv = 1
+        return self.add(f"<h{lv}>{_content(s)}</h{lv}>")
 
     def details(self, title: str, body: "Rich | str | None", *, open_: bool = False) -> "Rich":
         attr = " open" if open_ else ""
-        self.add(f"<details{attr}><summary>{title}</summary>")
+        self.add(f"<details{attr}><summary>{_text(title)}</summary>")
         if body is not None:
-            self.add(body)
+            self.add(_content(body))
         return self.add("</details>")
 
     def list(self, items: Any, *, ordered: bool = False) -> "Rich":
         tag = "ol" if ordered else "ul"
         self.add(f"<{tag}>")
         for it in items:
-            self.add(f"<li>{it}</li>")
+            self.add(f"<li>{_content(it)}</li>")
         return self.add(f"</{tag}>")
 
     def quote(self, s: Any, cite: str | None = None) -> "Rich":
         if cite is not None:
-            return self.add(f"<blockquote><strong>{cite}</strong>\n{s}</blockquote>")
-        return self.add(f"<blockquote>{s}</blockquote>")
+            return self.add(f"<blockquote><strong>{_text(cite)}</strong>\n{_content(s)}</blockquote>")
+        return self.add(f"<blockquote>{_content(s)}</blockquote>")
 
     def pull_quote(self, s: Any, cite: str | None = None) -> "Rich":
         if cite is not None:
-            return self.add(f"<aside>{s}<cite>{cite}</cite></aside>")
-        return self.add(f"<aside>{s}</aside>")
+            return self.add(f"<aside>{_content(s)}<cite>{_text(cite)}</cite></aside>")
+        return self.add(f"<aside>{_content(s)}</aside>")
 
     def img(self, url: str, caption: str | None = None, cite: str | None = None) -> "Rich":
-        if caption is not None or cite is not None:
-            inner = f"<figcaption>{caption or ''}{f'<cite>{cite}</cite>' if cite else ''}</figcaption>"
-            return self.add(f'<img src="{_attr(url)}"/>{inner}')
-        return self.add(f'<img src="{_attr(url)}"/>')
+        return self.add(f'<img src="{_attr(url)}"/>{_caption(caption, cite)}')
 
     def video(self, url: str, caption: str | None = None) -> "Rich":
-        return self.add(f'<video src="{_attr(url)}">{f"<figcaption>{caption}</figcaption>" if caption else ""}</video>')
+        return self.add(f'<video src="{_attr(url)}">{_caption(caption or None)}</video>')
 
     def collage(self, media: list[str], caption: str | None = None, cite: str | None = None) -> "Rich":
         self.add("<tg-collage>")
         for m in media:
             self.add(f'<img src="{_attr(m)}"/>')
         if caption or cite:
-            self.add(f"<figcaption>{caption or ''}{f'<cite>{cite}</cite>' if cite else ''}</figcaption>")
+            self.add(_caption(caption, cite))
         return self.add("</tg-collage>")
 
     def slideshow(self, media: list[tuple[str, str]], caption: str | None = None, cite: str | None = None) -> "Rich":
@@ -122,44 +188,44 @@ class Rich:
             else:
                 self.add(f'<img src="{_attr(m)}"/>')
         if caption or cite:
-            self.add(f"<figcaption>{caption or ''}{f'<cite>{cite}</cite>' if cite else ''}</figcaption>")
+            self.add(_caption(caption, cite))
         return self.add("</tg-slideshow>")
 
     def map(self, lat: Any, long: Any, zoom: int = 14) -> "Rich":
         return self.add(f'<tg-map lat="{_attr(lat)}" long="{_attr(long)}" zoom="{_attr(zoom)}"/>')
 
     def math(self, src: str) -> "Rich":
-        return self.add(f"<tg-math>{src}</tg-math>")
+        return self.add(f"<tg-math>{_text(src)}</tg-math>")
 
     def anchor(self, name: str) -> "Rich":
         return self.add(f'<a name="{_attr(name)}"></a>')
 
     def btn_url(self, s: str, url: str, *, style: str | None = None) -> "Rich":
         st = f' style="{_attr(style)}"' if style else ""
-        return self.add(f'<tg-button type="url"{st} url="{_attr(url)}">{s}</tg-button>')
+        return self.add(f'<tg-button type="url"{st} url="{_attr(url)}">{_text(s)}</tg-button>')
 
     def btn_user(self, s: str, uid: Any, *, style: str | None = None) -> "Rich":
         st = f' style="{_attr(style)}"' if style else ""
-        return self.add(f'<tg-button type="url"{st} url="tg://user?id={uid}">{s}</tg-button>')
+        return self.add(f'<tg-button type="url"{st} url="tg://user?id={_attr(uid)}">{_text(s)}</tg-button>')
 
     def btn_cb(self, s: str, data: str, *, style: str | None = None) -> "Rich":
         st = f' style="{_attr(style)}"' if style else ""
-        return self.add(f'<tg-button type="callback_data"{st} data="{_attr(data)}">{s}</tg-button>')
+        return self.add(f'<tg-button type="callback_data"{st} data="{_attr(data)}">{_text(s)}</tg-button>')
 
     def btn_app(self, s: str, url: str, *, style: str | None = None) -> "Rich":
         st = f' style="{_attr(style)}"' if style else ""
-        return self.add(f'<tg-button type="web_app"{st} url="{_attr(url)}">{s}</tg-button>')
+        return self.add(f'<tg-button type="web_app"{st} url="{_attr(url)}">{_text(s)}</tg-button>')
 
     def btn_login(self, s: str, url: str, *, forward_text: str | None = None, write_access: bool = False, style: str | None = None) -> "Rich":
         st = f' style="{_attr(style)}"' if style else ""
         ft = f' forward-text="{_attr(forward_text)}"' if forward_text else ""
         wa = " request-write-access" if write_access else ""
-        return self.add(f'<tg-button type="login_url"{st} url="{_attr(url)}"{ft}{wa}>{s}</tg-button>')
+        return self.add(f'<tg-button type="login_url"{st} url="{_attr(url)}"{ft}{wa}>{_text(s)}</tg-button>')
 
     def btn_inline(self, s: str, query: str, *, current: bool = False, style: str | None = None) -> "Rich":
         st = f' style="{_attr(style)}"' if style else ""
         t = "switch_inline_query_current_chat" if current else "switch_inline_query"
-        return self.add(f'<tg-button type="{_attr(t)}"{st} query="{_attr(query)}">{s}</tg-button>')
+        return self.add(f'<tg-button type="{_attr(t)}"{st} query="{_attr(query)}">{_text(s)}</tg-button>')
 
     def btn_inline_chosen(self, s: str, query: str, *, allow_user: bool = False, allow_bot: bool = False, allow_group: bool = False, allow_channel: bool = False, style: str | None = None) -> "Rich":
         st = f' style="{_attr(style)}"' if style else ""
@@ -172,13 +238,13 @@ class Rich:
             flags += " allow-group-chats"
         if allow_channel:
             flags += " allow-channel-chats"
-        return self.add(f'<tg-button type="switch_inline_query_chosen_chat"{st} query="{_attr(query)}"{flags}>{s}</tg-button>')
+        return self.add(f'<tg-button type="switch_inline_query_chosen_chat"{st} query="{_attr(query)}"{flags}>{_text(s)}</tg-button>')
 
     def btn_copy(self, s: str, text: str) -> "Rich":
-        return self.add(f'<tg-button type="copy_text" text="{_attr(text)}">{s}</tg-button>')
+        return self.add(f'<tg-button type="copy_text" text="{_attr(text)}">{_text(s)}</tg-button>')
 
     def btn_disabled(self, s: str) -> "Rich":
-        return self.add(f'<tg-button type="disabled">{s}</tg-button>')
+        return self.add(f'<tg-button type="disabled">{_text(s)}</tg-button>')
 
     def btn_row(self, *buttons: "Rich", align: str = "left") -> "Rich":
         self.add(f'<tg-button-row align="{_attr(align)}">')
@@ -198,9 +264,7 @@ class Rich:
         return "".join(self._parts)
 
     def to_html(self) -> str:
-        html = self.build()
-        import re as _re
-        return _re.sub(r"\n(?![^<]*>)", "<br>", html)
+        return _line_breaks(self.build())
 
     def to_msg(self) -> dict[str, Any]:
         html = self.to_html()
@@ -241,9 +305,8 @@ def btn_html(b: dict[str, Any]) -> str:
         attrs += f' query="{_attr(b["query"])}"'
     if b.get("text") is not None:
         attrs += f' text="{_attr(b["text"])}"'
-    return f"<tg-button {attrs}>{b.get('label', '')}</tg-button>"
+    return f"<tg-button {attrs}>{_text(b.get('label', ''))}</tg-button>"
 
 
 def rich_html(html: str) -> dict[str, Any]:
-    import re as _re
-    return {"html": _re.sub(r"\n(?![^<]*>)", "<br>", html)}
+    return {"html": _line_breaks(html)}

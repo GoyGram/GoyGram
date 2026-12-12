@@ -5,6 +5,16 @@ import inspect
 from typing import Any
 
 
+def parse_decimal_int(value: str) -> int | None:
+    digits = value[1:] if value.startswith(("+", "-")) else value
+    if not digits.isdecimal():
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        return None
+
+
 def utf16_slice(text: str, offset: int, length: int) -> str:
     return text.encode("utf-16-le")[offset * 2:(offset + length) * 2].decode("utf-16-le")
 

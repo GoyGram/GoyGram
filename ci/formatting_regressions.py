@@ -94,6 +94,29 @@ class FormattingRegressions(unittest.TestCase):
         self.assertTrue(all(len(x.encode("utf-16-le")) // 2 <= 256 for x in decoded))
         self.assertEqual(len(parts), 2)
 
+    def test_split_repairs_mismatched_nested_closing_tags(self):
+        source = "<b>first<i>" + "x" * 255 + "</b>tail</i>"
+        parts = split_html_text(source, 256)
+        self.assertEqual(parts, [
+            "<b>first<i>" + "x" * 251 + "</i></b>",
+            "<b><i>xxxx</i></b>tail",
+        ])
+        self.assertEqual("".join(html_to_entities(p)[0] for p in parts), "first" + "x" * 255 + "tail")
+
+    def test_markdown_only_pairs_real_unescaped_delimiters(self):
+        text, entities = md_to_entities(r"*plain\* and _word_")
+        self.assertEqual(text, "*plain* and word")
+        self.assertEqual(entities, [{"_": "messageEntityItalic", "offset": 12, "length": 4}])
+        self.assertEqual(md_to_entities(r"`code\`"), ("`code`", []))
+
+    def test_markdown_balances_parentheses_and_escaped_brackets(self):
+        text, entities = md_to_entities(r"🙂 [la\]bel](https://example.org/a(b(c))d\(e\)) tail")
+        self.assertEqual(text, "🙂 la]bel tail")
+        self.assertEqual(entities, [{
+            "_": "messageEntityTextUrl", "url": "https://example.org/a(b(c))d(e)",
+            "offset": 3, "length": 6,
+        }])
+
     def test_split_does_not_emit_an_empty_custom_emoji_span(self):
         source = "x" * 255 + '<tg-emoji emoji-id="987">🙂</tg-emoji>'
         self.assertEqual(split_html_text(source, 256), ["x" * 255, '<tg-emoji emoji-id="987">🙂</tg-emoji>'])
@@ -106,7 +129,7 @@ class FormattingRegressions(unittest.TestCase):
             {"type": "strikethrough", "offset": 4, "length": 2},
             {"type": "code", "offset": -1, "length": 3},
         ]
-        self.assertEqual(parse_entities_html(text, entities), "<b>a<i>&lt;&amp;&gt;</i>b</b>c")
+        self.assertEqual(parse_entities_html(text, entities), "<b>a<i>&lt;&amp;&gt;</i><s>b</s></b><s>c</s>")
 
     def test_dense_unicode_offsets_match_utf16_for_html_and_markdown(self):
         expected = [

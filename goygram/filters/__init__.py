@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json as _json
+from math import isfinite
 import re as _re
 import time as _time
 from collections import OrderedDict, deque
@@ -9,11 +10,11 @@ from dataclasses import dataclass, field
 from importlib import import_module
 from operator import eq, ge, le
 from collections.abc import Awaitable, Callable, Hashable, Iterable
-from typing import Any, Protocol, cast
+from typing import Any, Literal, Protocol, cast
 
 from goygram.core.fsm import FSMEngine
 from goygram.types.obj import Obj
-from goygram.utils import utf16_slice
+from goygram.utils import parse_decimal_int, utf16_slice
 
 
 class _LanguageProbability(Protocol):
@@ -215,7 +216,7 @@ def _ct(e: Obj) -> str | None:
     if cid is not None:
         try:
             n = int(cid)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return None
         if n > 0:
             return "private"
@@ -234,11 +235,22 @@ def media_kind(e: Obj) -> str | None:
     return None
 
 
+def _event_int(value: Any) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
 def _mdur(e: Obj) -> float:
     for k in ("video", "audio", "animation", "voice", "video_note"):
         obj: dict[str, Any] | list[dict[str, Any] | None] | None = _rget(e, k)
         if isinstance(obj, dict):
-            return float(obj.get("duration", 0))
+            try:
+                duration = float(obj.get("duration", 0))
+                return duration if isfinite(duration) else 0
+            except (TypeError, ValueError, OverflowError):
+                return 0
     return 0
 
 
@@ -247,9 +259,9 @@ def media_bytes(e: Obj) -> int:
         obj: dict[str, Any] | list[dict[str, Any] | None] | None = _rget(e, k)
         sz = 0
         if isinstance(obj, dict):
-            sz = int(obj.get("file_size", 0))
+            sz = _event_int(obj.get("file_size")) or 0
         elif isinstance(obj, list):
-            sz = max((int(x.get("file_size", 0)) for x in obj if isinstance(x, dict)), default=0)
+            sz = max(((_event_int(x.get("file_size")) or 0) for x in obj if isinstance(x, dict)), default=0)
         if sz > 0:
             return sz
     return 0
@@ -280,7 +292,7 @@ def _has_entity(e: Obj, etype: str) -> bool:
 def _same_int(a: Any, b: Any) -> bool:
     try:
         return int(a) == int(b)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return False
 
 
@@ -515,7 +527,7 @@ def _json_text(e: Obj) -> bool:
     try:
         _json.loads(e.text)
         return True
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return False
 
 
@@ -587,8 +599,9 @@ class _mentioned(Filter):
                     if ent.get("type") == "text_mention" or "textMention" in str(ent.get("_", "")):
                         if self._uid is None:
                             return True
-                        uid = ent.get("user_id") or cast(dict[str, int], ent.get("user") or {}).get("id")
-                        if uid and int(uid) == int(self._uid):
+                        user: object = ent.get("user")
+                        uid = ent.get("user_id") or (cast(dict[str, Any], user).get("id") if isinstance(user, dict) else None)
+                        if _same_int(uid, self._uid):
                             return True
                     if ent.get("type") == "mention" or "Mention" in str(ent.get("_", "")):
                         if self._uid is None:
@@ -681,9 +694,9 @@ class media_width(Filter):
             obj: dict[str, Any] | list[dict[str, Any] | None] | None = _rget(e, k)
             w = 0
             if isinstance(obj, dict):
-                w = int(obj.get("width", 0))
+                w = _event_int(obj.get("width")) or 0
             elif isinstance(obj, list):
-                w = max((int(x.get("width", 0)) for x in obj if isinstance(x, dict)), default=0)
+                w = max(((_event_int(x.get("width")) or 0) for x in obj if isinstance(x, dict)), default=0)
             if w > 0:
                 if self._mn is not None and w < self._mn:
                     return False
@@ -704,9 +717,9 @@ class media_height(Filter):
             obj: dict[str, Any] | list[dict[str, Any] | None] | None = _rget(e, k)
             h = 0
             if isinstance(obj, dict):
-                h = int(obj.get("height", 0))
+                h = _event_int(obj.get("height")) or 0
             elif isinstance(obj, list):
-                h = max((int(x.get("height", 0)) for x in obj if isinstance(x, dict)), default=0)
+                h = max(((_event_int(x.get("height")) or 0) for x in obj if isinstance(x, dict)), default=0)
             if h > 0:
                 if self._mn is not None and h < self._mn:
                     return False
@@ -828,7 +841,7 @@ class chat(Filter):
             return False
         try:
             return int(cid) == int(self._cid)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return str(cid) == str(self._cid)
 
 
@@ -863,7 +876,7 @@ class topic(Filter):
             return False
         try:
             return int(tid) == int(self._tid)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return False
 
 
@@ -897,7 +910,7 @@ class from_any(Filter):
             return False
         try:
             return int(fid) in self._ids
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return False
 
 
@@ -912,7 +925,7 @@ class not_from(Filter):
             return True
         try:
             return int(fid) not in self._ids
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return True
 
 
@@ -972,7 +985,8 @@ class views(Filter):
 
     def _chk(self, e: Obj) -> bool:
         v = _rget(e, "views")
-        return int(v or 0) >= self._min
+        value = _event_int(v if v is not None else 0)
+        return value is not None and value >= self._min
 
 
 class forwards(Filter):
@@ -982,10 +996,11 @@ class forwards(Filter):
 
     def _chk(self, e: Obj) -> bool:
         f = _rget(e, "forwards")
-        return int(f or 0) >= self._min
+        value = _event_int(f if f is not None else 0)
+        return value is not None and value >= self._min
 
 
-reaction = Filter(lambda e: bool(_rget(e, "reactions")), name="reaction")
+reaction = Filter(lambda e: bool(_rget(e, "reactions")) or e.update_type in ("message_reaction", "message_reaction_count"), name="reaction")
 has_sender_name = Filter(lambda e: bool(_rget(e, "sender_name")), name="has_sender_name")
 signature = Filter(lambda e: bool(_rget(e, "author_signature")), name="signature")
 
@@ -1208,7 +1223,7 @@ cb_any = Filter(lambda e: True, name="cb_any")
 
 poll_filter = Filter(lambda e: True, name="poll_filter")
 poll_closed = Filter(lambda e: bool(getattr(e, "closed", False)), name="poll_closed")
-poll_open = Filter(lambda e: not bool(getattr(e, "closed", True)), name="poll_open")
+poll_open = Filter(lambda e: e.update_type != "poll_answer" and not bool(getattr(e, "closed", True)), name="poll_open")
 
 
 class poll_question(Filter):
@@ -1388,7 +1403,7 @@ def _state_key(e: Obj) -> tuple[int, int] | None:
         return None
     try:
         return int(chat_id), int(user_id)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -1514,8 +1529,10 @@ class once(Filter):
         return ok
 
     async def _achk(self, e: Obj) -> bool:
-        assert self._async_inner is not None
-        if self._ok or not await self._async_inner.matches(e) or self._ok:
+        inner = self._async_inner
+        if inner is None:
+            return self._chk(e)
+        if self._ok or not await inner.matches(e) or self._ok:
             return False
         self._ok = True
         return True
@@ -1538,8 +1555,10 @@ class limit(Filter):
         return ok
 
     async def _achk(self, e: Obj) -> bool:
-        assert self._async_inner is not None
-        if self._cnt >= self._max or not await self._async_inner.matches(e) or self._cnt >= self._max:
+        inner = self._async_inner
+        if inner is None:
+            return self._chk(e)
+        if self._cnt >= self._max or not await inner.matches(e) or self._cnt >= self._max:
             return False
         self._cnt += 1
         return True
@@ -1547,6 +1566,8 @@ class limit(Filter):
 
 class every_n(Filter):
     def __init__(self, n: int, inner: FilterLike | None = None):
+        if type(n) is not int or n < 1:
+            raise ValueError("every_n requires an integer n >= 1")
         self._n = n
         self._cnt = 0
         self._inner = inner
@@ -1557,15 +1578,17 @@ class every_n(Filter):
         ok = self._inner(e) if self._inner else True
         if not ok:
             return False
-        self._cnt += 1
-        return self._cnt % self._n == 0
+        self._cnt = (self._cnt + 1) % self._n
+        return not self._cnt
 
     async def _achk(self, e: Obj) -> bool:
-        assert self._async_inner is not None
-        if not await self._async_inner.matches(e):
+        inner = self._async_inner
+        if inner is None:
+            return self._chk(e)
+        if not await inner.matches(e):
             return False
-        self._cnt += 1
-        return self._cnt % self._n == 0
+        self._cnt = (self._cnt + 1) % self._n
+        return not self._cnt
 
 
 _MAX_RATE_KEYS = 4096
@@ -1574,6 +1597,12 @@ _RATE_PRUNE_LIMIT = 16
 
 class _RateBuckets[T](OrderedDict[str, tuple[float, T]]):
     _sweep_at = float("inf")
+
+    def __init__(self, overflow: Literal["reject", "evict"]) -> None:
+        super().__init__()
+        if overflow not in ("reject", "evict"):
+            raise ValueError("rate overflow must be 'reject' or 'evict'")
+        self.evict = overflow == "evict"
 
     def age(self, now: float, *, inclusive: bool = False) -> None:
         if now < self._sweep_at or (now == self._sweep_at and not inclusive):
@@ -1591,7 +1620,9 @@ class _RateBuckets[T](OrderedDict[str, tuple[float, T]]):
 
     def remember(self, key: str, expires: float, value: T) -> bool:
         if len(self) >= _MAX_RATE_KEYS and key not in self:
-            return False
+            if not self.evict or not self:
+                return False
+            self.popitem(last=False)
         if not self:
             self._sweep_at = expires
         self[key] = (expires, value)
@@ -1600,9 +1631,11 @@ class _RateBuckets[T](OrderedDict[str, tuple[float, T]]):
 
 
 class cooldown(Filter):
-    def __init__(self, seconds: float, inner: FilterLike | None = None, key: str = "chat_id"):
+    """At capacity, reject new keys unless overflow="evict" forgets the oldest limit."""
+
+    def __init__(self, seconds: float, inner: FilterLike | None = None, key: str = "chat_id", *, overflow: Literal["reject", "evict"] = "reject"):
         self._secs = seconds
-        self._last = _RateBuckets[None]()
+        self._last = _RateBuckets[None](overflow)
         self._inner = inner
         self._async_inner = _async_inner(inner)
         self._key = key
@@ -1613,7 +1646,7 @@ class cooldown(Filter):
             return True
         self._last.age(now, inclusive=True)
         previous = self._last.get(key)
-        return now >= previous[0] if previous is not None else len(self._last) < _MAX_RATE_KEYS
+        return now >= previous[0] if previous is not None else len(self._last) < _MAX_RATE_KEYS or self._last.evict
 
     def _chk(self, e: Obj) -> bool:
         key = str(getattr(e, self._key, "__g__"))
@@ -1623,19 +1656,23 @@ class cooldown(Filter):
         return self._secs <= 0 or self._last.remember(key, now + self._secs, None)
 
     async def _achk(self, e: Obj) -> bool:
-        assert self._async_inner is not None
+        inner = self._async_inner
+        if inner is None:
+            return self._chk(e)
         key = str(getattr(e, self._key, "__g__"))
-        if not self._ready(key, _time.monotonic()) or not await self._async_inner.matches(e):
+        if not self._ready(key, _time.monotonic()) or not await inner.matches(e):
             return False
         now = _time.monotonic()
         return self._ready(key, now) and (self._secs <= 0 or self._last.remember(key, now + self._secs, None))
 
 
 class throttled(Filter):
-    def __init__(self, rate: int, per: float, inner: FilterLike | None = None, key: str = "chat_id"):
+    """At capacity, reject new keys unless overflow="evict" forgets the oldest limit."""
+
+    def __init__(self, rate: int, per: float, inner: FilterLike | None = None, key: str = "chat_id", *, overflow: Literal["reject", "evict"] = "reject"):
         self._rate = rate
         self._per = per
-        self._win = _RateBuckets[deque[float]]()
+        self._win = _RateBuckets[deque[float]](overflow)
         self._inner = inner
         self._async_inner = _async_inner(inner)
         self._key = key
@@ -1647,7 +1684,7 @@ class throttled(Filter):
         self._win.age(now)
         previous = self._win.get(key)
         if previous is None:
-            return len(self._win) < _MAX_RATE_KEYS
+            return len(self._win) < _MAX_RATE_KEYS or self._win.evict
         ts = previous[1]
         cutoff = now - self._per
         while ts and ts[0] < cutoff:
@@ -1668,9 +1705,11 @@ class throttled(Filter):
         return self._record(key, now)
 
     async def _achk(self, e: Obj) -> bool:
-        assert self._async_inner is not None
+        inner = self._async_inner
+        if inner is None:
+            return self._chk(e)
         key = str(getattr(e, self._key, "__g__"))
-        if not self._ready(key, _time.monotonic()) or not await self._async_inner.matches(e):
+        if not self._ready(key, _time.monotonic()) or not await inner.matches(e):
             return False
         now = _time.monotonic()
         return self._ready(key, now) and self._record(key, now)
@@ -1742,17 +1781,22 @@ class _MagicAttr:
         return self._wrap(lambda e: not bool(self._resolve(e)), f"~F.{'.'.join(str(s) for s in self._path)}")
 
     def contains(self, other: Any) -> Filter:
-        return self._wrap(lambda e: other in (self._resolve(e) or ""), f"F.{'.'.join(str(s) for s in self._path)}.contains({other!r})")
+        def chk(e: Obj) -> bool:
+            try:
+                return other in (self._resolve(e) or "")
+            except (TypeError, ValueError):
+                return False
+        return self._wrap(chk, f"F.{'.'.join(str(s) for s in self._path)}.contains({other!r})")
 
     def startswith(self, p: str) -> Filter:
-        return self._wrap(lambda e: bool((self._resolve(e) or "").startswith(p)), f"F.{'.'.join(str(s) for s in self._path)}.startswith({p!r})")
+        return self._wrap(lambda e: isinstance(value := self._resolve(e), str) and value.startswith(p), f"F.{'.'.join(str(s) for s in self._path)}.startswith({p!r})")
 
     def endswith(self, p: str) -> Filter:
-        return self._wrap(lambda e: bool((self._resolve(e) or "").endswith(p)), f"F.{'.'.join(str(s) for s in self._path)}.endswith({p!r})")
+        return self._wrap(lambda e: isinstance(value := self._resolve(e), str) and value.endswith(p), f"F.{'.'.join(str(s) for s in self._path)}.endswith({p!r})")
 
     def matches(self, pattern: str, flags: int = 0) -> Filter:
         rx = _re.compile(pattern, flags)
-        return self._wrap(lambda e: bool(rx.search(self._resolve(e) or "")), f"F.{'.'.join(str(s) for s in self._path)}.matches({pattern!r})")
+        return self._wrap(lambda e: isinstance(value := self._resolve(e), str) and rx.search(value) is not None, f"F.{'.'.join(str(s) for s in self._path)}.matches({pattern!r})")
 
     def in_(self, others: Any) -> Filter:
         seq = tuple(cast(Iterable[object], others)) if isinstance(others, (list, tuple, set)) else others
@@ -1880,7 +1924,7 @@ class arg_int(Filter):
     def __init__(self, idx: int = 0):
         def chk(e: Obj) -> bool:
             args = [a for a in str(getattr(e, "args", "") or "").split() if a]
-            if idx >= len(args):
+            if not -len(args) <= idx < len(args):
                 return False
             try:
                 int(args[idx])
@@ -1894,7 +1938,7 @@ class arg_float(Filter):
     def __init__(self, idx: int = 0):
         def chk(e: Obj) -> bool:
             args = [a for a in str(getattr(e, "args", "") or "").split() if a]
-            if idx >= len(args):
+            if not -len(args) <= idx < len(args):
                 return False
             try:
                 float(args[idx])
@@ -1906,12 +1950,20 @@ class arg_float(Filter):
 
 class in_chat(Filter):
     def __init__(self, *chats: Hashable):
-        ids: set[Hashable] = set()
-        for c in chats:
-            ids.add(int(c) if isinstance(c, int) or (isinstance(c, str) and c.lstrip("-").isdigit()) else c)
+        def normalize(value: Hashable) -> Hashable:
+            if isinstance(value, str):
+                parsed = parse_decimal_int(value.strip())
+                if parsed is not None:
+                    return parsed
+            return value
+
+        ids = {normalize(value) for value in chats}
+
         def chk(e: Obj) -> bool:
-            cid = getattr(e, "chat_id", None)
-            return cid in ids
+            try:
+                return normalize(e.chat_id) in ids
+            except TypeError:
+                return False
         super().__init__(fn=chk, name=f"in_chat({chats})")
 
 
@@ -1923,7 +1975,7 @@ class chat_id_range(Filter):
                 return False
             try:
                 return lo <= int(cid) <= hi
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 return False
         super().__init__(fn=chk, name=f"chat_id_range({lo},{hi})")
 
@@ -1940,7 +1992,7 @@ class reply_to_me(Filter):
             if self_id is None:
                 return False
             rf = r.get("from_id")
-            return rf is not None and int(rf) == int(self_id)
+            return _same_int(rf, self_id)
         super().__init__(fn=chk, name="reply_to_me")
 
 
@@ -1952,7 +2004,7 @@ class forwarded_from(Filter):
             u = fwd.get("id") if isinstance(fwd, dict) else fwd
             try:
                 return u is not None and int(u) == int(uid)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 return False
         super().__init__(fn=chk, name=f"forwarded_from({uid})")
 
@@ -1965,9 +2017,9 @@ class edited_recently(Filter):
                 return False
             d = raw.get("edit_date")
             o = raw.get("date")
-            if d is None or o is None:
-                return False
-            return 0 <= int(d) - int(o) <= within
+            edited = _event_int(d)
+            original = _event_int(o)
+            return edited is not None and original is not None and 0 <= edited - original <= within
         super().__init__(fn=chk, name=f"edited_recently({within})")
 
 
@@ -2015,7 +2067,7 @@ class outgoing(Filter):
             app = getattr(e, "app", None)
             sid = getattr(app, "self_id", None) if app is not None else None
             f = raw.get("from_id")
-            return sid is not None and f is not None and int(f) == int(sid)
+            return _same_int(f, sid)
         super().__init__(fn=chk, name="outgoing")
 
 
@@ -2030,7 +2082,7 @@ class incoming(Filter):
             app = getattr(e, "app", None)
             sid = getattr(app, "self_id", None) if app is not None else None
             f = raw.get("from_id")
-            return not (sid is not None and f is not None and int(f) == int(sid))
+            return not _same_int(f, sid)
         super().__init__(fn=chk, name="incoming")
 
 
@@ -2140,14 +2192,20 @@ class hashtag(Filter):
         ts = {t.lstrip("#").lower() for t in tags}
         def chk(e: Obj) -> bool:
             raw: dict[str, Any] | None = getattr(e, "raw", {})
-            ents: list[dict[str, Any]] | None = e.entities if isinstance(raw, dict) else None
+            ents: object = e.entities if isinstance(raw, dict) else None
             txt = str(getattr(e, "text", "") or "")
             if isinstance(ents, list):
-                for ent in ents:
-                    if ent.get("type") == "hashtag":
-                        off = int(ent.get("offset", 0))
-                        ln = int(ent.get("length", 0))
-                        tag = utf16_slice(txt, off, ln)[1:].lower()
+                for item in cast(list[object], ents):
+                    ent = cast(dict[str, Any], item) if isinstance(item, dict) else None
+                    if ent is not None and ent.get("type") == "hashtag":
+                        off = _event_int(ent.get("offset"))
+                        ln = _event_int(ent.get("length"))
+                        if off is None or ln is None or off < 0 or ln < 1:
+                            continue
+                        try:
+                            tag = utf16_slice(txt, off, ln)[1:].lower()
+                        except UnicodeError:
+                            continue
                         if tag in ts:
                             return True
             return False

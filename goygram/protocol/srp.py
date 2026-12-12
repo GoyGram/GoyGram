@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+from functools import lru_cache
 from hashlib import sha256
-from typing import Any
+from typing import Any, cast
 
 
 def _btoi(b: bytes) -> int:
@@ -12,6 +13,16 @@ def _btoi(b: bytes) -> int:
 
 def _itob(i: int) -> bytes:
     return i.to_bytes(256, "big")
+
+
+@lru_cache(maxsize=16)
+def _validate_group(modulus: int, generator: int) -> None:
+    from goygram.transports._mtproto_auth import validate_dh_group
+
+    try:
+        validate_dh_group(modulus, generator)
+    except RuntimeError as exc:
+        raise ValueError("Invalid SRP group") from exc
 
 
 def _compute_password_hash(algo: dict[str, Any], password: str) -> bytes:
@@ -24,14 +35,33 @@ def _compute_password_hash(algo: dict[str, Any], password: str) -> bytes:
 
 
 def compute_password_check(state: dict[str, Any], password: str) -> tuple[int, bytes, bytes]:
-    algo = dict(state["current_algo"])
-    p_bytes = bytes(algo["p"])
+    raw_algo = state.get("current_algo")
+    if not isinstance(raw_algo, dict):
+        raise ValueError("Invalid SRP algorithm parameters")
+    algo = cast(dict[str, Any], raw_algo)
+    raw_p = algo.get("p")
+    if not isinstance(raw_p, (bytes, bytearray)) or len(raw_p) != 256:
+        raise ValueError("Invalid SRP modulus length")
+    p_bytes = bytes(raw_p)
     p = _btoi(p_bytes)
-    g = int(algo["g"])
-    g_bytes = _itob(g)
-    b_bytes = bytes(state["srp_B"])
-    b = _btoi(b_bytes)
-    srp_id = int(state["srp_id"])
+    if not (1 << 2047) < p < (1 << 2048):
+        raise ValueError("Invalid SRP modulus")
+    g = algo.get("g")
+    if type(g) is not int:
+        raise ValueError("Invalid SRP generator")
+    raw_b = state.get("srp_B")
+    if not isinstance(raw_b, (bytes, bytearray)) or not 248 <= len(raw_b) <= 256:
+        raise ValueError("Invalid SRP server public value length")
+    b = _btoi(bytes(raw_b))
+    if not 0 < b < p:
+        raise ValueError("Invalid SRP server public value")
+    srp_id = state.get("srp_id")
+    if type(srp_id) is not int or not -(1 << 63) <= srp_id < (1 << 63):
+        raise ValueError("Invalid SRP ID")
+    if not all(isinstance(algo.get(salt), (bytes, bytearray)) for salt in ("salt1", "salt2")):
+        raise ValueError("Invalid SRP salt")
+    _validate_group(p, g)
+    g_bytes, b_bytes = _itob(g), _itob(b)
     x_bytes = _compute_password_hash(algo, password)
     x = _btoi(x_bytes)
     g_x = pow(g, x, p)

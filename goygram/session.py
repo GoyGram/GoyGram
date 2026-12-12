@@ -104,16 +104,17 @@ class Session:
 
     def export_string(self) -> str:
         raw = json.dumps(self.data, ensure_ascii=False, separators=(",", ":")).encode()
-        encrypted = _encrypt_vault_data(raw, self.name)
+        encrypted = _encrypt_vault_data(raw, self.name, warn_machine=True)
         return STRING_PREFIX + base64.urlsafe_b64encode(encrypted).decode().rstrip("=")
 
     @classmethod
-    def from_string(cls, value: str, name: str = "default") -> "Session":
+    def from_string(cls, value: str, name: str | None = None, *, persist: bool | None = None) -> "Session":
         token = value[len(STRING_PREFIX):] if value.startswith(STRING_PREFIX) else value
         raw = base64.urlsafe_b64decode(_b64pad(token))
-        plain = _decrypt_vault_data(raw, name)
+        session_name = name if name is not None else "default"
+        plain = _decrypt_vault_data(raw, session_name)
         data = json.loads(plain.decode())
-        return cls(name=name, data=data)
+        return cls(name=session_name, data=data, persist=(name is not None) if persist is None else persist)
 
     def save(self, path: str | Path | None = None) -> Path:
         target = Path(path) if path is not None else self.path

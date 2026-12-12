@@ -1,7 +1,7 @@
 # CopyLeft 2026 github.com/sepiol026-wq | telegram:@goymods. Licensed under AGPLv3.
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections import deque
 from typing import Any, TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
@@ -10,24 +10,61 @@ if TYPE_CHECKING:
 __all__ = ["_DialogIter", "_HistoryIter", "_SearchIter"]
 
 
-class _HistoryIter:
-    __slots__ = ("app", "chat_id", "limit", "batch", "via", "_offset_id", "_left", "_buf", "_started")
+def _rows(res: Any, key: str) -> list[dict[str, Any] | None]:
+    data = cast(dict[str, Any], res).get(key) if isinstance(res, dict) else None
+    return cast(list[dict[str, Any] | None], data) if isinstance(data, list) else []
 
-    def __init__(self, app: "AppCore", chat_id: int | str, limit: int, batch: int, via: str | None) -> None:
+
+class _MessageIter:
+    __slots__ = ("app", "chat_id", "limit", "batch", "_offset_id", "_left", "_buf", "_done")
+
+    def __init__(self, app: AppCore, chat_id: int | str, limit: int, batch: int) -> None:
         self.app = app
         self.chat_id = chat_id
         self.limit = int(limit) if limit and int(limit) > 0 else 0
         self.batch = max(1, min(int(batch), 100))
-        self.via = via
         self._offset_id = 0
         self._left = self.limit
-        self._buf: list[dict[str, Any] | None] = []
-        self._started = False
+        self._buf: deque[dict[str, Any] | None] = deque()
+        self._done = False
 
-    def __aiter__(self) -> "_HistoryIter":
+    def __aiter__(self) -> _MessageIter:
         return self
 
-    async def _fetch(self) -> list[dict[str, Any] | None]:
+    async def _fetch(self) -> Any:
+        raise NotImplementedError
+
+    async def __anext__(self) -> Any:
+        if self.limit and not self._left:
+            raise StopAsyncIteration
+        if not self._buf:
+            if self._done:
+                raise StopAsyncIteration
+            res = await self._fetch()
+            msgs = _rows(res, "messages")
+            if not msgs:
+                self._done = True
+                raise StopAsyncIteration
+            cursor = next((int(m["id"]) for m in reversed(msgs) if isinstance(m, dict) and m.get("id") is not None), 0)
+            if self._offset_id and (cursor <= 0 or cursor >= self._offset_id):
+                self._done = True
+                raise StopAsyncIteration
+            self._offset_id = cursor
+            self._done = cursor <= 0 or res.get("_") == "messages.messages"
+            self._buf.extend(msgs)
+        if self.limit:
+            self._left -= 1
+        return self._buf.popleft()
+
+
+class _HistoryIter(_MessageIter):
+    __slots__ = ("via",)
+
+    def __init__(self, app: AppCore, chat_id: int | str, limit: int, batch: int, via: str | None) -> None:
+        super().__init__(app, chat_id, limit, batch)
+        self.via = via
+
+    async def _fetch(self) -> Any:
         app = self.app
         tr = app.via(self.chat_id, self.via)
         if tr != "mt":
@@ -47,51 +84,18 @@ class _HistoryIter:
             min_id=0,
             hash=0,
         )
-        res: dict[str, Any] | None = raw.get("result", raw)
-        msgs: list[dict[str, Any] | None] | None = res.get("messages") if isinstance(res, dict) else None
-        return list(msgs) if isinstance(msgs, list) else []
-
-    async def __anext__(self) -> Any:
-        if self._buf:
-            item = self._buf.pop(0)
-            if self._left:
-                self._left -= 1
-            return item
-        if self._left == 0 and self.limit:
-            raise StopAsyncIteration
-        msgs = await self._fetch()
-        if not msgs:
-            raise StopAsyncIteration
-        self._started = True
-        for m in msgs:
-            mid = m.get("id") if isinstance(m, dict) else None
-            if mid is not None:
-                self._offset_id = int(mid)
-        self._buf = list(msgs)
-        item = self._buf.pop(0)
-        if self._left:
-            self._left -= 1
-        return item
+        return raw.get("result", raw)
 
 
-class _SearchIter:
-    __slots__ = ("app", "chat_id", "query", "limit", "batch", "from_user", "_offset_id", "_left", "_buf")
+class _SearchIter(_MessageIter):
+    __slots__ = ("query", "from_user")
 
-    def __init__(self, app: "AppCore", chat_id: int | str, query: str, limit: int, batch: int, from_user: int | None) -> None:
-        self.app = app
-        self.chat_id = chat_id
+    def __init__(self, app: AppCore, chat_id: int | str, query: str, limit: int, batch: int, from_user: int | None) -> None:
+        super().__init__(app, chat_id, limit, batch)
         self.query = query
-        self.limit = int(limit) if limit and int(limit) > 0 else 0
-        self.batch = max(1, min(int(batch), 100))
         self.from_user = from_user
-        self._offset_id = 0
-        self._left = self.limit
-        self._buf: list[dict[str, Any] | None] = []
 
-    def __aiter__(self) -> "_SearchIter":
-        return self
-
-    async def _fetch(self) -> list[dict[str, Any] | None]:
+    async def _fetch(self) -> Any:
         app = self.app
         mt = app.mt
         if mt is None:
@@ -114,34 +118,11 @@ class _SearchIter:
             hash=0,
             **data,
         )
-        res: dict[str, Any] | None = raw.get("result", raw)
-        msgs: list[dict[str, Any] | None] | None = res.get("messages") if isinstance(res, dict) else None
-        return list(msgs) if isinstance(msgs, list) else []
-
-    async def __anext__(self) -> Any:
-        if self._buf:
-            item = self._buf.pop(0)
-            if self._left:
-                self._left -= 1
-            return item
-        if self._left == 0 and self.limit:
-            raise StopAsyncIteration
-        msgs = await self._fetch()
-        if not msgs:
-            raise StopAsyncIteration
-        for m in msgs:
-            mid = m.get("id") if isinstance(m, dict) else None
-            if mid is not None:
-                self._offset_id = int(mid)
-        self._buf = list(msgs)
-        item = self._buf.pop(0)
-        if self._left:
-            self._left -= 1
-        return item
+        return raw.get("result", raw)
 
 
 class _DialogIter:
-    __slots__ = ("app", "limit", "batch", "folder", "_offset_date", "_offset_id", "_offset_peer", "_left", "_buf", "_started")
+    __slots__ = ("app", "limit", "batch", "folder", "_offset_date", "_offset_id", "_offset_peer", "_left", "_buf", "_done", "_seen")
 
     def __init__(self, app: "AppCore", limit: int, batch: int, folder: int) -> None:
         self.app = app
@@ -152,8 +133,9 @@ class _DialogIter:
         self._offset_id = 0
         self._offset_peer: Any = {"_": "inputPeerEmpty"}
         self._left = self.limit
-        self._buf: list[dict[str, Any] | None] = []
-        self._started = False
+        self._buf: deque[dict[str, Any] | None] = deque()
+        self._done = False
+        self._seen: set[tuple[int, int, int]] = set()
 
     def __aiter__(self) -> "_DialogIter":
         return self
@@ -172,45 +154,55 @@ class _DialogIter:
             limit=min(self.batch, self._left) if self._left else self.batch,
             hash=0,
         )
-        res: dict[str, Any] | None = raw.get("result", raw)
-        dialogs: list[dict[str, Any] | None] | None = res.get("dialogs") if isinstance(res, dict) else None
-        if dialogs and isinstance(res, dict):
-            last = dialogs[-1]
-            if isinstance(last, dict):
-                peer: dict[str, Any] = last.get("peer") or {}
-                target = peer.get("user_id")
-                if "channel_id" in peer:
-                    target = -1000000000000 - int(peer["channel_id"])
-                elif "chat_id" in peer:
-                    target = -int(peer["chat_id"])
-                if target is not None:
-                    self._offset_peer = await app.mt.resolve_peer(target)
-                self._offset_id = int(last.get("top_message") or 0)
-                for message in cast(Sequence[dict[str, Any]], res.get("messages") or []):
-                    if message.get("id") == self._offset_id and message.get("peer_id") == peer:
-                        self._offset_date = int(message.get("date") or 0)
-                        break
-        return list(dialogs) if isinstance(dialogs, list) else []
+        res = raw.get("result", raw)
+        dialogs = _rows(res, "dialogs")
+        if not dialogs:
+            self._done = True
+            return []
+        self._done = res.get("_") == "messages.dialogs"
+        for last in reversed(dialogs):
+            if not isinstance(last, dict) or not last.get("top_message"):
+                continue
+            raw_peer: object = last.get("peer")
+            if not isinstance(raw_peer, dict):
+                continue
+            peer = cast(dict[str, Any], raw_peer)
+            target = peer.get("user_id")
+            if "channel_id" in peer:
+                target = -1000000000000 - int(peer["channel_id"])
+            elif "chat_id" in peer:
+                target = -int(peer["chat_id"])
+            if target is None:
+                continue
+            offset_id = int(last["top_message"])
+            offset_date = self._offset_date
+            for message in _rows(res, "messages"):
+                if isinstance(message, dict) and message.get("id") == offset_id and message.get("peer_id") == peer:
+                    offset_date = int(message.get("date") or 0)
+                    break
+            cursor = (offset_date, offset_id, int(target))
+            if cursor in self._seen:
+                self._done = True
+                return []
+            if not self._done:
+                self._seen.add(cursor)
+                self._offset_peer = await app.mt.resolve_peer(target)
+                self._offset_date = offset_date
+                self._offset_id = offset_id
+            return dialogs
+        self._done = True
+        return dialogs
 
     async def __anext__(self) -> Any:
-        if self._buf:
-            item = self._buf.pop(0)
-            if self._left:
-                self._left -= 1
-            return item
-        if self._left == 0 and self.limit:
+        if self.limit and not self._left:
             raise StopAsyncIteration
-        dialogs = await self._fetch()
-        if not dialogs:
-            raise StopAsyncIteration
-        self._started = True
-        for d in dialogs:
-            if isinstance(d, dict):
-                top = d.get("top_message")
-                if top is not None:
-                    self._offset_id = int(top)
-        self._buf = list(dialogs)
-        item = self._buf.pop(0)
-        if self._left:
+        if not self._buf:
+            if self._done:
+                raise StopAsyncIteration
+            dialogs = await self._fetch()
+            if not dialogs:
+                raise StopAsyncIteration
+            self._buf.extend(dialogs)
+        if self.limit:
             self._left -= 1
-        return item
+        return self._buf.popleft()

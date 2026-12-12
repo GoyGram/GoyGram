@@ -567,18 +567,25 @@ fn py_raw_bytes(val: &Bound<'_, PyAny>) -> Result<Vec<u8>, String> {
     Err("bytes expected".to_string())
 }
 
-fn serialize_named(name: &str, args: &Bound<'_, PyDict>) -> Result<Vec<u8>, String> {
+const MAX_TL_ENCODE_DEPTH: u8 = 64;
+
+#[inline]
+fn encode_child_budget(remaining: u8) -> Result<u8, String> {
+    remaining.checked_sub(1).ok_or_else(|| "TL encode nesting limit exceeded".to_string())
+}
+
+fn serialize_named(name: &str, args: &Bound<'_, PyDict>, remaining: u8) -> Result<Vec<u8>, String> {
     let schema = schema_arc().ok_or_else(|| "schema not loaded".to_string())?;
     if let Some(tl) = schema.ctors.get(name) {
-        return serialize_tl_py(name, args, tl.cid, &tl.fields, tl.has_flags).map_err(|e| e.to_string());
+        return serialize_tl_py(name, args, tl.cid, &tl.fields, tl.has_flags, remaining).map_err(|e| e.to_string());
     }
     if let Some(tl) = schema.methods.get(name) {
-        return serialize_tl_py(name, args, tl.cid, &tl.fields, tl.has_flags).map_err(|e| e.to_string());
+        return serialize_tl_py(name, args, tl.cid, &tl.fields, tl.has_flags, remaining).map_err(|e| e.to_string());
     }
     Err(format!("unknown constructor {}", name))
 }
 
-fn serialize_tl_py(name: &str, args: &Bound<'_, PyDict>, cid: u32, fields: &[TlFieldDef], has_flags: bool) -> PyResult<Vec<u8>> {
+fn serialize_tl_py(name: &str, args: &Bound<'_, PyDict>, cid: u32, fields: &[TlFieldDef], has_flags: bool, remaining: u8) -> PyResult<Vec<u8>> {
     let mut buf: Vec<u8> = Vec::new();
     buf.extend_from_slice(&cid.to_le_bytes());
     if has_flags {
@@ -604,12 +611,12 @@ fn serialize_tl_py(name: &str, args: &Bound<'_, PyDict>, cid: u32, fields: &[TlF
                     continue;
                 }
                 let v = args.get_item(&f.name).ok().flatten().filter(|v| !v.is_none()).ok_or_else(|| PyValueError::new_err(format!("{}: missing field {} for {}.{}", name, f.name, group, bit)))?;
-                let fb = encode_field_py(f, &v)
+                let fb = encode_field_py(f, &v, remaining)
                     .map_err(|e| PyValueError::new_err(format!("{}:{}: {}", name, f.name, e)))?;
                 buf.extend_from_slice(&fb);
             } else {
                 let v = args.get_item(&f.name).ok().flatten().ok_or_else(|| PyValueError::new_err(format!("{}: missing required field {}", name, f.name)))?;
-                let fb = encode_field_py(f, &v)
+                let fb = encode_field_py(f, &v, remaining)
                     .map_err(|e| PyValueError::new_err(format!("{}:{}: {}", name, f.name, e)))?;
                 buf.extend_from_slice(&fb);
             }
@@ -618,7 +625,7 @@ fn serialize_tl_py(name: &str, args: &Bound<'_, PyDict>, cid: u32, fields: &[TlF
         for f in fields {
             let v = args.get_item(&f.name).ok().flatten()
                 .ok_or_else(|| PyValueError::new_err(format!("{}: missing required field {}", name, f.name)))?;
-            let fb = encode_field_py(f, &v)
+            let fb = encode_field_py(f, &v, remaining)
                 .map_err(|e| PyValueError::new_err(format!("{}:{}: {}", name, f.name, e)))?;
             buf.extend_from_slice(&fb);
         }
@@ -626,7 +633,7 @@ fn serialize_tl_py(name: &str, args: &Bound<'_, PyDict>, cid: u32, fields: &[TlF
     Ok(buf)
 }
 
-fn encode_field_py(f: &TlFieldDef, val: &Bound<'_, PyAny>) -> Result<Vec<u8>, String> {
+fn encode_field_py(f: &TlFieldDef, val: &Bound<'_, PyAny>, remaining: u8) -> Result<Vec<u8>, String> {
     match f.ftype.as_str() {
         "#" | "int" | "Int" => {
             let n = py_i64(val)? as i32;
@@ -684,26 +691,26 @@ fn encode_field_py(f: &TlFieldDef, val: &Bound<'_, PyAny>) -> Result<Vec<u8>, St
         "true" | "True" => Ok(vec![]),
         _ => {
             if f.is_vector {
-                encode_tl_vector_py(f, val)
+                encode_tl_vector_py(f, val, encode_child_budget(remaining)?)
             } else if let Some(ctor) = schema_arc().and_then(|s| s.ctors.get(&f.ftype).cloned()) {
                 let args = val.downcast::<PyDict>().map_err(|_| "bare constructor expected dict".to_string())?;
-                let encoded = serialize_tl_py(&f.ftype, args, ctor.cid, &ctor.fields, ctor.has_flags).map_err(|e| e.to_string())?;
+                let encoded = serialize_tl_py(&f.ftype, args, ctor.cid, &ctor.fields, ctor.has_flags, encode_child_budget(remaining)?).map_err(|e| e.to_string())?;
                 Ok(encoded[4..].to_vec())
             } else {
-                encode_nested(val)
+                encode_nested(val, remaining)
             }
         }
     }
 }
 
-fn encode_nested(val: &Bound<'_, PyAny>) -> Result<Vec<u8>, String> {
+fn encode_nested(val: &Bound<'_, PyAny>, remaining: u8) -> Result<Vec<u8>, String> {
     if let Ok(d) = val.downcast::<PyDict>() {
         let ctor = d.get_item("_")
             .ok()
             .flatten()
             .and_then(|x| x.extract::<String>().ok())
             .ok_or_else(|| "nested object missing _".to_string())?;
-        return serialize_named(&ctor, d);
+        return serialize_named(&ctor, d, encode_child_budget(remaining)?);
     }
     if let Ok(b) = val.downcast::<PyBytes>() {
         return Ok(b.as_bytes().to_vec());
@@ -744,7 +751,7 @@ fn encode_tl_bytes(b: &[u8]) -> Result<Vec<u8>, String> {
     Ok(buf)
 }
 
-fn encode_tl_vector_py(f: &TlFieldDef, val: &Bound<'_, PyAny>) -> Result<Vec<u8>, String> {
+fn encode_tl_vector_py(f: &TlFieldDef, val: &Bound<'_, PyAny>, remaining: u8) -> Result<Vec<u8>, String> {
     let iter: Vec<Bound<'_, PyAny>> = if let Ok(l) = val.downcast::<PyList>() {
         l.iter().collect()
     } else if let Ok(t) = val.downcast::<pyo3::types::PyTuple>() {
@@ -770,7 +777,7 @@ fn encode_tl_vector_py(f: &TlFieldDef, val: &Bound<'_, PyAny>) -> Result<Vec<u8>
             vector_inner: if f.vector_inner_is_vector { Some("int".to_string()) } else { None },
             vector_inner_is_vector: false,
         };
-        let eb = encode_field_py(&inner_field, &item)?;
+        let eb = encode_field_py(&inner_field, &item, remaining)?;
         buf.extend_from_slice(&eb);
     }
     Ok(buf)
@@ -780,7 +787,7 @@ fn encode_rpc_method(method: &str, args: &Bound<'_, PyDict>) -> PyResult<Vec<u8>
     let schema = schema_arc().ok_or_else(|| PyRuntimeError::new_err("schema not loaded"))?;
     let tl = schema.methods.get(method)
         .ok_or_else(|| PyValueError::new_err(format!("unknown method: {}", method)))?;
-    serialize_tl_py(method, args, tl.cid, &tl.fields, tl.has_flags)
+    serialize_tl_py(method, args, tl.cid, &tl.fields, tl.has_flags, MAX_TL_ENCODE_DEPTH - 1)
 }
 
 #[pyfunction]
@@ -795,7 +802,7 @@ fn serialize_constructor(py: Python<'_>, name: &str, args: Bound<'_, PyAny>) -> 
     let tl = schema.ctors.get(name)
         .ok_or_else(|| PyValueError::new_err(format!("unknown constructor: {}", name)))?;
     let dict = as_dict(py, &args)?;
-    let data = serialize_tl_py(name, &dict, tl.cid, &tl.fields, tl.has_flags)?;
+    let data = serialize_tl_py(name, &dict, tl.cid, &tl.fields, tl.has_flags, MAX_TL_ENCODE_DEPTH - 1)?;
     Ok(PyBytes::new_bound(py, &data).unbind())
 }
 
@@ -809,7 +816,7 @@ fn dumps(py: Python<'_>, obj: Bound<'_, PyAny>) -> PyResult<Py<PyBytes>> {
         .get_item("_")?
         .and_then(|x| x.extract::<String>().ok())
         .ok_or_else(|| PyValueError::new_err("dumps requires _ constructor name"))?;
-    let data = serialize_named(&name, &dict).map_err(PyValueError::new_err)?;
+    let data = serialize_named(&name, &dict, MAX_TL_ENCODE_DEPTH - 1).map_err(PyValueError::new_err)?;
     Ok(PyBytes::new_bound(py, &data).unbind())
 }
 

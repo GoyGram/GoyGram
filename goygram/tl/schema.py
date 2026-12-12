@@ -3,34 +3,23 @@ from __future__ import annotations
 import struct
 from typing import Any, cast
 
-def pad4(n: int) -> int:
-    return (4 - (n % 4)) % 4
+from goygram.protocol.tl_core import VECTOR_ID, i32, i64, pad4 as pad4, tl_bytes, u32
+
 
 def enc_bytes(v: bytes) -> bytes:
-    n = len(v)
-    if n < 254:
-        head = bytes([n])
-        raw = head + v
-        return raw + (b"\x00" * pad4(len(raw)))
-    head = bytes([254]) + n.to_bytes(3, "little")
-    raw = head + v
-    return raw + (b"\x00" * pad4(len(raw)))
+    return tl_bytes(v)
 
 def enc_str(v: str) -> bytes:
     return enc_bytes(v.encode())
 
 def enc_vec(tp: str, vals: list[Any]) -> bytes:
-    raw = struct.pack("<I", 0x1cb5c415)
-    raw += struct.pack("<i", len(vals))
-    for item in vals:
-        raw += enc_val(tp, item)
-    return raw
+    return u32(VECTOR_ID) + i32(len(vals)) + b"".join(enc_val(tp, item) for item in vals)
 
 def enc_val(tp: str, v: Any) -> bytes:
     if tp == "int":
-        return struct.pack("<i", int(v))
+        return i32(int(v))
     if tp == "long":
-        return struct.pack("<q", int(v))
+        return i64(int(v))
     if tp == "int128":
         raw = bytes(v)
         if len(raw) != 16:
@@ -48,7 +37,7 @@ def enc_val(tp: str, v: Any) -> bytes:
     if tp == "bytes":
         return enc_bytes(bytes(v))
     if tp == "Bool":
-        return struct.pack("<I", 0x997275b5 if v else 0xbc799737)
+        return u32(0x997275b5 if v else 0xbc799737)
     if tp.startswith("Vector<") and tp.endswith(">"):
         return enc_vec(tp[7:-1], list(v))
     if tp.startswith("!") and isinstance(v, bytes):
@@ -78,7 +67,7 @@ class ResPQ(TlObj):
         self.pq = pq
         self.server_public_key_fingerprints = server_public_key_fingerprints
     def to_bytes(self) -> bytes:
-        raw = struct.pack("<I", self.cid)
+        raw = u32(self.cid)
         raw += enc_val('int128', self.nonce)
         raw += enc_val('int128', self.server_nonce)
         raw += enc_val('bytes', self.pq)
@@ -97,7 +86,7 @@ class PQInnerData(TlObj):
         self.server_nonce = server_nonce
         self.new_nonce = new_nonce
     def to_bytes(self) -> bytes:
-        raw = struct.pack("<I", self.cid)
+        raw = u32(self.cid)
         raw += enc_val('bytes', self.pq)
         raw += enc_val('bytes', self.p)
         raw += enc_val('bytes', self.q)
@@ -113,7 +102,7 @@ class Ping(TlObj):
     def __init__(self, ping_id: Any) -> None:
         self.ping_id = ping_id
     def to_bytes(self) -> bytes:
-        raw = struct.pack("<I", self.cid)
+        raw = u32(self.cid)
         raw += enc_val('long', self.ping_id)
         return raw
 
@@ -124,7 +113,7 @@ class MsgsAck(TlObj):
     def __init__(self, msg_ids: Any) -> None:
         self.msg_ids = msg_ids
     def to_bytes(self) -> bytes:
-        raw = struct.pack("<I", self.cid)
+        raw = u32(self.cid)
         raw += enc_val('Vector<long>', self.msg_ids)
         return raw
 
@@ -136,7 +125,7 @@ class InvokeWithLayer(TlObj):
         self.layer = layer
         self.query = query
     def to_bytes(self) -> bytes:
-        raw = struct.pack("<I", self.cid)
+        raw = u32(self.cid)
         raw += enc_val('int', self.layer)
         raw += enc_val('!X', self.query)
         return raw

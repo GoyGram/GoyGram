@@ -3,6 +3,7 @@ from __future__ import annotations
 import secrets
 from collections.abc import Awaitable, Callable, Mapping
 from hashlib import sha1
+from time import monotonic_ns
 from typing import Protocol
 
 from goygram.protocol.tl_core import MTCodec, Reader, kdf, rsa_pad_encrypt
@@ -87,6 +88,11 @@ def _check_dh_g(dh_prime: int, g: int) -> None:
         raise RuntimeError(f"dh g={g} is not a quadratic residue mod dh_prime")
 
 
+def validate_dh_group(modulus: int, generator: int) -> None:
+    _check_dh_g(modulus, generator)
+    _check_dh_prime(modulus)
+
+
 def _new_nonce_hash(new_nonce: bytes, auth_key: bytes, number: int) -> bytes:
     return sha1(new_nonce + bytes([number]) + sha1(auth_key).digest()[:8]).digest()[4:20]
 
@@ -105,6 +111,8 @@ async def exchange_auth_key(
     invoke: Callable[[bytes], Awaitable[bytes]],
     crypto: AuthCrypto,
     rsa_keys: Mapping[int, int],
+    *,
+    on_server_time: Callable[[int], None] | None = None,
 ) -> tuple[bytes, bytes]:
     nonce = secrets.token_bytes(16)
     codec = MTCodec()
@@ -138,7 +146,9 @@ async def exchange_auth_key(
         nonce=nonce, server_nonce=server_nonce, p=p_bytes, q=q_bytes,
         fp=fingerprint, encrypted_data=rsa_pad_encrypt(inner, rsa_keys[fingerprint], 65537),
     )
-    dh = Reader(_read_unencrypted_body(await invoke(request)))
+    dh_packet = await invoke(request)
+    received_at = monotonic_ns()
+    dh = Reader(_read_unencrypted_body(dh_packet))
     constructor = dh.u32()
     if constructor != 0xD0E8075C:
         raise RuntimeError(f"unexpected dh params cid={constructor:x}")
@@ -156,7 +166,9 @@ async def exchange_auth_key(
     generator = response.i32()
     modulus = int.from_bytes(response.tl_bytes(), "big")
     peer = int.from_bytes(response.tl_bytes(), "big")
-    response.i32()
+    server_time = response.i32()
+    if len(answer) - response.p > 15:
+        raise RuntimeError("invalid server DH padding length")
     if sha1(answer[:response.p]).digest() != decrypted[:20]:
         raise RuntimeError("server_DH_inner_data hash mismatch")
     _check_dh_prime(modulus)
@@ -172,7 +184,9 @@ async def exchange_auth_key(
             nonce=nonce, server_nonce=server_nonce, retry_id=retry_id, g_b=public
         )
         payload = sha1(inner).digest() + inner
-        payload += b"\0" * (-len(payload) % 16)
+        padding_size = -len(payload) % 16
+        if padding_size:
+            payload += secrets.token_bytes(padding_size)
         request = codec.set_client_dh_params(
             nonce=nonce, server_nonce=server_nonce,
             encrypted_data=crypto.aes_ige_enc(payload, temp_key, temp_iv),
@@ -189,6 +203,9 @@ async def exchange_auth_key(
         if number == 3:
             raise RuntimeError("dh_gen_fail: server rejected the DH exchange")
         if number == 1:
+            if on_server_time is not None and server_time > 0:
+                elapsed = (monotonic_ns() - received_at) * (1 << 32) // 1_000_000_000
+                on_server_time((server_time << 32) + elapsed)
             return key, _xor(new_nonce[:8], server_nonce[:8])
         retry_id = int.from_bytes(sha1(key).digest()[:8], "little", signed=True)
     raise RuntimeError("dh_gen retry limit reached")

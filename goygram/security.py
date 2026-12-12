@@ -7,14 +7,16 @@ import base64
 import json
 import os
 import re
+import stat
 import sys
 import time
 import sqlite3
 import tempfile
+from contextlib import suppress
 from functools import lru_cache, partial
 from pathlib import Path
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any, Protocol, TypeVar, cast
+from typing import Any, Protocol, TextIO, TypeVar, cast
 
 import hashlib
 import secrets as _secrets
@@ -137,8 +139,10 @@ def _legacy_vault_keys(session_name: str, salt: bytes, version: int) -> list[byt
     return keys
 
 
-def _encrypt_vault_data(data: bytes, session_name: str, salt: bytes | None = None) -> bytes:
-    cipher, salt, _ = _derive_vault_key_v3(salt)
+def _encrypt_vault_data(data: bytes, session_name: str, salt: bytes | None = None, *, warn_machine: bool = False) -> bytes:
+    cipher, salt, machine_derived = _derive_vault_key_v3(salt)
+    if warn_machine and machine_derived:
+        log.warning("Session string is encrypted with a machine-derived key and is not portable. Anyone with the string and this host's machine ID can decrypt it. Set GOYGRAM_VAULT_KEY to export with an explicit key.")
     nonce = _secrets.token_bytes(12)
     ciphertext = cipher.encrypt(nonce, data, b"")
     return VAULT_MAGIC_V3 + salt + nonce + ciphertext
@@ -192,16 +196,22 @@ def _write_vault(path: Path, payload: dict[str, Any], session_name: str) -> None
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     tmp_path = Path(tmp_name)
     try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(encrypted)
-            handle.flush()
-            os.fsync(handle.fileno())
+        try:
+            with os.fdopen(fd, "wb", closefd=False) as handle:
+                handle.write(encrypted)
+                handle.flush()
+                os.fsync(handle.fileno())
+        finally:
+            with suppress(OSError):
+                os.close(fd)
         tmp_path.chmod(0o600)
         os.replace(tmp_path, path)
-        path.chmod(0o600)
         log.debug("Vault %s written (AES-256-GCM encrypted).", path.name)
-    except Exception:
-        tmp_path.unlink(missing_ok=True)
+    except BaseException:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            log.warning("Could not remove temporary vault %s.", tmp_path.name)
         raise
 
 
@@ -222,20 +232,69 @@ def _read_vault(path: Path, session_name: str, *, warn_machine: bool = True) -> 
 
 
 def _zeroize_and_remove(path: Path) -> None:
-    size = path.stat().st_size
-    with path.open("r+b") as f:
-        f.write(b"\x00" * size)
-        f.flush()
-        os.fsync(f.fileno())
-    path.unlink(missing_ok=True)
+    before = path.lstat()
+    if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+        raise PermissionError(f"Legacy session cleanup requires a regular file without links: {path.name}")
+    flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags)
+    try:
+        opened = os.fstat(fd)
+        if not os.path.samestat(before, opened) or not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1:
+            raise PermissionError(f"Legacy session file changed during cleanup: {path.name}")
+        with os.fdopen(fd, "r+b", closefd=False) as handle:
+            remaining = opened.st_size
+            zeros = memoryview(bytes(min(remaining, 64 * 1024)))
+            while remaining:
+                written = handle.write(zeros[:min(remaining, len(zeros))])
+                if not written:
+                    raise OSError(f"Could not overwrite legacy session file: {path.name}")
+                remaining -= written
+            handle.flush()
+            os.fsync(handle.fileno())
+    finally:
+        os.close(fd)
+    current = path.lstat()
+    if not os.path.samestat(opened, current) or not stat.S_ISREG(current.st_mode) or current.st_nlink != 1:
+        raise PermissionError(f"Legacy session file changed during cleanup: {path.name}")
+    path.unlink()
+
+
+def _wipe_migrated_session(path: Path) -> None:
+    first_error: OSError | None = None
+    for entry in (path, *(path.with_name(path.name + suffix) for suffix in ("-wal", "-shm", "-journal"))):
+        try:
+            _zeroize_and_remove(entry)
+        except FileNotFoundError:
+            pass
+        except OSError as error:
+            if first_error is None:
+                first_error = error
+    if first_error is not None:
+        raise first_error
+
+
+class _TerminalConsole(Protocol):
+    def input(self, prompt: str) -> str: ...
+    def print(self, *objects: object) -> None: ...
+
+
+class _LoginQR(Protocol):
+    def add_data(self, data: str) -> None: ...
+    def print_ascii(self, *, out: TextIO) -> None: ...
+
+
+def _console() -> _TerminalConsole:
+    return cast(_TerminalConsole, __import__("rich.console", fromlist=["Console"]).Console())
 
 
 def _is_interactive() -> bool:
+    if not (sys.stdout.isatty() and sys.stdin.isatty()):
+        return False
     try:
         __import__("termios")
         __import__("tty")
-        __import__("rich")
-        return sys.stdout.isatty() and sys.stdin.isatty()
+        __import__("rich.console")
+        return True
     except ImportError:
         return False
 
@@ -317,8 +376,7 @@ async def _ask_non_empty(prompt: str, is_password: bool = False) -> str:
                 if is_password:
                     val = await _to_thread(_rich_password_input_sync, prompt)
                 else:
-                    from rich.console import Console
-                    val = await _to_thread(Console().input, f"[bold cyan]? [/bold cyan]{prompt}")
+                    val = await _to_thread(_console().input, f"[bold cyan]? [/bold cyan]{prompt}")
             else:
                 if is_password:
                     val = await _to_thread(getpass.getpass, prompt)
@@ -330,8 +388,7 @@ async def _ask_non_empty(prompt: str, is_password: bool = False) -> str:
         if val:
             return val
         if _is_interactive():
-            from rich.console import Console
-            Console().print("[bold red]Input cannot be empty[/bold red]")
+            _console().print("[bold red]Input cannot be empty[/bold red]")
         else:
             print("Input cannot be empty")
 
@@ -519,10 +576,18 @@ async def _mt_req_with_migrate(app: Any, act: str, **kw: Any) -> dict[str, Any]:
             await ensure_reader()
         log.warning("Migrated MT auth request to dc%s %s:%s", dc_id, endpoint.host, endpoint.port)
 
-async def _mt_qr_auth_flow(app: Any, vault: Path, session_name: str, api_id: int, api_hash: str) -> dict[str, str] | None:
+async def _store_session_payload(app: Any, vault: Path | None, payload: dict[str, Any], name: str) -> str:
+    if vault is not None:
+        await asyncio.to_thread(_write_vault, vault, payload, name)
+    session = getattr(app, "session", None)
+    if session is not None:
+        session.data = payload
+    return f"saved to {vault.name}" if vault is not None else "kept in memory"
+
+
+async def _mt_qr_auth_flow(app: Any, vault: Path | None, session_name: str, api_id: int, api_hash: str) -> dict[str, str] | None:
     if _is_interactive():
-        from rich.console import Console
-        Console().print("[bold green]Starting QR code login flow...[/bold green]")
+        _console().print("[bold green]Starting QR code login flow...[/bold green]")
     else:
         print("Starting QR code login flow...")
     qr_lines_printed = 0
@@ -531,16 +596,14 @@ async def _mt_qr_auth_flow(app: Any, vault: Path, session_name: str, api_id: int
             res = await _mt_req_with_migrate(app, "auth_export_login_token", api_id=api_id, api_hash=api_hash, except_ids=[])
         except Exception as e:
             if _is_interactive():
-                from rich.console import Console
-                Console().print(f"[bold red]Failed to export login token: {e}[/bold red]")
+                _console().print(f"[bold red]Failed to export login token: {e}[/bold red]")
             else:
                 print(f"Failed to export login token: {e}")
             return None
             
         if not res.get("ok"):
             if _is_interactive():
-                from rich.console import Console
-                Console().print(f"[bold red]Error: {res}[/bold red]")
+                _console().print(f"[bold red]Error: {res}[/bold red]")
             else:
                 print(f"Error: {res}")
             return None
@@ -551,10 +614,9 @@ async def _mt_qr_auth_flow(app: Any, vault: Path, session_name: str, api_id: int
             b64_token = base64.urlsafe_b64encode(token).decode().rstrip("=")
             url = f"tg://login?token={b64_token}"
             
-            import qrcode
             try:
                 import io
-                qr = qrcode.QRCode()
+                qr = cast(_LoginQR, __import__("qrcode").QRCode())
                 qr.add_data(url)
                 
                 f = io.StringIO()
@@ -569,10 +631,11 @@ async def _mt_qr_auth_flow(app: Any, vault: Path, session_name: str, api_id: int
                 sys.stdout.write(qr_output)
                 sys.stdout.flush()
                 qr_lines_printed = qr_height
-            except Exception:
+            except Exception as exc:
+                if isinstance(exc, ImportError):
+                    print("Install goygram[login] to display a QR code in the terminal.")
                 if _is_interactive():
-                    from rich.console import Console
-                    Console().print(f"[bold yellow]Open this link in Telegram to log in: {url}[/bold yellow]")
+                    _console().print(f"[bold yellow]Open this link in Telegram to log in: {url}[/bold yellow]")
                 else:
                     print(f"Open this link in Telegram to log in: {url}")
                 
@@ -606,23 +669,20 @@ async def _mt_qr_auth_flow(app: Any, vault: Path, session_name: str, api_id: int
                                 check = await _mt_req_with_migrate(app, "auth_check_password", password=pwd, api_id=api_id, api_hash=api_hash)
                             except GoyGramError as e2:
                                 if _is_interactive():
-                                    from rich.console import Console
-                                    Console().print(f"[bold red]2FA error: {e2}[/bold red]")
+                                    _console().print(f"[bold red]2FA error: {e2}[/bold red]")
                                 else:
                                     print(f"2FA error: {e2}")
                                 continue
                             except Exception as e2:
                                 if _is_interactive():
-                                    from rich.console import Console
-                                    Console().print(f"[bold red]auth.checkPassword failed: {e2}[/bold red]")
+                                    _console().print(f"[bold red]auth.checkPassword failed: {e2}[/bold red]")
                                 else:
                                     print(f"auth.checkPassword failed: {e2}")
                                 continue
                             check_err = _extract_error(check) or ""
                             if check_err:
                                 if _is_interactive():
-                                    from rich.console import Console
-                                    Console().print(f"[bold red]2FA error: {check_err}[/bold red]")
+                                    _console().print(f"[bold red]2FA error: {check_err}[/bold red]")
                                 else:
                                     print(f"2FA error: {check_err}")
                                 continue
@@ -631,8 +691,7 @@ async def _mt_qr_auth_flow(app: Any, vault: Path, session_name: str, api_id: int
                             break
                     else:
                         if _is_interactive():
-                            from rich.console import Console
-                            Console().print(f"[bold red]QR poll error: {poll_err}[/bold red]")
+                            _console().print(f"[bold red]QR poll error: {poll_err}[/bold red]")
                         continue
                 
                 if poll_res.get("type") == "loginTokenSuccess":
@@ -653,23 +712,21 @@ async def _mt_qr_auth_flow(app: Any, vault: Path, session_name: str, api_id: int
                             "api_id": api_id,
                             "api_hash": api_hash,
                         }
-                        await asyncio.to_thread(_write_vault, vault, payload, session_name)
+                        destination = await _store_session_payload(app, vault, payload, session_name)
                         uid = user.get("id", 0)
                         if uid and uid != 0:
                             app.self_id = uid
                             app.mt.self_id = uid
                         if _is_interactive():
-                            from rich.console import Console
-                            Console().print(f"[bold green]Success! Session saved to {vault.name}[/bold green]")
+                            _console().print(f"[bold green]Success! Session {destination}[/bold green]")
                         else:
-                            print(f"Success! Session saved to {vault.name}")
+                            print(f"Success! Session {destination}")
                         return {"source": "qr"}
                     else:
                         if _is_interactive() and qr_lines_printed > 0:
                             sys.stdout.write("\n")
                         if _is_interactive():
-                            from rich.console import Console
-                            Console().print(f"[bold red]Failed to extract session details from final: {final}[/bold red]")
+                            _console().print(f"[bold red]Failed to extract session details from final: {final}[/bold red]")
                         else:
                             print(f"Failed to extract session details from final: {final}")
                         return None
@@ -707,16 +764,14 @@ async def _mt_qr_auth_flow(app: Any, vault: Path, session_name: str, api_id: int
                                 check = await _mt_req_with_migrate(app, "auth_check_password", password=pwd, api_id=api_id, api_hash=api_hash)
                             except Exception as e:
                                 if _is_interactive():
-                                    from rich.console import Console
-                                    Console().print(f"[bold red]auth.checkPassword failed: {e}[/bold red]")
+                                    _console().print(f"[bold red]auth.checkPassword failed: {e}[/bold red]")
                                 else:
                                     print(f"auth.checkPassword failed: {e}")
                                 continue
                             check_err = _extract_error(check) or ""
                             if check_err:
                                 if _is_interactive():
-                                    from rich.console import Console
-                                    Console().print(f"[bold red]2FA error: {check_err}[/bold red]")
+                                    _console().print(f"[bold red]2FA error: {check_err}[/bold red]")
                                 else:
                                     print(f"2FA error: {check_err}")
                                 continue
@@ -744,16 +799,15 @@ async def _mt_qr_auth_flow(app: Any, vault: Path, session_name: str, api_id: int
                         "api_id": api_id,
                         "api_hash": api_hash,
                     }
-                    await asyncio.to_thread(_write_vault, vault, payload, session_name)
+                    destination = await _store_session_payload(app, vault, payload, session_name)
                     uid = user.get("id", 0)
                     if uid and uid != 0:
                         app.self_id = uid
                         app.mt.self_id = uid
                     if _is_interactive():
-                        from rich.console import Console
-                        Console().print(f"[bold green]Success! Session saved to {vault.name}[/bold green]")
+                        _console().print(f"[bold green]Success! Session {destination}[/bold green]")
                     else:
-                        print(f"Success! Session saved to {vault.name}")
+                        print(f"Success! Session {destination}")
                     return {"source": "qr"}
             
             if _is_interactive():
@@ -768,10 +822,9 @@ async def _mt_qr_auth_flow(app: Any, vault: Path, session_name: str, api_id: int
         break
 
 
-async def _mt_auth_flow(app: Any, vault: Path, session_name: str, api_id: int | str | None = None, api_hash: str | None = None) -> dict[str, str] | None:
+async def _mt_auth_flow(app: Any, vault: Path | None, session_name: str, api_id: int | str | None = None, api_hash: str | None = None) -> dict[str, str] | None:
     if _is_interactive():
-        from rich.console import Console
-        Console().print(f"\n[bold magenta]GoyGram Interactive Login[/bold magenta]")
+        _console().print(f"\n[bold magenta]GoyGram Interactive Login[/bold magenta]")
     else:
         print("GoyGram interactive login")
     
@@ -802,15 +855,13 @@ async def _mt_auth_flow(app: Any, vault: Path, session_name: str, api_id: int | 
             phone = _normalize_phone(raw_phone)
         except ValueError as e:
             if _is_interactive():
-                from rich.console import Console
-                Console().print(f"[bold red]Invalid phone format: {e}[/bold red]")
+                _console().print(f"[bold red]Invalid phone format: {e}[/bold red]")
             else:
                 print(f"Invalid phone format: {e}")
             continue
         
         if _is_interactive():
-            from rich.console import Console
-            Console().print(f"[cyan]Requesting Telegram code for {phone}...[/cyan]")
+            _console().print(f"[cyan]Requesting Telegram code for {phone}...[/cyan]")
         else:
             print(f"Requesting Telegram code for {phone}...")
             
@@ -819,8 +870,7 @@ async def _mt_auth_flow(app: Any, vault: Path, session_name: str, api_id: int | 
             sent = await _mt_req_with_migrate(app, "auth_send_code", phone_number=phone, api_id=api_id, api_hash=api_hash, settings=settings)
         except Exception as e:
             if _is_interactive():
-                from rich.console import Console
-                Console().print(f"[bold red]Failed to send code: {e}[/bold red]")
+                _console().print(f"[bold red]Failed to send code: {e}[/bold red]")
             else:
                 print(f"Failed to send code: {e}")
             continue
@@ -829,8 +879,7 @@ async def _mt_auth_flow(app: Any, vault: Path, session_name: str, api_id: int | 
         err = _extract_error(sent)
         if err and "SESSION_PASSWORD_NEEDED" not in err:
             if _is_interactive():
-                from rich.console import Console
-                Console().print(f"[bold red]auth.sendCode error: {err}[/bold red]")
+                _console().print(f"[bold red]auth.sendCode error: {err}[/bold red]")
             else:
                 print(f"auth.sendCode error: {err}")
             phone_retries += 1
@@ -839,15 +888,13 @@ async def _mt_auth_flow(app: Any, vault: Path, session_name: str, api_id: int | 
         phone_code_hash = _extract_phone_code_hash(sent)
         if not phone_code_hash:
             if _is_interactive():
-                from rich.console import Console
-                Console().print("[bold red]auth.sendCode did not return phone_code_hash[/bold red]")
+                _console().print("[bold red]auth.sendCode did not return phone_code_hash[/bold red]")
             else:
                 print("auth.sendCode did not return phone_code_hash")
             continue
             
         if _is_interactive():
-            from rich.console import Console
-            Console().print("[cyan]Code sent. Enter the code from Telegram/SMS.[/cyan]")
+            _console().print("[cyan]Code sent. Enter the code from Telegram/SMS.[/cyan]")
         else:
             print("Code sent. Enter the code from Telegram/SMS.")
 
@@ -874,15 +921,13 @@ async def _mt_auth_flow(app: Any, vault: Path, session_name: str, api_id: int | 
                     final = sign
             if "PHONE_CODE_INVALID" in sign_err or "CODE_INVALID" in sign_err:
                 if _is_interactive():
-                    from rich.console import Console
-                    Console().print("[bold red]Invalid code, try again.[/bold red]")
+                    _console().print("[bold red]Invalid code, try again.[/bold red]")
                 else:
                     print("Invalid code, try again.")
                 continue
             if sign_err and "SESSION_PASSWORD_NEEDED" not in sign_err:
                 if _is_interactive():
-                    from rich.console import Console
-                    Console().print(f"[bold red]auth.signIn failed: {sign_err}[/bold red]")
+                    _console().print(f"[bold red]auth.signIn failed: {sign_err}[/bold red]")
                 else:
                     print(f"auth.signIn failed: {sign_err}")
                 continue
@@ -893,16 +938,14 @@ async def _mt_auth_flow(app: Any, vault: Path, session_name: str, api_id: int | 
                         check = await _mt_req_with_migrate(app, "auth_check_password", password=pwd, api_id=api_id, api_hash=api_hash)
                     except Exception as e:
                         if _is_interactive():
-                            from rich.console import Console
-                            Console().print(f"[bold red]auth.checkPassword failed: {e}[/bold red]")
+                            _console().print(f"[bold red]auth.checkPassword failed: {e}[/bold red]")
                         else:
                             print(f"auth.checkPassword failed: {e}")
                         continue
                     check_err = _extract_error(check) or ""
                     if check_err:
                         if _is_interactive():
-                            from rich.console import Console
-                            Console().print(f"[bold red]2FA error: {check_err}[/bold red]")
+                            _console().print(f"[bold red]2FA error: {check_err}[/bold red]")
                         else:
                             print(f"2FA error: {check_err}")
                         continue
@@ -915,8 +958,7 @@ async def _mt_auth_flow(app: Any, vault: Path, session_name: str, api_id: int | 
                 auth_blob = getattr(app.mt, "auth_key", None)
             if user is None or auth_blob is None:
                 if _is_interactive():
-                    from rich.console import Console
-                    Console().print("[bold red]Authorization did not return finalized user/session data[/bold red]")
+                    _console().print("[bold red]Authorization did not return finalized user/session data[/bold red]")
                 else:
                     print("Authorization did not return finalized user/session data")
                 continue
@@ -930,24 +972,22 @@ async def _mt_auth_flow(app: Any, vault: Path, session_name: str, api_id: int | 
                 "api_id": api_id,
                 "api_hash": api_hash,
             }
-            await asyncio.to_thread(_write_vault, vault, payload, session_name)
+            destination = await _store_session_payload(app, vault, payload, session_name)
             uid = user.get("id", 0)
             if uid and uid != 0:
                 app.self_id = uid
                 app.mt.self_id = uid
             if _is_interactive():
-                from rich.console import Console
-                Console().print(f"[bold green]Success! Session saved to {vault.name}[/bold green]")
+                _console().print(f"[bold green]Success! Session {destination}[/bold green]")
             else:
-                print(f"Success! Session saved to {vault.name}")
-            log.info("Interactive login completed and session stored in %s.", vault.name)
+                print(f"Success! Session {destination}")
+            log.info("Interactive login completed and session %s.", destination)
             return {"source": "interactive"}
 
 
-async def _mt_bot_auth_flow(app: Any, vault: Path, session_name: str, api_id: int, api_hash: str, bot_token: str) -> dict[str, str] | None:
+async def _mt_bot_auth_flow(app: Any, vault: Path | None, session_name: str, api_id: int, api_hash: str, bot_token: str) -> dict[str, str] | None:
     if _is_interactive():
-        from rich.console import Console
-        Console().print("[bold magenta]GoyGram Bot Authorization (MTProto)[/bold magenta]")
+        _console().print("[bold magenta]GoyGram Bot Authorization (MTProto)[/bold magenta]")
     else:
         print("GoyGram bot authorization via MTProto (auth.importBotAuthorization)")
     try:
@@ -961,16 +1001,14 @@ async def _mt_bot_auth_flow(app: Any, vault: Path, session_name: str, api_id: in
         )
     except Exception as exc:
         if _is_interactive():
-            from rich.console import Console
-            Console().print(f"[bold red]auth.importBotAuthorization failed: {exc}[/bold red]")
+            _console().print(f"[bold red]auth.importBotAuthorization failed: {exc}[/bold red]")
         else:
             print(f"auth.importBotAuthorization failed: {exc}")
         return None
     err = _extract_error(res) or ""
     if err:
         if _is_interactive():
-            from rich.console import Console
-            Console().print(f"[bold red]auth.importBotAuthorization error: {err}[/bold red]")
+            _console().print(f"[bold red]auth.importBotAuthorization error: {err}[/bold red]")
         else:
             print(f"auth.importBotAuthorization error: {err}")
         return None
@@ -980,8 +1018,7 @@ async def _mt_bot_auth_flow(app: Any, vault: Path, session_name: str, api_id: in
         auth_blob = getattr(app.mt, "auth_key", None)
     if user is None or auth_blob is None:
         if _is_interactive():
-            from rich.console import Console
-            Console().print("[bold red]Bot authorization did not return user/session data[/bold red]")
+            _console().print("[bold red]Bot authorization did not return user/session data[/bold red]")
         else:
             print("Bot authorization did not return user/session data")
         return None
@@ -997,10 +1034,8 @@ async def _mt_bot_auth_flow(app: Any, vault: Path, session_name: str, api_id: in
         "bot_token": bot_token,
         "is_bot": True,
     }
-    await asyncio.to_thread(_write_vault, vault, payload, session_name)
+    destination = await _store_session_payload(app, vault, payload, session_name)
     target_session = getattr(app, "session", None)
-    if target_session is not None:
-        target_session.data = payload
     if getattr(app, "mt", None) is not None:
         if target_session is not None:
             app.mt.session = target_session
@@ -1011,11 +1046,10 @@ async def _mt_bot_auth_flow(app: Any, vault: Path, session_name: str, api_id: in
         app.self_id = uid
         app.mt.self_id = uid
     if _is_interactive():
-        from rich.console import Console
-        Console().print(f"[bold green]Bot session saved to {vault.name}[/bold green]")
+        _console().print(f"[bold green]Bot session {destination}[/bold green]")
     else:
-        print(f"Bot session saved to {vault.name}")
-    log.info("Bot MTProto authorization completed and session stored in %s.", vault.name)
+        print(f"Bot session {destination}")
+    log.info("Bot MTProto authorization completed and session %s.", destination)
     return {"source": "bot_mtproto"}
 
 
@@ -1024,18 +1058,23 @@ async def bootstrap_session(app: Any | None = None, api_id: int | str | None = N
         from goygram.session import Session
         session = Session(name=session_name)
     name = session.name
-    vault = session.path if session.path is not None else Path(f"{name}.vault")
-    if vault.exists() and vault.stat().st_size > 0:
+    vault = session.path if getattr(session, "persist", True) else None
+    cached = vault is not None and vault.exists() and vault.stat().st_size > 0
+    raw_supplied: object = session.data
+    supplied = cast(dict[str, Any], raw_supplied) if isinstance(raw_supplied, dict) else None
+    if supplied is not None and _extract_auth_blob(supplied) is None:
+        supplied = None
+    if cached or supplied is not None:
+        source = "vault" if cached else "session"
         if app is None or getattr(app, "mt", None) is None:
-            log.info("Vault %s detected. Session bootstrap completed without MT context.", vault.name)
-            return {"source": "vault"}
+            return {"source": source}
         try:
-            data = await asyncio.to_thread(_read_vault, vault, Path(name).name)
+            data = await asyncio.to_thread(_read_vault, vault, Path(name).name) if cached and vault is not None else supplied
             if not isinstance(data, dict):
-                raise ValueError("vault payload is not a dict")
-            auth_key = data.get("auth_key")
-            if isinstance(auth_key, str) and auth_key:
-                app.mt.auth_key = _extract_auth_blob({"auth_key": auth_key})
+                raise ValueError("session payload is not a dict")
+            auth_key = _extract_auth_blob(data)
+            if auth_key:
+                app.mt.auth_key = auth_key
             server_salt = data.get("server_salt")
             if server_salt:
                 app.mt.server_salt = _extract_auth_blob({"auth_key": server_salt}) or app.mt.server_salt
@@ -1106,9 +1145,12 @@ async def bootstrap_session(app: Any | None = None, api_id: int | str | None = N
                     result = await _mt_bot_auth_flow(app, vault, session_name=name, api_id=int(str(bot_api_id).strip()), api_hash=str(bot_api_hash).strip(), bot_token=str(bot_token).strip())
                     if not result:
                         raise RuntimeError("bot authorization did not complete")
-                    fresh = await asyncio.to_thread(_read_vault, vault, Path(name).name, warn_machine=False)
-                    if isinstance(fresh, dict):
-                        session.data = fresh
+                    if vault is not None:
+                        fresh = await asyncio.to_thread(_read_vault, vault, Path(name).name, warn_machine=False)
+                        if isinstance(fresh, dict):
+                            session.data = fresh
+                    elif app.session is not session:
+                        session.data = app.session.data
                     return result
                 if user is not None:
                     data["user"] = user
@@ -1125,6 +1167,7 @@ async def bootstrap_session(app: Any | None = None, api_id: int | str | None = N
                     "bot_token": str(bot_token).strip(),
                     "is_bot": True,
                 })
+            if vault is not None and (not cached or bot_token is not None):
                 await asyncio.to_thread(_write_vault, vault, data, name)
             session.data = data
             if getattr(app, "mt", None) is not None:
@@ -1135,28 +1178,30 @@ async def bootstrap_session(app: Any | None = None, api_id: int | str | None = N
                     app.mt.api_hash = str(data["api_hash"])
                 if not getattr(app.mt, "bot_token", None) and data.get("bot_token"):
                     app.mt.bot_token = str(data["bot_token"])
-            log.info("Vault %s detected. Session restored from vault into MT runtime.", vault.name)
-            return {"source": "vault"}
+            log.info("Session restored into MT runtime from %s.", source)
+            return {"source": source}
         except Exception as e:
             if app is not None and getattr(app, "mt", None) is not None:
                 app.mt.auth_key = None
+            if not cached or vault is None:
+                raise
             log.warning("Vault %s restore failed (%r), fallback to interactive auth.", vault.name, e)
     sess = Path(f"{name}.session")
-    if sess.exists():
+    if vault is not None and sess.exists():
         log.info("Third-party session detected: %s", sess.name)
         try:
-            payload = _read_legacy_session_db(sess)
+            payload = await asyncio.to_thread(_read_legacy_session_db, sess)
             if payload is None:
                 raise ValueError("no usable auth_key in the sessions table")
 
             await asyncio.to_thread(_write_vault, vault, payload, name)
-            _zeroize_and_remove(sess)
-            for suffix in ("-wal", "-shm", "-journal"):
-                sidecar = Path(f"{sess}{suffix}")
-                if sidecar.exists() and sidecar.is_file():
-                    _zeroize_and_remove(sidecar)
             session.data = payload
-            log.info("Session migrated into %s and source file securely deleted.", vault.name)
+            try:
+                await asyncio.to_thread(_wipe_migrated_session, sess)
+            except OSError as exc:
+                log.warning("Vault %s was written, but legacy cleanup was incomplete (%s).", vault.name, type(exc).__name__)
+            else:
+                log.info("Session migrated into %s; legacy files overwritten and removed.", vault.name)
             return {"source": "session_migrated"}
         except Exception as e:
             log.warning("Session migration failed for %s (%r).", sess.name, e)
@@ -1168,7 +1213,7 @@ async def bootstrap_session(app: Any | None = None, api_id: int | str | None = N
         result = await _mt_bot_auth_flow(app, vault, session_name=name, api_id=int(str(api_id).strip()), api_hash=str(api_hash).strip(), bot_token=str(bot_token).strip())
     else:
         result = await _mt_auth_flow(app, vault, session_name=name, api_id=api_id, api_hash=api_hash)
-    if vault.exists() and vault.stat().st_size > 0:
+    if vault is not None and vault.exists() and vault.stat().st_size > 0:
         try:
             session.data = await asyncio.to_thread(_read_vault, vault, Path(name).name, warn_machine=False) or session.data
         except Exception:

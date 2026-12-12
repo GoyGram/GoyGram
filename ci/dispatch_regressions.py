@@ -39,7 +39,7 @@ class DispatchTests(IsolatedAsyncioTestCase):
         )
         return Disp(app, Bus()), app
 
-    async def test_specific_and_catch_all_are_distinct_and_ordered(self):
+    async def test_specific_and_catch_all_share_an_ordered_event(self):
         disp, app = self.make_disp()
         data = {"kind": "msg", "chat_id": 3, "msg_id": 4, "text": "initial"}
         packet = {"src": "bot", "data": data}
@@ -65,7 +65,7 @@ class DispatchTests(IsolatedAsyncioTestCase):
         app._conv_dispatch = conversation
         await disp.one(packet)
         self.assertEqual([name for name, _ in observed], ["generic", "conversation", "specific"])
-        self.assertIsNot(observed[0][1], observed[1][1])
+        self.assertIs(observed[0][1], observed[1][1])
         self.assertIs(observed[1][1], observed[2][1])
         self.assertIs(observed[2][1].raw, data)
         await disp.one(packet)

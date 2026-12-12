@@ -91,6 +91,24 @@ pub(crate) fn mtproto_seal_rpc(
     mtproto_seal(py, auth, auth_key_id, salt, session_id, msg_id, seq, &body, padding)
 }
 
+#[inline]
+fn body_size(plaintext_len: usize, declared: i32, msg_id: i64) -> Result<usize, &'static str> {
+    if msg_id & 1 == 0 {
+        return Err("invalid MTProto server message id");
+    }
+    let size = usize::try_from(declared).map_err(|_| "invalid MTProto body length")?;
+    if size < 4 || size % 4 != 0 {
+        return Err("invalid MTProto body length");
+    }
+    let padding_len = plaintext_len
+        .checked_sub(32 + size)
+        .ok_or("invalid MTProto body length")?;
+    if !(12..=1024).contains(&padding_len) {
+        return Err("invalid MTProto padding");
+    }
+    Ok(size)
+}
+
 fn open_packet(
     py: Python<'_>,
     packet: &[u8],
@@ -102,7 +120,7 @@ fn open_packet(
     if auth.len() != 256 || auth_key_id.len() != 8 || session_id.len() != 8 {
         return Err(PyValueError::new_err("invalid MTProto session"));
     }
-    if packet.len() < 56 || (packet.len() - 24) % 16 != 0 {
+    if packet.len() < 72 || (packet.len() - 24) % 16 != 0 {
         return Err(PyValueError::new_err("invalid MTProto packet length"));
     }
     if packet[..8] != *auth_key_id {
@@ -134,13 +152,14 @@ fn open_packet(
     }
     let msg_id = i64::from_le_bytes(plaintext[16..24].try_into().unwrap());
     let seq = i32::from_le_bytes(plaintext[24..28].try_into().unwrap());
-    let size = i32::from_le_bytes(plaintext[28..32].try_into().unwrap());
-    let size = usize::try_from(size).map_err(|_| PyValueError::new_err("invalid MTProto body length"))?;
-    if size > plaintext.len() - 32 {
-        return Err(PyValueError::new_err("invalid MTProto body length"));
-    }
+    let declared = i32::from_le_bytes(plaintext[28..32].try_into().unwrap());
+    let size = body_size(plaintext.len(), declared, msg_id).map_err(PyValueError::new_err)?;
     let body = &plaintext[32..32 + size];
-    if split_rpc && body.len() >= 12 && body[..4] == 0xf35c6d01u32.to_le_bytes() {
+    let is_rpc = body[..4] == 0xf35c6d01u32.to_le_bytes();
+    if is_rpc && body.len() < 16 {
+        return Err(PyValueError::new_err("invalid MTProto RPC result length"));
+    }
+    if split_rpc && is_rpc {
         let request = i64::from_le_bytes(body[4..12].try_into().unwrap());
         let qr_prefix = body[..body.len().min(15)].windows(4).any(|w| w == [0x91, 0xe6, 0x4f, 0x56]);
         return Ok((msg_id, seq, Some(request), qr_prefix, PyBytes::new(py, &body[12..]).unbind()));
@@ -184,13 +203,29 @@ pub(crate) fn mtproto_open_frames(
         if length > rest.len() - 4 {
             break;
         }
-        if length >= 24 {
-            match open_packet(py, &rest[4..4 + length], auth, auth_key_id, session_id, true) {
-                Ok(frame) => frames.push(frame),
-                Err(_) => rejected += 1,
-            }
+        match open_packet(py, &rest[4..4 + length], auth, auth_key_id, session_id, true) {
+            Ok(frame) => frames.push(frame),
+            Err(_) => rejected += 1,
         }
         pos += 4 + length;
     }
     Ok((pos, frames, rejected))
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::body_size;
+
+    #[test]
+    fn receive_metadata_uses_aligned_body_and_inclusive_padding_bounds() {
+        assert_eq!(body_size(48, 4, 17), Ok(4));
+        assert_eq!(body_size(1072, 16, 21), Ok(16));
+        assert_eq!(body_size(47, 4, 17), Err("invalid MTProto padding"));
+        assert_eq!(body_size(1073, 16, 21), Err("invalid MTProto padding"));
+        assert_eq!(body_size(48, 5, 17), Err("invalid MTProto body length"));
+        assert_eq!(body_size(48, 0, 17), Err("invalid MTProto body length"));
+        assert_eq!(body_size(48, 20, 17), Err("invalid MTProto body length"));
+        assert_eq!(body_size(48, 4, 16), Err("invalid MTProto server message id"));
+    }
 }

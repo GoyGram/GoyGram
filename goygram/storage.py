@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import sqlite3
+import stat
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -26,7 +27,7 @@ _NAMESPACED_TABLE = """CREATE TABLE IF NOT EXISTS states_namespaced (
     data TEXT NOT NULL, expiry REAL NOT NULL, PRIMARY KEY (namespace, chat_id, user_id)
 ) WITHOUT ROWID"""
 _BATCH = 1000
-_LEGACY_FIND = "SELECT 1 FROM states WHERE chat_id = ? AND user_id = ? AND state = ? AND expiry > ?"
+_LEGACY_FIND = "SELECT state, data, expiry FROM states WHERE chat_id = ? AND user_id = ? AND state = ? AND expiry > ?"
 _LEGACY_COPY = """INSERT INTO states_namespaced (namespace, chat_id, user_id, state, data, expiry)
     SELECT ?, chat_id, user_id, state, data, expiry FROM states
     WHERE chat_id = ? AND user_id = ? AND state = ? AND expiry > ?
@@ -69,6 +70,74 @@ def _encode(data: dict[str, Any]) -> str:
     return json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
 
 
+def _make_parents(path: Path) -> None:
+    missing: list[Path] = []
+    directory = path.parent
+    while not directory.exists() and directory != directory.parent:
+        missing.append(directory)
+        directory = directory.parent
+    for directory in reversed(missing):
+        directory.mkdir(mode=0o700, exist_ok=True)
+
+
+def _check_file(path: Path, expected: os.stat_result | None = None) -> os.stat_result:
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or expected is not None and not os.path.samestat(expected, info):
+        raise PermissionError(f"SQLite storage requires a regular file: {path}")
+    if info.st_nlink != 1:
+        raise PermissionError(f"SQLite storage does not accept hard links: {path}")
+    return info
+
+
+def _set_private_mode(path: Path, expected: os.stat_result) -> None:
+    if os.chmod in os.supports_follow_symlinks:
+        os.chmod(path, 0o600, follow_symlinks=False)
+    elif hasattr(os, "lchmod"):
+        os.lchmod(path, 0o600)
+    elif getattr(os, "O_PATH", 0) and Path("/proc/self/fd").is_dir():
+        fd = os.open(path, os.O_PATH | os.O_NOFOLLOW)
+        try:
+            if not os.path.samestat(expected, os.fstat(fd)):
+                raise PermissionError(f"SQLite storage file changed: {path}")
+            os.chmod(f"/proc/self/fd/{fd}", 0o600)
+        finally:
+            os.close(fd)
+    else:
+        raise PermissionError(f"Cannot securely set private SQLite permissions: {path}")
+    if stat.S_IMODE(_check_file(path, expected).st_mode) != 0o600:
+        raise PermissionError(f"SQLite storage requires private permissions: {path}")
+
+
+def _private_file(path: Path, *, create: bool) -> os.stat_result:
+    try:
+        info = _check_file(path)
+    except FileNotFoundError:
+        if not create:
+            raise
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            os.close(fd)
+        info = _check_file(path)
+    if os.name == "posix" and info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) != 0o600:
+        _set_private_mode(path, info)
+    return info
+
+
+def _secure_sidecars(path: Path) -> None:
+    for suffix in ("-wal", "-shm", "-journal"):
+        try:
+            _private_file(path.with_name(path.name + suffix), create=False)
+        except FileNotFoundError:
+            pass
+
+
+def _same_data(left: str, right: str) -> bool:
+    return left == right or json.dumps(json.loads(left), sort_keys=True) == json.dumps(json.loads(right), sort_keys=True)
+
+
 class _Database:
     def __init__(self, path: Path, timeout: float, cleanup_interval: float) -> None:
         self.path = path
@@ -93,10 +162,13 @@ class _Database:
         conn = self._connection
         if conn is not None:
             return conn
-        fd = os.open(self.path, os.O_CREAT | os.O_WRONLY, 0o600)
-        os.close(fd)
-        conn = sqlite3.connect(self.path, timeout=self.timeout, check_same_thread=False)
+        _make_parents(self.path)
+        info = _private_file(self.path, create=True)
+        _secure_sidecars(self.path)
+        _check_file(self.path, info)
+        conn = sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True, timeout=self.timeout, check_same_thread=False)
         try:
+            _check_file(self.path, info)
             journal = conn.execute("PRAGMA journal_mode=WAL").fetchone()
             if not journal or journal[0] != "wal":
                 raise RuntimeError("SQLite did not enable WAL for FSM storage")
@@ -191,6 +263,13 @@ class SQLiteStorage:
     def _find(self, conn: sqlite3.Connection, key: StateKey, now: float) -> tuple[str, str, float] | None:
         return cast("tuple[str, str, float] | None", conn.execute(self._queries.find, (*self._scope, *key, now)).fetchone())
 
+    def _current(self, conn: sqlite3.Connection, key: StateKey, now: float) -> tuple[str, str, float] | None:
+        row = self._find(conn, key, now)
+        marker = self._legacy_state
+        if row is None and marker is not None:
+            return cast("tuple[str, str, float] | None", conn.execute(_LEGACY_FIND, (*key, marker, now)).fetchone())
+        return row
+
     def _migrate(self, conn: sqlite3.Connection, key: StateKey, now: float) -> bool:
         marker = self._legacy_state
         if marker is None or conn.execute(_LEGACY_FIND, (*key, marker, now)).fetchone() is None:
@@ -228,6 +307,20 @@ class SQLiteStorage:
 
         await self._db.run(query)
 
+    async def merge_state(self, key: StateKey, state: str, data: dict[str, Any], ttl: float) -> None:
+        data = data.copy()
+
+        def query(conn: sqlite3.Connection) -> None:
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                now = time.time()
+                row = self._current(conn, key, now)
+                merged = {**json.loads(row[1]), **data} if row is not None else data
+                conn.execute(self._queries.write, (*self._scope, *key, state, _encode(merged), now + ttl))
+                self._remove_legacy(conn, key)
+
+        await self._db.run(query)
+
     async def update_data(self, key: StateKey, data: dict[str, Any]) -> dict[str, Any] | None:
         data = data.copy()
 
@@ -252,6 +345,33 @@ class SQLiteStorage:
                 self._remove_legacy(conn, key)
 
         await self._db.run(query)
+
+    async def compare_and_swap(
+        self, key: StateKey, expected: StateItem | None, replacement: StateItem | None,
+    ) -> bool:
+        before = (expected.state, expected.data.copy(), expected.expiry) if expected is not None else None
+        after = (replacement.state, replacement.data.copy(), replacement.expiry) if replacement is not None else None
+
+        def query(conn: sqlite3.Connection) -> bool:
+            before_data = _encode(before[1]) if before is not None else ""
+            after_data = _encode(after[1]) if after is not None else ""
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                now = time.time()
+                row = self._current(conn, key, now)
+                if before is None:
+                    if row is not None:
+                        return False
+                elif row is None or row[0] != before[0] or row[2] != before[2] or not _same_data(row[1], before_data):
+                    return False
+                if after is None:
+                    conn.execute(self._queries.delete, (*self._scope, *key))
+                else:
+                    conn.execute(self._queries.write, (*self._scope, *key, after[0], after_data, after[2]))
+                self._remove_legacy(conn, key)
+            return True
+
+        return await self._db.run(query)
 
     async def purge_expired(self) -> int:
         def query(conn: sqlite3.Connection) -> int:

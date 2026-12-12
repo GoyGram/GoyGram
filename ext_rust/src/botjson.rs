@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use jiter::{Jiter, NumberInt, Peek};
+use jiter::{Jiter, JiterError, JiterErrorType, JsonErrorType, NumberAny, NumberInt, Peek};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PyString};
 
@@ -55,10 +55,19 @@ fn parse_value<'py>(
             }
             Some(dict.into_any())
         }
-        _ => {
-            let NumberInt::Int(value) = jiter.known_int(peek).ok()?;
-            Some(value.into_pyobject(py).ok()?.into_any())
-        }
+        _ => match jiter.known_number(peek) {
+            Ok(NumberAny::Int(NumberInt::Int(value))) => Some(value.into_pyobject(py).ok()?.into_any()),
+            Ok(NumberAny::Float(value)) => Some(value.into_pyobject(py).ok()?.into_any()),
+            Err(JiterError { error_type: JiterErrorType::JsonError(JsonErrorType::NumberOutOfRange), .. }) => {
+                let mut probe = jiter.clone();
+                let raw = probe.next_number_bytes().ok()?;
+                if !raw.iter().any(|byte| matches!(byte, b'.' | b'e' | b'E')) {
+                    return None;
+                }
+                Some(jiter.known_float(peek).ok()?.into_pyobject(py).ok()?.into_any())
+            }
+            Err(_) => None,
+        },
     }
 }
 

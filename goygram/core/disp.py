@@ -27,7 +27,7 @@ Next = Callable[[], Awaitable[None]]
 Middleware = Callable[[Obj, Next], Awaitable[None]]
 
 class _Dispatch(Protocol):
-    def __call__(self, pkt: dict[str, Any]) -> CoroutineType[Any, Any, None]: ...
+    def __call__(self, pkt: dict[str, Any], *, _admitted_evt: Obj | None = None) -> CoroutineType[Any, Any, None]: ...
 
 
 class _ScopedFSM(Protocol):
@@ -48,6 +48,51 @@ _EVENT_HOOKS: dict[object, str] = {
     "inline": "inline_hook",
     "member": "member_hook",
 }
+
+
+def _normalized_id(value: object) -> int | str | None:
+    if type(value) is int:
+        return value
+    if not isinstance(value, str) or not value:
+        return None
+    digits = value[1:] if value[0] in "+-" else value
+    if digits.isascii() and digits.isdecimal():
+        try:
+            return int(value)
+        except ValueError:
+            pass
+    return value
+
+
+def _markup_json_value(value: object) -> dict[str, str]:
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return {"\x00bytes": value.hex()}
+    raise TypeError("unsupported edit markup value")
+
+
+def _edit_fingerprint(data: dict[str, Any]) -> tuple[object, ...] | None:
+    raw = data.get("raw_update") or data.get("raw")
+    message: dict[str, Any] = {}
+    if isinstance(raw, dict):
+        message = cast(dict[str, Any], raw)
+        for key in ("edited_message", "edited_channel_post", "message"):
+            if isinstance(nested := message.get(key), dict):
+                message = cast(dict[str, Any], nested)
+                break
+    revision = _normalized_id(data.get("edit_date", message.get("edit_date")))
+    text = str(data.get("text", message.get("text", message.get("message", ""))) or "")
+    caption = str(data.get("caption", message.get("caption")) or "")
+    markup = data.get("reply_markup", message.get("reply_markup"))
+    if markup is None:
+        return revision, text, caption
+    from hashlib import blake2b
+    from json import dumps
+
+    try:
+        encoded = dumps(markup, sort_keys=True, separators=(",", ":"), default=_markup_json_value).encode("ascii")
+    except (TypeError, ValueError, RecursionError):
+        return None
+    return revision, text, caption, blake2b(encoded, digest_size=16).digest()
 
 
 class _PoolRun:
@@ -84,13 +129,13 @@ class Disp:
 
     @staticmethod
     def _state_scope(dispatch: _Dispatch, fsm: _ScopedFSM) -> _Dispatch:
-        async def scoped(pkt: dict[str, Any]) -> None:
+        async def scoped(pkt: dict[str, Any], *, _admitted_evt: Obj | None = None) -> None:
             data: dict[str, Any] | None = pkt.get("data")
             if not isinstance(data, dict):
-                await dispatch(pkt)
+                await dispatch(pkt, _admitted_evt=_admitted_evt)
                 return
             with fsm.event_scope(data):
-                await dispatch(pkt)
+                await dispatch(pkt, _admitted_evt=_admitted_evt)
         return scoped
 
     def middleware[M: Middleware](self, fn: M, /) -> M:
@@ -101,23 +146,25 @@ class Disp:
 
     def _dedup_key(self, data: dict[str, Any]) -> tuple[object, ...] | None:
         kind = data.get("kind")
-        if kind not in {"msg", "edit", "cb", "inline"}:
-            return None
-        if kind in {"cb", "inline"}:
-            qid = data.get("query_id") or data.get("upd_id")
-            if qid is None:
+        if kind != "msg":
+            if kind == "cb" or kind == "inline":
+                qid = _normalized_id(data.get("query_id"))
+                if qid is None:
+                    qid = _normalized_id(data.get("upd_id"))
+                return None if qid is None else (kind, "q", qid)
+            if kind != "edit":
                 return None
-            return (kind, "q", str(qid))
-        chat = data.get("chat_id")
-        mid = data.get("msg_id")
+        chat, mid = data.get("chat_id"), data.get("msg_id")
+        if type(chat) is not int:
+            chat = _normalized_id(chat)
+        if type(mid) is not int:
+            mid = _normalized_id(mid)
         if chat is None or mid is None:
             return None
         if kind == "edit":
-            raw: dict[str, Any] = data.get("raw_update") or data.get("raw") or {}
-            message: dict[str, Any] = raw.get("message") or raw.get("edited_message") or raw.get("edited_channel_post") or {}
-            revision = data.get("edit_date", message.get("edit_date"))
-            return (kind, int(chat), int(mid), str(data.get("text", "")), revision)
-        return (kind, int(chat), int(mid))
+            fingerprint = _edit_fingerprint(data)
+            return None if fingerprint is None else (kind, chat, mid, *fingerprint)
+        return kind, chat, mid
 
     def _is_duplicate(self, data: dict[str, Any]) -> bool:
         key = self._dedup_key(data)
@@ -170,19 +217,13 @@ class Disp:
                     self.log.error("Error handler failure: %r", nested)
 
     def _enable_middleware(self) -> None:
-        from contextvars import ContextVar
-
-        admitted = ContextVar[dict[str, Any] | None]("goygram_dispatch_admitted", default=None)
         process = self.one
         duplicate = self._is_duplicate
 
-        def skip_admitted(data: dict[str, Any]) -> bool:
-            if admitted.get() is data:
-                admitted.set(None)
-                return False
-            return duplicate(data)
-
-        async def layered(pkt: dict[str, Any]) -> None:
+        async def layered(pkt: dict[str, Any], *, _admitted_evt: Obj | None = None) -> None:
+            if _admitted_evt is not None:
+                await Disp.one(self, pkt, _admitted_evt=_admitted_evt)
+                return
             data: dict[str, Any] | None = pkt.get("data")
             if not isinstance(data, dict) or data.get("kind") == "err":
                 await process(pkt)
@@ -191,16 +232,13 @@ class Disp:
                 self.log.debug("Duplicate update dropped (kind=%s chat=%s msg=%s)", data.get("kind"), data.get("chat_id"), data.get("msg_id"))
                 return
 
+            evt = Obj(pkt.get("src", "sys"), data, self.app)
+
             async def finish() -> None:
-                token = admitted.set(data)
-                try:
-                    await process(pkt)
-                finally:
-                    admitted.reset(token)
+                await Disp.one(self, pkt, _admitted_evt=evt)
 
-            await self._through_middleware(Obj(pkt.get("src", "sys"), data, self.app), finish)
+            await self._through_middleware(evt, finish)
 
-        self._is_duplicate = skip_admitted
         fsm = self._async_fsm
         self.one = self._state_scope(layered, fsm) if fsm is not None else layered
 
@@ -232,7 +270,7 @@ class Disp:
         except Exception as e:
             await self._report_error(e, evt)
 
-    async def one(self, pkt: dict[str, Any]) -> None:
+    async def one(self, pkt: dict[str, Any], *, _admitted_evt: Obj | None = None) -> None:
         data: dict[str, Any] | None = pkt.get("data")
         if not isinstance(data, dict):
             return
@@ -240,24 +278,34 @@ class Disp:
         if kind == "err":
             self.log.warning("Disp error event: %s", data.get("text", ""))
             return
-        if self._is_duplicate(data):
+        if _admitted_evt is None and self._is_duplicate(data):
             self.log.debug("Duplicate update dropped (kind=%s chat=%s msg=%s)", data.get("kind"), data.get("chat_id"), data.get("msg_id"))
             return
+        evt = _admitted_evt
         update_hooks: list[Fn] = self.app.update_hook
         if update_hooks:
             update_snapshot = update_hooks.snapshot if isinstance(update_hooks, HookList) else tuple(update_hooks)
-            update = Obj(pkt.get("src", "sys"), data, self.app)
+            src = pkt.get("src", "sys")
+            if evt is None:
+                evt = Obj(src, data, self.app)
+            match = evt.match
             for fn in update_snapshot:
                 try:
-                    await fn(update)
+                    await fn(evt)
                 except StopPropagation:
                     return
                 except Exception as e:
-                    await self._report_error(e, update)
+                    await self._report_error(e, evt)
+            if kind != "update":
+                evt.match = match
+                new_src = pkt.get("src", "sys")
+                if new_src != src:
+                    evt.src = new_src
         if kind == "update":
             return
         if kind == "msg":
-            evt = Obj(pkt.get("src", "sys"), data, self.app)
+            if evt is None:
+                evt = Obj(pkt.get("src", "sys"), data, self.app)
             await self.app._conv_dispatch(evt)
             handlers: list[Fn] = self.app.hook
             snapshot = handlers.snapshot if isinstance(handlers, HookList) else tuple(handlers)
@@ -269,7 +317,8 @@ class Disp:
             if not handlers:
                 return
             snapshot = handlers.snapshot if isinstance(handlers, HookList) else tuple(handlers)
-            evt = Obj(pkt.get("src", "sys"), data, self.app)
+            if evt is None:
+                evt = Obj(pkt.get("src", "sys"), data, self.app)
         for fn in snapshot:
             try:
                 await fn(evt)

@@ -75,7 +75,7 @@ class StateCacheTests(unittest.IsolatedAsyncioTestCase):
             store.reads = 0
             await app.core.disp.one(packet(1))
             self.assertEqual(matched, ["next", "empty", "empty again"])
-            self.assertEqual(store.reads, 4)
+            self.assertEqual(store.reads, 3)
 
     async def test_current_event_misses_and_concurrent_reads_share_cache(self):
         with TemporaryDirectory() as path:
@@ -87,7 +87,7 @@ class StateCacheTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(store.reads, 1)
             await app.fsm.aset(7, 8, "ready")
             self.assertTrue(await filters.state("ready").matches(event))
-            self.assertEqual(store.reads, 3)
+            self.assertEqual(store.reads, 2)
 
     async def test_expired_cached_state_is_not_matched(self):
         with TemporaryDirectory() as path:

@@ -7,18 +7,22 @@ from hashlib import sha1
 from pathlib import Path
 from collections.abc import Coroutine, Sequence
 from typing import Any, Literal, Protocol, TYPE_CHECKING, TypedDict, cast
+from weakref import WeakSet
 from goygram.errors import ChannelNotFoundError, ConnectionClosedError, FileReferenceExpiredError as FileReferenceExpiredError, FloodWaitError, GoyGramError, RPCError
 from goygram.api.types import mtname
 from goygram.core.bus import Bus
 from goygram.protocol.srp import compute_password_check
 from goygram.transports._mtproto_auth import TELEGRAM_RSA_KEYS as TELEGRAM_RSA_KEYS, AuthCrypto, exchange_auth_key
-from goygram.transports import _mtproto_files
-from goygram.transports._mtproto_tl_fallback import parse_user_obj as _parse_user_obj, tl_bytes_at as _tl_bytes_at
+from goygram.transports import _mtproto_envelopes, _mtproto_files
+from goygram.transports._mtproto_tl_fallback import parse_user_obj as _parse_user_obj
 from goygram.transports.upload import read_upload_part, validate_upload_part_size
 import re as _re
 
 log = logging.getLogger("goygram.mtproto")
 _RPC_TIMEOUT = 30.0
+_TCP_CONNECT_TIMEOUT = 10.0
+_PROXY_NEGOTIATION_TIMEOUT = 10.0
+_SOCKET_CLOSE_TIMEOUT = 1.0
 _SERVER_MESSAGE_WINDOW = 4096
 
 
@@ -73,6 +77,16 @@ def _parse_migrate(exc: BaseException) -> tuple[str, int] | None:
 
 from goygram.protocol.tl_core import IntermediateTransport, MTMessage, MsgIdGen, Reader, build_msg_container
 
+
+_MAX_FRAME_PAYLOAD = 1 << 24
+
+
+def _frame_payload_length(data: bytes | bytearray | memoryview, offset: int = 0) -> int:
+    size = struct.unpack_from("<I", data, offset)[0]
+    if size >= _MAX_FRAME_PAYLOAD:
+        raise ConnectionError("MTProto frame length limit exceeded")
+    return size
+
 try:
     from goygram import ext as rx
 except Exception:
@@ -111,6 +125,49 @@ def _require_rx() -> _Rx:
     return cast(_Rx, rx)
 
 
+def _proxy_destination(host: str, port: int) -> tuple[str, int, bytes]:
+    from ipaddress import ip_address
+
+    if not 1 <= port <= 65535:
+        raise ValueError("invalid proxy destination port")
+    bracketed = host.startswith("[") and host.endswith("]")
+    bare = host[1:-1] if bracketed else host
+    if "%" in bare:
+        raise ValueError("invalid proxy destination host")
+    try:
+        address = ip_address(bare)
+    except ValueError:
+        if bracketed:
+            raise ValueError("invalid proxy destination host") from None
+        try:
+            domain = bare.encode("idna")
+        except UnicodeError:
+            raise ValueError("invalid proxy destination host") from None
+        if len(domain) > 253 + domain.endswith(b".") or not _re.fullmatch(
+            rb"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.?",
+            domain,
+        ):
+            raise ValueError("invalid proxy destination host")
+        return domain.decode("ascii"), 3, bytes([len(domain)]) + domain
+    if address.version == 6:
+        return f"[{address}]", 4, address.packed
+    if bracketed:
+        raise ValueError("invalid proxy destination host")
+    return str(address), 1, address.packed
+
+
+async def _close_failed_socket(writer: asyncio.StreamWriter) -> None:
+    writer.close()
+    try:
+        async with asyncio.timeout(_SOCKET_CLOSE_TIMEOUT):
+            await writer.wait_closed()
+    except asyncio.CancelledError:
+        writer.transport.abort()
+        raise
+    except Exception:
+        writer.transport.abort()
+
+
 class ProxyCfg:
     def __init__(self, scheme:str, host:str, port:int, user:str|None=None, pwd:str|None=None)->None:
         self.scheme, self.host, self.port, self.user, self.pwd = scheme, host, port, user, pwd
@@ -147,6 +204,7 @@ class MTNet:
         self.pending: dict[int, _PendingEntry] = {}
         self._pending_containers: set[int] = set()
         self._retry_msg_ids: dict[asyncio.Future[dict[str, Any]], int] = {}
+        self._clock_retried: WeakSet[asyncio.Future[dict[str, Any]]] = WeakSet()
         self._key_id_source: bytes | None = None
         self._key_id_value = b""
         self.transport=IntermediateTransport(); self.msg_ids=MsgIdGen(); self.wrote_tag=False
@@ -292,111 +350,120 @@ class MTNet:
         pwd = unquote(p.password) if p.password else None
         return ProxyCfg(scheme, p.hostname, p.port, user, pwd)
 
-    async def open_via_proxy(self, px:ProxyCfg)->tuple[asyncio.StreamReader, asyncio.StreamWriter]:
-        rd, wr = await asyncio.open_connection(px.host, px.port)
+    async def open_via_proxy(self, px: ProxyCfg) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        async with asyncio.timeout(_TCP_CONNECT_TIMEOUT):
+            rd, wr = await asyncio.open_connection(px.host, px.port)
         try:
-            if px.scheme in {"socks5", "socks5h"}:
-                await self.socks5_handshake(rd, wr, px, self.host, self.port)
-            elif px.scheme == "http":
-                await self.http_connect_handshake(rd, wr, px, self.host, self.port)
-            else:
-                raise ConnectionError(f"Unsupported proxy scheme: {px.scheme}")
+            async with asyncio.timeout(_PROXY_NEGOTIATION_TIMEOUT):
+                if px.scheme in {"socks5", "socks5h"}:
+                    await self.socks5_handshake(rd, wr, px, self.host, self.port)
+                elif px.scheme == "http":
+                    await self.http_connect_handshake(rd, wr, px, self.host, self.port)
+                else:
+                    raise ConnectionError("unsupported MTProto proxy scheme")
         except BaseException:
-            wr.close()
-            with suppress(Exception):
-                await wr.wait_closed()
+            await _close_failed_socket(wr)
             raise
         return rd, wr
 
-    async def _read_http_headers(self, rd:asyncio.StreamReader, limit:int=65536)->bytes:
-        data = bytearray()
-        while b"\r\n\r\n" not in data:
-            chunk = await rd.read(4096)
-            if not chunk:
-                break
-            data.extend(chunk)
-            if len(data) > limit:
-                raise ConnectionError("HTTP proxy response headers are too large")
-        return bytes(data)
+    async def _read_http_headers(self, rd: asyncio.StreamReader, limit: int = 65536) -> bytes:
+        try:
+            headers = await rd.readuntil(b"\r\n\r\n")
+        except asyncio.LimitOverrunError:
+            raise ConnectionError("HTTP proxy response headers are too large") from None
+        except asyncio.IncompleteReadError:
+            raise ConnectionError("HTTP proxy closed connection during CONNECT") from None
+        if len(headers) > limit:
+            raise ConnectionError("HTTP proxy response headers are too large")
+        return headers
 
     async def http_connect_handshake(self, rd:asyncio.StreamReader, wr:asyncio.StreamWriter, px:ProxyCfg, dst_host:str, dst_port:int)->None:
+        host, _, _ = _proxy_destination(dst_host, dst_port)
+        authority = f"{host}:{dst_port}"
         auth = ""
         if px.user is not None or px.pwd is not None:
             import base64
+
             token = f"{px.user or ''}:{px.pwd or ''}".encode("utf-8")
             auth = f"Proxy-Authorization: Basic {base64.b64encode(token).decode('ascii')}\r\n"
         req = (
-            f"CONNECT {dst_host}:{dst_port} HTTP/1.1\r\n"
-            f"Host: {dst_host}:{dst_port}\r\n"
+            f"CONNECT {authority} HTTP/1.1\r\n"
+            f"Host: {authority}\r\n"
             f"{auth}"
             "Proxy-Connection: Keep-Alive\r\n\r\n"
-        ).encode("ascii", errors="ignore")
-        wr.write(req); await wr.drain()
+        ).encode("ascii")
+        wr.write(req)
+        await wr.drain()
         resp = await self._read_http_headers(rd)
-        if not resp:
-            raise ConnectionError("HTTP proxy closed connection during CONNECT")
-        head = resp.split(b"\r\n", 1)[0].decode("iso-8859-1", errors="ignore")
-        parts = head.split(" ", 2)
-        if len(parts) < 2:
-            raise ConnectionError(f"Malformed HTTP proxy response: {head}")
-        try:
-            status = int(parts[1])
-        except Exception:
-            raise ConnectionError(f"Malformed HTTP proxy status line: {head}")
-        if status != 200:
-            raise ConnectionError(f"HTTP proxy CONNECT failed with status {status}: {head}")
+        head = resp.split(b"\r\n", 1)[0]
+        match = _re.fullmatch(rb"HTTP/1\.[01] ([0-9]{3})(?: [^\r\n]*)?", head)
+        if match is None:
+            raise ConnectionError("malformed HTTP proxy status line")
+        status = int(match[1])
+        if not 200 <= status < 300:
+            raise ConnectionError(f"HTTP proxy CONNECT failed with status {status}")
 
     async def socks5_handshake(self, rd:asyncio.StreamReader, wr:asyncio.StreamWriter, px:ProxyCfg, dst_host:str, dst_port:int)->None:
+        _, atyp, address = _proxy_destination(dst_host, dst_port)
         methods = [0]
         if px.user is not None or px.pwd is not None:
             methods.append(2)
         wr.write(bytes([5, len(methods), *methods])); await wr.drain()
         rsp = await rd.readexactly(2)
-        if rsp[0] != 5 or rsp[1] == 0xFF:
+        if rsp[0] != 5 or rsp[1] not in methods:
             raise ConnectionError(f"SOCKS5 auth method negotiation failed: {rsp.hex()}")
         if rsp[1] == 2:
             u = (px.user or "").encode()
             pw = (px.pwd or "").encode()
-            if len(u) > 255 or len(pw) > 255:
-                raise ValueError("SOCKS5 username/password too long")
+            if not 1 <= len(u) <= 255 or not 1 <= len(pw) <= 255:
+                raise ValueError("SOCKS5 username/password must be 1 to 255 bytes")
             wr.write(bytes([1, len(u)]) + u + bytes([len(pw)]) + pw); await wr.drain()
             ar = await rd.readexactly(2)
-            if ar[1] != 0:
+            if ar[0] != 1 or ar[1] != 0:
                 raise ConnectionError(f"SOCKS5 auth failed: {ar.hex()}")
-        host_b = dst_host.encode("idna")
-        if len(host_b) > 255:
-            raise ValueError("SOCKS5 destination host too long")
-        req = bytes([5, 1, 0, 3, len(host_b)]) + host_b + dst_port.to_bytes(2, "big")
+        req = bytes([5, 1, 0, atyp]) + address + dst_port.to_bytes(2, "big")
         wr.write(req); await wr.drain()
         head = await rd.readexactly(4)
-        if head[0] != 5 or head[1] != 0:
+        if head[:3] != b"\x05\x00\x00":
             raise ConnectionError(f"SOCKS5 connect failed: {head.hex()}")
         atyp = head[3]
         if atyp == 1:
             await rd.readexactly(4 + 2)
         elif atyp == 3:
             ln = await rd.readexactly(1)
+            if not ln[0]:
+                raise ConnectionError("SOCKS5 reply has an empty domain")
             await rd.readexactly(ln[0] + 2)
         elif atyp == 4:
             await rd.readexactly(16 + 2)
         else:
             raise ConnectionError(f"SOCKS5 reply has unknown ATYP={atyp}")
 
-    async def boot(self)->None:
-        if self.rd and self.wr and not self.wr.is_closing(): return
+    async def boot(self) -> None:
+        if self.rd and self.wr and not self.wr.is_closing():
+            return
         px = self.proxy_cfg()
-        if px is not None:
-            self.rd, self.wr = await self.open_via_proxy(px)
+        if px is None:
+            async with asyncio.timeout(_TCP_CONNECT_TIMEOUT):
+                rd, wr = await asyncio.open_connection(self.host, self.port)
         else:
-            self.rd,self.wr=await asyncio.open_connection(self.host,self.port)
-        self.wr.write(b"\xee\xee\xee\xee"); await self.wr.drain(); self.wrote_tag=True
+            rd, wr = await self.open_via_proxy(px)
+        try:
+            async with asyncio.timeout(_TCP_CONNECT_TIMEOUT):
+                wr.write(b"\xee\xee\xee\xee")
+                await wr.drain()
+        except BaseException:
+            await _close_failed_socket(wr)
+            raise
+        self.rd, self.wr = rd, wr
+        self.wrote_tag = True
 
     def cut(self, limit:int|None=None)->list[bytes]:
         out: list[bytes] = []
         pos = 0
         with memoryview(self.buf) as view:
             while pos + 4 <= len(view):
-                size = struct.unpack_from("<I", view, pos)[0]
+                size = _frame_payload_length(view, pos)
                 end = pos + 4 + size
                 if end > len(view):
                     break
@@ -433,7 +500,7 @@ class MTNet:
                 self._log_socket_close()
                 raise ConnectionError('mt socket closed')
             log.debug("[RX] <<< %s bytes", len(raw))
-            if not self.buf and len(raw) >= 4 and struct.unpack_from("<I", raw)[0] == len(raw) - 4:
+            if not self.buf and len(raw) >= 4 and _frame_payload_length(raw) == len(raw) - 4:
                 return raw[4:]
             self.buf.extend(raw)
 
@@ -502,8 +569,12 @@ class MTNet:
         await self.boot()
         if self.auth_key is not None:
             return
+        def seed_message_clock(server_time: int) -> None:
+            self.msg_ids.synchronize(server_time)
+            self.msg_ids.new_session()
+
         self.auth_key, self.server_salt = await exchange_auth_key(
-            self.invoke_unencrypted, _require_rx(), TELEGRAM_RSA_KEYS
+            self.invoke_unencrypted, _require_rx(), TELEGRAM_RSA_KEYS, on_server_time=seed_message_clock,
         )
         self._init_done = False
 
@@ -923,8 +994,8 @@ class MTNet:
         peer = None
         try:
             peer = await self.resolve_peer(-1000000000000 - int(channel_id))
-        except Exception:
-            pass
+        except Exception as exc:
+            log.debug("Could not resolve peer during channel recovery (%s)", type(exc).__name__)
         if not isinstance(peer, dict) or cast(dict[str, object], peer).get("_") != "inputPeerChannel":
             return
         pts = self._channel_pts(channel_id)
@@ -1048,8 +1119,8 @@ class MTNet:
             return
         try:
             hook()
-        except Exception:
-            pass
+        except Exception as exc:
+            log.debug("Could not schedule an entity-cache flush (%s)", type(exc).__name__)
 
     def _parse_phone_code_hash(self, result:bytes)->str|None:
         try:
@@ -1126,7 +1197,10 @@ class MTNet:
         order.append(inner_id)
         return True
 
-    def _finish_rpc(self, req_msg_id: int, result: bytes) -> None:
+    def _finish_rpc(
+        self, req_msg_id: int, result: bytes, *, _depth: int = 0,
+        _budget: _mtproto_envelopes.GzipBudget | None = None,
+    ) -> None:
         entry = self.pending.pop(req_msg_id, None)
         if not isinstance(entry, tuple):
             return
@@ -1134,7 +1208,10 @@ class MTNet:
         if fut.done():
             return
         try:
-            parsed = self._parse_rpc_result(result)
+            parsed = (
+                self._parse_rpc_result(result) if _budget is None
+                else self._parse_rpc_result(result, _depth=_depth, _budget=_budget)
+            )
             dispatch_chat_id = entry[2] if len(entry) > 2 else None
             dispatch_message_text = entry[3] if len(entry) > 3 else None
             if dispatch_chat_id is not None or dispatch_message_text is not None:
@@ -1153,11 +1230,15 @@ class MTNet:
             fut.set_exception(exc)
         return
 
-    def _consume_message(self, inner: bytes, inner_id: int | None = None, seq: int = 0) -> None:
-        if len(inner) < 4:
+    def _consume_message(
+        self, inner: bytes, inner_id: int | None = None, seq: int = 0, *,
+        _depth: int = 0, _budget: _mtproto_envelopes.GzipBudget | None = None,
+        _tracked: bool = False,
+    ) -> None:
+        if len(inner) < 4 or len(inner) % 4:
             return
         cid = struct.unpack_from("<I", inner)[0]
-        if inner_id is not None and not self._track_message(inner_id, seq, cid):
+        if inner_id is not None and not _tracked and not self._track_message(inner_id, seq, cid):
             return
         if b'\x91\xe6\x4f\x56' in inner:
             self.qr_update_ev.set()
@@ -1166,7 +1247,46 @@ class MTNet:
                 return
             req_msg_id = struct.unpack_from("<q", inner, 4)[0]
             result = inner[12:]
-            self._finish_rpc(req_msg_id, result)
+            if _budget is None:
+                self._finish_rpc(req_msg_id, result)
+            else:
+                self._finish_rpc(req_msg_id, result, _depth=_depth, _budget=_budget)
+            return
+        if cid in (_mtproto_envelopes.MSG_CONTAINER, _mtproto_envelopes.GZIP_PACKED):
+            if _depth >= _mtproto_envelopes.MAX_ENVELOPE_DEPTH:
+                return
+            reader = Reader(inner)
+            reader.p = 4
+            budget = _budget or _mtproto_envelopes.GzipBudget()
+            if cid == _mtproto_envelopes.GZIP_PACKED:
+                try:
+                    unpacked = budget.unpack(reader.tl_bytes())
+                except ValueError:
+                    return
+                self._consume_message(
+                    unpacked, inner_id, seq, _depth=_depth + 1, _budget=budget, _tracked=inner_id is not None,
+                )
+                return
+            try:
+                count = reader.i32()
+            except ValueError:
+                return
+            if not 0 <= count <= min(_mtproto_envelopes.MAX_CONTAINER_ITEMS, (len(inner) - reader.p) // 20):
+                return
+            session_id = self.session_id
+            for _ in range(count):
+                try:
+                    msg_id, msg_seq, size = reader.i64(), reader.i32(), reader.i32()
+                    if size < 4 or size % 4 or msg_id <= 0 or not msg_id & 1:
+                        return
+                    if inner_id is not None and msg_id >= inner_id:
+                        return
+                    child = reader.take(size)
+                except ValueError:
+                    return
+                self._consume_message(child, msg_id, msg_seq, _depth=_depth + 1, _budget=budget)
+                if self.session_id != session_id:
+                    return
             return
         try:
             decoded = _require_rx().deserialize_constructor(inner)
@@ -1184,30 +1304,17 @@ class MTNet:
                 if decoded_type.startswith("update"):
                     self._dispatch_update(decoded)
                     return
-        except Exception:
-            pass
+        except Exception as exc:
+            log.debug("Generic MTProto constructor handling fell back (%s)", type(exc).__name__)
         rm = Reader(inner)
         rm.p = 4
-        if cid == 0x73f1f8dc:
-            try:
-                cnt = rm.i32()
-            except Exception:
-                return
-            for _ in range(max(cnt, 0)):
-                try:
-                    _m_id = rm.i64(); _seqno = rm.i32(); mlen = rm.i32()
-                    chunk = rm.take(mlen)
-                except Exception:
-                    return
-                self._consume_message(chunk, _m_id, _seqno)
-            return
         if cid in {0x313bc7f8, 0x4d6deea5, 0x9015e101}:
             try:
                 decoded = _require_rx().deserialize_constructor(inner)
                 if isinstance(decoded, dict):
                     self._dispatch_update(decoded)
-            except Exception:
-                pass
+            except Exception as exc:
+                log.debug("Could not dispatch a single MTProto update (%s)", type(exc).__name__)
             return
         if cid in {0x74ae4240, 0x725b04c3}:
             try:
@@ -1218,105 +1325,42 @@ class MTNet:
                 ):
                     self._dispatch_updates(decoded)
                     return
-            except Exception:
-                pass
+            except Exception as exc:
+                log.debug("Could not dispatch an MTProto updates container (%s)", type(exc).__name__)
             return
         if cid in {0x1f2b0afd, 0x62ba04d9}:
             try:
                 decoded = _require_rx().deserialize_constructor(inner)
                 if isinstance(decoded, dict):
                     self._dispatch_update(decoded)
-            except Exception:
-                pass
+            except Exception as exc:
+                log.debug("Could not dispatch a short MTProto update (%s)", type(exc).__name__)
             return
         if cid == 0x78d4dec1:
             try:
                 decoded = _require_rx().deserialize_constructor(inner)
                 if isinstance(decoded, dict):
                     self._dispatch_updates(decoded)
-            except Exception:
-                pass
-            return
-        if cid == 0x3072cfa1:
-            try:
-                import gzip as _gz
-                packed = rm.tl_bytes()
-                decompressed = _gz.decompress(packed)
-                self._consume_message(decompressed)
-            except Exception:
-                pass
+            except Exception as exc:
+                log.debug("Could not dispatch a server updates notification (%s)", type(exc).__name__)
             return
         if cid in {0xf2ebdb4e, 0xe5bdf8de, 0xc32d5b12, 0xc01e857f}:
             try:
                 decoded = _require_rx().deserialize_constructor(inner)
                 if isinstance(decoded, dict):
                     self._dispatch_update(decoded)
-            except Exception:
-                pass
-            return
-        if cid == 0xedab447b:
-            try:
-                bad_msg_id = rm.i64()
-                _bad_seq = rm.i32()
-                _error_code = rm.i32()
-                new_salt = int.from_bytes(rm.take(8), 'little', signed=False)
-                self.server_salt = new_salt.to_bytes(8, 'little')
-                self._init_done = False
-                log.info('Server salt updated to 0x%x, retrying msg %s', new_salt, bad_msg_id)
-                entry = self.pending.pop(bad_msg_id, None)
-                self._pending_containers.discard(bad_msg_id)
-                if entry is None:
-                    return
-                if isinstance(entry, dict) and entry.get('type') == 'container':
-                    new_sub_ids: list[int] = []
-                    saved_objs: list[dict[str, Any]] = []
-                    for old_sub_id in entry['msg_ids']:
-                        sub_entry = self.pending.pop(old_sub_id, None)
-                        if sub_entry is None:
-                            continue
-                        if isinstance(sub_entry, tuple):
-                            fut2, saved_obj2 = sub_entry[0], sub_entry[1]
-                        else:
-                            continue
-                        if fut2.done():
-                            continue
-                        new_id = self.msg_ids.next()
-                        self.pending[new_id] = sub_entry
-                        new_sub_ids.append(new_id)
-                        saved_objs.append(saved_obj2)
-                    if new_sub_ids:
-                        new_container_id = self.msg_ids.next()
-                        self.pending[new_container_id] = {'type': 'container', 'msg_ids': new_sub_ids}
-                        self._pending_containers.add(new_container_id)
-                        self._spawn_background(self._resend_container(new_container_id, saved_objs, new_sub_ids), "goygram-mt-resend-container")
-                else:
-                    if isinstance(entry, tuple):
-                        fut, saved_obj = entry[0], entry[1]
-                    else:
-                        return
-                    if not fut.done():
-                        new_msg_id = self.msg_ids.next()
-                        self.pending[new_msg_id] = entry
-                        if len(entry) == 4:
-                            self._retry_msg_ids[fut] = new_msg_id
-                        self._spawn_background(self._resend(new_msg_id, saved_obj), "goygram-mt-resend")
             except Exception as exc:
-                log.error('bad_server_salt handler error: %r', exc)
+                log.debug("Could not dispatch an MTProto peer update (%s)", type(exc).__name__)
             return
-        if cid == 0xa7eff811:
+        if cid in (0xedab447b, 0xa7eff811):
             try:
                 bad_msg_id = rm.i64()
-                _bad_seq = rm.i32()
-                _error_code = rm.i32()
-                log.warning('bad_msg_notification for msg_id=%s code=%s', bad_msg_id, _error_code)
-                entry = self.pending.pop(bad_msg_id, None)
-                self._pending_containers.discard(bad_msg_id)
-                if isinstance(entry, tuple):
-                    fut = entry[0]
-                    if not fut.done():
-                        fut.set_exception(ConnectionError(f'bad_msg_notification code={_error_code}'))
-            except Exception:
-                pass
+                rm.i32()
+                code = rm.i32()
+                salt = rm.take(8) if cid == 0xedab447b else None
+            except (ValueError, struct.error):
+                return
+            self._handle_bad_message(bad_msg_id, code, inner_id, salt)
             return
         if cid == 0x9ec20908:
             try:
@@ -1326,16 +1370,16 @@ class MTNet:
                 self.server_salt = new_salt.to_bytes(8, 'little')
                 self._init_done = False
                 log.info('New session created, salt=0x%x', new_salt)
-            except Exception:
-                pass
+            except Exception as exc:
+                log.debug("Could not read the new-session notification (%s)", type(exc).__name__)
             return
         if cid in {0xd087663a, 0x985d3abb}:
             try:
                 decoded = _require_rx().deserialize_constructor(inner)
                 if isinstance(decoded, dict):
                     self._dispatch_update(decoded)
-            except Exception:
-                pass
+            except Exception as exc:
+                log.debug("Could not dispatch a server-side update (%s)", type(exc).__name__)
             return
         if cid == 0x62d6b459:
             return
@@ -1344,118 +1388,117 @@ class MTNet:
             if isinstance(decoded, dict) and str(decoded.get("_", "")).startswith("update"):
                 self._dispatch_update(decoded)
                 return
-        except Exception:
-            pass
+        except Exception as exc:
+            log.debug("Could not handle the fallback updates notification (%s)", type(exc).__name__)
         log.debug("Unhandled update cid=0x%08x", cid)
         return
 
 
-    def _parse_auth_result(self, result:bytes)->dict[str,Any]|None:
-        if len(result) < 8:
-            return None
-        cid = int.from_bytes(result[:4], "little")
-        if cid == 0x44747e9a:
-            return {"ok": True, "auth_key": self.auth_key or b""}
-        if cid != 0x2ea2c0d4:
-            return None
-        p = 4
-        flags = int.from_bytes(result[p:p+4], "little", signed=True); p += 4
-        if flags & (1 << 1):
-            p += 4
-        if flags & (1 << 0):
-            p += 4
-        if flags & (1 << 2):
-            _, p = _tl_bytes_at(result, p)
-        user = _parse_user_obj(result[p:])
-        out: dict[str, Any] = {"ok": True, "auth_key": self.auth_key or b""}
-        if user is not None:
-            out["user"] = user
-        return out
-
-    def _parse_account_password(self, result:bytes)->dict[str,Any]|None:
-        if len(result) < 8:
-            return None
-        if int.from_bytes(result[:4], "little") != 0x957b50fb:
-            return None
-        p = 4
-        flags = int.from_bytes(result[p:p+4], "little", signed=True); p += 4
-        out:dict[str,Any] = {
-            "ok": True,
-            "has_recovery": bool(flags & (1 << 0)),
-            "has_secure_values": bool(flags & (1 << 1)),
-            "has_password": bool(flags & (1 << 2)),
-        }
-        if flags & (1 << 2):
-            if p + 4 > len(result):
+    def _parse_auth_result(self, result: bytes) -> dict[str, Any] | None:
+        reader = Reader(result)
+        try:
+            cid = reader.u32()
+            if cid not in (0x44747E9A, 0x2EA2C0D4):
                 return None
-            algo_cid = int.from_bytes(result[p:p+4], "little"); p += 4
-            if algo_cid != 0x3a912d4a:
-                return {
-                    "ok": False,
-                    "error": f"UNSUPPORTED_PASSWORD_ALGO_{algo_cid:x}",
-                    "error_message": f"UNSUPPORTED_PASSWORD_ALGO_{algo_cid:x}",
-                }
-            salt1, p = _tl_bytes_at(result, p)
-            salt2, p = _tl_bytes_at(result, p)
-            g = int.from_bytes(result[p:p+4], "little", signed=True); p += 4
-            prime, p = _tl_bytes_at(result, p)
-            srp_b, p = _tl_bytes_at(result, p)
-            srp_id = int.from_bytes(result[p:p+8], "little", signed=True); p += 8
-            out["current_algo"] = {"salt1": salt1, "salt2": salt2, "g": g, "p": prime}
-            out["srp_B"] = srp_b
-            out["srp_id"] = srp_id
-        if flags & (1 << 3):
-            hint, p = _tl_bytes_at(result, p)
-            out["hint"] = hint.decode("utf-8", errors="ignore")
-        return out
+            flags = reader.u32()
+            if cid == 0x44747E9A:
+                if flags & 1:
+                    reader.u32()
+                return {"ok": True, "auth_key": self.auth_key or b""}
+            if flags & (1 << 1):
+                reader.i32()
+            if flags & 1:
+                reader.i32()
+            if flags & (1 << 2):
+                reader.tl_bytes()
+            user = _parse_user_obj(result[reader.p:])
+            if user is None:
+                return None
+            return {"ok": True, "auth_key": self.auth_key or b"", "user": user}
+        except ValueError:
+            return None
 
-    def _parse_login_token(self, result:bytes)->dict[str,Any]|None:
-        if len(result) < 4: return None
-        cid = int.from_bytes(result[:4], "little")
-        if cid == 0x629f1980:
-            r = Reader(result)
-            r.u32()
-            expires = r.i32()
-            token = r.tl_bytes()
-            return {"ok": True, "type": "loginToken", "expires": expires, "token": token}
-        if cid == 0x068e9916:
-            r = Reader(result)
-            r.u32()
-            dc_id = r.i32()
-            token = r.tl_bytes()
-            return {"ok": True, "type": "loginTokenMigrateTo", "dc_id": dc_id, "token": token}
-        if cid == 0x390d5c5e:
-            r = Reader(result)
-            r.u32()
-            auth_bytes = result[r.p:]
-            parsed = self._parse_auth_result(auth_bytes)
-            if parsed:
-                parsed["type"] = "loginTokenSuccess"
-                return parsed
-            return {"ok": True, "type": "loginTokenSuccess", "raw": auth_bytes.hex()}
+    def _parse_account_password(self, result: bytes) -> dict[str, Any] | None:
+        reader = Reader(result)
+        try:
+            if reader.u32() != 0x957B50FB:
+                return None
+            flags = reader.u32()
+            out: dict[str, Any] = {
+                "ok": True,
+                "has_recovery": bool(flags & 1),
+                "has_secure_values": bool(flags & (1 << 1)),
+                "has_password": bool(flags & (1 << 2)),
+            }
+            if flags & (1 << 2):
+                algo_cid = reader.u32()
+                if algo_cid != 0x3A912D4A:
+                    return {
+                        "ok": False,
+                        "error": f"UNSUPPORTED_PASSWORD_ALGO_{algo_cid:x}",
+                        "error_message": f"UNSUPPORTED_PASSWORD_ALGO_{algo_cid:x}",
+                    }
+                salt1 = reader.tl_bytes()
+                salt2 = reader.tl_bytes()
+                g = reader.i32()
+                prime = reader.tl_bytes()
+                out["current_algo"] = {"salt1": salt1, "salt2": salt2, "g": g, "p": prime}
+                out["srp_B"] = reader.tl_bytes()
+                out["srp_id"] = reader.i64()
+            if flags & (1 << 3):
+                out["hint"] = reader.tl_bytes().decode("utf-8", errors="ignore")
+            return out
+        except ValueError:
+            return None
+
+    def _parse_login_token(self, result: bytes) -> dict[str, Any] | None:
+        reader = Reader(result)
+        try:
+            cid = reader.u32()
+            if cid == 0x629F1980:
+                expires = reader.i32()
+                return {"ok": True, "type": "loginToken", "expires": expires, "token": reader.tl_bytes()}
+            if cid == 0x068E9916:
+                dc_id = reader.i32()
+                return {"ok": True, "type": "loginTokenMigrateTo", "dc_id": dc_id, "token": reader.tl_bytes()}
+            if cid == 0x390D5C5E:
+                if len(result) - reader.p < 4:
+                    return None
+                auth_bytes = result[reader.p:]
+                parsed = self._parse_auth_result(auth_bytes)
+                if parsed:
+                    parsed["type"] = "loginTokenSuccess"
+                    return parsed
+                return {"ok": True, "type": "loginTokenSuccess", "raw": auth_bytes.hex()}
+        except ValueError:
+            return None
         return None
 
-    def _parse_rpc_result(self, result:bytes)->dict[str,Any]:
+    def _parse_rpc_result(
+        self, result: bytes, *, _depth: int = 0,
+        _budget: _mtproto_envelopes.GzipBudget | None = None,
+    ) -> dict[str, Any]:
         cid = int.from_bytes(result[:4], "little") if len(result) >= 4 else 0
-        if len(result) >= 4:
-            if cid == 0x2144ca19:
-                r = Reader(result)
-                _ = r.u32()
-                ec = r.i32()
-                em = r.tl_bytes().decode("utf-8", errors="ignore")
-                from goygram.errors import rpc_error
-                raise rpc_error(ec, em)
-            if cid == 0x3072cfa1:
-                import gzip as _gz
-                try:
-                    packed = Reader(result)
-                    packed.u32()
-                    compressed = packed.tl_bytes()
-                    result = _gz.decompress(compressed)
-                except Exception:
-                    pass
-                else:
-                    return self._parse_rpc_result(result)
+        while cid == _mtproto_envelopes.GZIP_PACKED:
+            try:
+                if _depth >= _mtproto_envelopes.MAX_ENVELOPE_DEPTH:
+                    raise ValueError("MTProto envelope nesting limit exceeded")
+                if _budget is None:
+                    _budget = _mtproto_envelopes.GzipBudget()
+                reader = Reader(result)
+                reader.p = 4
+                result = _budget.unpack(reader.tl_bytes())
+            except ValueError as exc:
+                return {"ok": False, "error": "SCHEMA_DECODE_FAILED", "error_message": str(exc)}
+            _depth += 1
+            cid = int.from_bytes(result[:4], "little") if len(result) >= 4 else 0
+        if cid == 0x2144CA19:
+            r = Reader(result)
+            r.p = 4
+            ec = r.i32()
+            em = r.tl_bytes().decode("utf-8", errors="ignore")
+            from goygram.errors import rpc_error
+            raise rpc_error(ec, em)
         structured_ok = False
         structured: dict[str, Any] | list[object] | None = None
         try:
@@ -1473,8 +1516,8 @@ class MTNet:
                 phone_code_hash = payload.get("phone_code_hash")
                 if phone_code_hash:
                     return {"ok": True, "phone_code_hash": str(phone_code_hash)}
-        except Exception:
-            pass
+        except Exception as exc:
+            log.debug("Could not decode a sent-code response with native TL (%s)", type(exc).__name__)
         if cid in (0x44747e9a, 0x2ea2c0d4):
             auth = self._parse_auth_result(result)
             if auth is not None:
@@ -1693,8 +1736,8 @@ class MTNet:
                     "from_id": self_id if is_out else from_id, "text": decoded.get("message", ""),
                     "is_me": is_out, "media": decoded.get("media"), "reply_to": decoded.get("reply_to"),
                 }
-        except Exception:
-            pass
+        except Exception as exc:
+            log.debug("Could not extract a short-sent message (%s)", type(exc).__name__)
         return None
 
     def _annotate_short_sent(self, value: Any, chat_id: int | str | None, message_text: str | None) -> None:
@@ -1730,6 +1773,72 @@ class MTNet:
             self.call, self.refresh_file_reference, location, destination,
             offset=offset, limit=limit, progress=progress, media_source=media_source,
         )
+
+    def _handle_bad_message(self, bad_id: int, code: int, server_id: int | None, salt: bytes | None) -> None:
+        entry = self.pending.pop(bad_id, None)
+        self._pending_containers.discard(bad_id)
+        if entry is None:
+            return
+        is_container = isinstance(entry, dict)
+        if isinstance(entry, dict):
+            requests = [self.pending.pop(msg_id, None) for msg_id in entry["msg_ids"]]
+        else:
+            requests = [entry]
+        active = [req for req in requests if isinstance(req, tuple) and not req[0].done()]
+        if not active:
+            return
+        if salt is not None:
+            self.server_salt = salt
+            self._init_done = False
+        elif code in (16, 17) and server_id is not None and server_id > 0 and server_id & 1:
+            retryable: list[_PendingRequest] = []
+            for req in active:
+                fut = req[0]
+                if fut in self._clock_retried:
+                    fut.set_exception(ConnectionError(f"MTProto clock correction retry failed (code={code})"))
+                    fut.exception()
+                else:
+                    self._clock_retried.add(fut)
+                    retryable.append(req)
+            active = retryable
+            if not active:
+                return
+            if self.msg_ids.synchronize(server_id):
+                self._renew_clock_session()
+            log.info("MTProto corrected the clock and will retry %d rejected message(s)", len(active))
+        else:
+            for req in active:
+                fut = req[0]
+                fut.set_exception(ConnectionError(f"bad_msg_notification code={code}"))
+                fut.exception()
+            return
+        new_ids = [self.msg_ids.next() for _ in active]
+        for msg_id, req in zip(new_ids, active):
+            self.pending[msg_id] = req
+            if len(req) == 4:
+                self._retry_msg_ids[req[0]] = msg_id
+        if is_container:
+            container_id = self.msg_ids.next()
+            self.pending[container_id] = {"type": "container", "msg_ids": new_ids}
+            self._pending_containers.add(container_id)
+            self._spawn_background(self._resend_container(container_id, [req[1] for req in active], new_ids), "goygram-mt-resend-container")
+        else:
+            self._spawn_background(self._resend(new_ids[0], active[0][1]), "goygram-mt-resend")
+
+    def _renew_clock_session(self) -> None:
+        self.session_id = secrets.token_bytes(8)
+        self.seq = 0
+        self._init_done = False
+        self.msg_ids.new_session()
+        self._seen_server_msg_ids.clear()
+        self._server_msg_order.clear()
+        self._pending_acks.clear()
+        for entry in self.pending.values():
+            if isinstance(entry, tuple) and not entry[0].done():
+                entry[0].set_exception(ConnectionClosedError("MTProto session changed after clock correction"))
+                entry[0].exception()
+        self.pending.clear()
+        self._pending_containers.clear()
 
     async def send_container(self, calls: list[tuple[str, dict[str, Any]]]) -> int:
         if not 1 <= len(calls) <= 1024:
@@ -1784,6 +1893,8 @@ class MTNet:
     async def _resend_container(self, container_msg_id:int, saved_objs:list[dict[str,Any]], sub_msg_ids:list[int])->None:
         try:
             await self.ensure_auth_key()
+            if container_msg_id not in self._pending_containers:
+                return
             auth_key, writer = self.auth_key, self.wr
             if auth_key is None or writer is None:
                 raise ConnectionClosedError("MTProto transport is not ready")
@@ -1807,6 +1918,9 @@ class MTNet:
                         fut.set_exception(e)
 
     async def _resend(self, msg_id:int, obj:dict[str,Any])->None:
+        entry = self.pending.get(msg_id)
+        if not isinstance(entry, tuple) or entry[0].done():
+            return
         try:
             await self.send(obj, req_msg_id=msg_id)
         except Exception as e:
@@ -1950,7 +2064,7 @@ class MTNet:
         if not isinstance(algo, dict) or not isinstance(srp_b, (bytes, bytearray)) or srp_id is None:
             return {"ok": False, "error": "INVALID_PASSWORD_STATE", "error_message": "INVALID_PASSWORD_STATE"}
         try:
-            srp_id, a_pub, m1 = compute_password_check(state, password)
+            srp_id, a_pub, m1 = await asyncio.to_thread(compute_password_check, state, password)
         except Exception as exc:
             import traceback; traceback.print_exc()
             return {"ok": False, "error": "PASSWORD_SRP_BUILD_FAILED", "error_message": str(exc)}
@@ -2215,8 +2329,8 @@ class MTNet:
                 dc_map = get_dynamic_dc_config()
                 selected = await pick_reachable_dc_async(dc_map, preferred_dc=self._preferred_dc)
                 self.host, self.port = selected.host, selected.port
-            except Exception:
-                pass
+            except Exception as exc:
+                log.debug("Could not select a reachable fallback data center (%s)", type(exc).__name__)
         self._init_done = False
         self.auth_ready.clear()
         await self.ensure_auth_key()
@@ -2242,18 +2356,17 @@ class MTNet:
             raise ConnectionError("MTProto transport is not ready")
         decoder = _require_rx().mtproto_open_frames
         while True:
-            if len(self.buf) >= 4 and struct.unpack_from("<I", self.buf)[0] <= len(self.buf) - 4:
+            if len(self.buf) >= 4 and _frame_payload_length(self.buf) <= len(self.buf) - 4:
                 data = bytes(self.buf)
             else:
                 raw = await reader.read(65536)
                 if not raw:
                     self._log_socket_close()
                     raise ConnectionError("mt socket closed")
-                if self.buf:
+                if self.buf or len(raw) < 4 or _frame_payload_length(raw) > len(raw) - 4:
                     self.buf.extend(raw)
-                    data = bytes(self.buf)
-                else:
-                    data = raw
+                    continue
+                data = raw
             key = self.auth_key
             if key is None:
                 raise ConnectionError("MTProto auth key is not ready")
@@ -2275,7 +2388,10 @@ class MTNet:
         try:
             for message_id, seq, request_id, qr_prefix, body in frames:
                 if request_id is None:
+                    session_id = self.session_id
                     self._consume_message(body, message_id, seq)
+                    if self.session_id != session_id:
+                        break
                 elif self._track_message(message_id, seq, 0xf35c6d01):
                     if qr_prefix or b"\x91\xe6\x4f\x56" in body:
                         self.qr_update_ev.set()
@@ -2335,8 +2451,8 @@ class MTNet:
                 try:
                     if self.wr:
                         self.wr.close()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    log.debug("Could not close the previous MTProto socket (%s)", type(exc).__name__)
                 self.wr = None
                 self.rd = None
                 self.buf.clear()

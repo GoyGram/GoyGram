@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Protocol, cast
@@ -78,6 +78,14 @@ class FSMEngine:
             raise ValueError("AsyncStorage cannot be combined with snapshot persistence")
         self._states: dict[StateKey, StateItem] = {}
         self._storage = storage
+        merge = getattr(storage, "merge_state", None)
+        cas = getattr(storage, "compare_and_swap", None)
+        self._merge_state = cast(
+            Callable[[StateKey, str, dict[str, Any], float], Awaitable[None]], merge
+        ) if callable(merge) else None
+        self._cas_state = cast(
+            Callable[[StateKey, StateItem | None, StateItem | None], Awaitable[bool]], cas
+        ) if callable(cas) else None
         self._event_epochs: WeakValueDictionary[StateKey, _StateEpoch] | None = (
             WeakValueDictionary() if storage is not None else None
         )
@@ -186,8 +194,8 @@ class FSMEngine:
 
     def clear(self, chat_id: int | str, user_id: int | str) -> None:
         self._require_memory()
-        self._states.pop((int(chat_id), int(user_id)), None)
-        self._changed()
+        if self._states.pop((int(chat_id), int(user_id)), None) is not None:
+            self._changed()
 
     async def _load_item(self, key: StateKey) -> StateItem | None:
         storage = self._storage
@@ -265,10 +273,23 @@ class FSMEngine:
             self.set(chat_id, user_id, state, data, ttl)
             return
         key = (int(chat_id), int(user_id))
-        item = await self._load_item(key)
-        merged = {**(item.data if item is not None else {}), **(data or {})}
-        expiry = time.time() + (ttl if ttl is not None else self._ttl)
-        await storage.set(key, StateItem(str(state), merged, expiry))
+        duration = ttl if ttl is not None else self._ttl
+        new_state = str(state)
+        patch = dict(data) if data is not None else {}
+        if self._merge_state is not None:
+            await self._merge_state(key, new_state, patch, duration)
+        else:
+            cas = self._cas_state
+            while True:
+                item = await self._load_item(key)
+                merged = {**(item.data if item is not None else {}), **patch}
+                replacement = StateItem(new_state, merged, time.time() + duration)
+                if cas is None:
+                    await storage.set(key, replacement)
+                    break
+                if await cas(key, item, replacement):
+                    break
+                await asyncio.sleep(0)
         self._invalidate_event_state(key)
 
     async def aget(self, chat_id: int | str, user_id: int | str) -> str | None:

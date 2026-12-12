@@ -378,3 +378,118 @@ class FlowFeatureTests(IsolatedAsyncioTestCase):
                 self.assertIsNone(await storage.get((-77, 4)))
             finally:
                 await storage.close()
+
+
+class FlowConcurrentTests(IsolatedAsyncioTestCase):
+    async def test_independent_sqlite_workers_claim_window_before_edit(self):
+        import asyncio
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from goygram.storage import SQLiteStorage
+        from goygram.ui import Flow, Screen
+
+        ready = asyncio.Event()
+        edits = asyncio.Event()
+        release = asyncio.Event()
+        renderers = 0
+
+        async def render(data):
+            nonlocal renderers
+            renderers += 1
+            if renderers == 2:
+                ready.set()
+            await asyncio.wait_for(ready.wait(), 2)
+            return "Next"
+
+        async def edit(*args, **kwargs):
+            edits.set()
+            await asyncio.wait_for(release.wait(), 2)
+
+        app = SimpleNamespace(via=lambda *args: "bot", send_msg=AsyncMock(return_value={"message_id": 42}),
+                              edit_msg=AsyncMock(side_effect=edit))
+        screens = {"home": Screen("Home", links={"Next": "next"}), "next": Screen(render)}
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "shared.db"
+            one = SQLiteStorage(path)
+            two = SQLiteStorage(path)
+            try:
+                first = Flow(app, "panels", screens, storage=one)
+                second = Flow(app, "panels", screens, storage=two)
+                await first.show(-77, 3, "home")
+                token, = buttons(app.send_msg)
+                first_edit = asyncio.create_task(first.dispatch(Event(app, "bot", token)))
+                second_edit = asyncio.create_task(second.dispatch(Event(app, "bot", token)))
+                await asyncio.wait_for(edits.wait(), 2)
+                completed, _ = await asyncio.wait((first_edit, second_edit), timeout=2,
+                                                 return_when=asyncio.FIRST_COMPLETED)
+                self.assertEqual([task.result() for task in completed], [False])
+                release.set()
+                self.assertEqual(sorted(await asyncio.gather(first_edit, second_edit)), [False, True])
+                app.edit_msg.assert_awaited_once()
+                self.assertEqual((await second.storage.get((-77, 3))).data["stack"], ["home", "next"])
+            finally:
+                await one.close()
+                await two.close()
+
+    async def test_failed_claim_is_released_and_expired_claim_recovers(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from goygram.storage import SQLiteStorage
+        from goygram.ui import Flow, Screen
+
+        store_key = (-77, 3)
+        app = SimpleNamespace(via=lambda *args: "bot", send_msg=AsyncMock(return_value={"message_id": 42}),
+                              edit_msg=AsyncMock(side_effect=[RuntimeError("edit rejected"), None]))
+        screens = {"home": Screen("Home", links={"Next": "next"}), "next": Screen("Next")}
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "shared.db"
+            one = SQLiteStorage(path)
+            two = SQLiteStorage(path)
+            try:
+                first = Flow(app, "panels", screens, storage=one)
+                second = Flow(app, "panels", screens, storage=two)
+                await first.show(*store_key, "home")
+                token, = buttons(app.send_msg)
+                with self.assertRaisesRegex(RuntimeError, "edit rejected"):
+                    await first.dispatch(Event(app, "bot", token))
+                previous = await second.storage.get(store_key)
+                self.assertEqual(previous.data["stack"], ["home"])
+                await first.storage.set(store_key, StateItem(previous.state, {
+                    "_claim": "lost-worker", "_deadline": time() - 5,
+                    "_previous": {"data": previous.data, "expiry": previous.expiry},
+                }, previous.expiry))
+                self.assertTrue(await second.dispatch(Event(app, "bot", token)))
+                self.assertFalse(await first.dispatch(Event(app, "bot", token)))
+                self.assertEqual((await first.storage.get(store_key)).data["stack"], ["home", "next"])
+            finally:
+                await one.close()
+                await two.close()
+
+    async def test_history_is_bounded_and_corrupt_back_at_base_is_ignored(self):
+        from goygram.ui import Back, Flow, Screen
+
+        store = Store()
+        app = SimpleNamespace(via=lambda *args: "bot", send_msg=AsyncMock(return_value={"message_id": 42}),
+                              edit_msg=AsyncMock())
+        screens = {name: Screen(name, (Back(),)) for name in ("root", "a", "b")}
+        flow = Flow(app, "history", screens, storage=store)
+        key = (-77, 3)
+        await flow.show(*key, "root")
+        for i in range(50):
+            await flow.show(*key, "a" if i % 2 else "b")
+        item = await store.get(key)
+        self.assertEqual(len(item.data["stack"]), 32)
+        self.assertEqual(item.data["stack"][0], "root")
+        last, = buttons(app.edit_msg)
+        self.assertTrue(await flow.dispatch(Event(app, "bot", last)))
+        self.assertEqual(len((await store.get(key)).data["stack"]), 31)
+
+        item = await store.get(key)
+        token, = buttons(app.edit_msg)
+        item.data["stack"] = ["stale-screen", "root"]
+        self.assertFalse(await flow.dispatch(Event(app, "bot", token)))
+        item.data["stack"] = []
+        self.assertFalse(await flow.dispatch(Event(app, "bot", token)))
+        self.assertEqual(await flow.show(*key, "root"), 42)

@@ -55,9 +55,11 @@ class KbdBuilder:
         return self
 
     def join(self, other: "KbdBuilder") -> KbdBuilder:
-        rows: list[list[dict[str, Any]]] = other.build().get("inline_keyboard", []) if other._kind == "inline" else []
-        for r in rows:
-            self._rows.append(list(r))
+        if self._kind != other._kind:
+            return self
+        if self._kind in {"inline", "reply"}:
+            self._rows.extend([list(row) for row in other._rows if row])
+        self._opts = other._opts | self._opts
         return self
 
     def __len__(self) -> int:
@@ -158,7 +160,7 @@ def kbd_to_tl(kbd: Any) -> dict[str, Any] | None:
     if kbd.get("remove_keyboard"):
         return {"_": "replyKeyboardHide", "selective": bool(kbd.get("selective"))}
     if kbd.get("force_reply"):
-        return {"_": "replyKeyboardForceReply", "single_use": True, "selective": bool(kbd.get("selective")), "placeholder": kbd.get("input_field_placeholder")}
+        return {"_": "replyKeyboardForceReply", "single_use": bool(kbd.get("single_use", kbd.get("one_time_keyboard", True))), "selective": bool(kbd.get("selective")), "placeholder": kbd.get("input_field_placeholder", kbd.get("placeholder"))}
     rows_raw: list[list[object] | tuple[object, ...] | None] | None = kbd.get("inline_keyboard")
     if rows_raw is None:
         rows_raw = kbd.get("keyboard")

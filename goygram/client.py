@@ -19,11 +19,12 @@ from goygram.api.types import dump, camel, mtname
 from goygram.core.bus import Bus
 from goygram.core.disp import Disp, HookList
 from goygram.core.fsm import FSMEngine
+from goygram.errors import GoyGramError
 from goygram.types.obj import Obj
 from goygram.logging import get_logger
 from goygram.security import bootstrap_session
 from goygram.dc_fetcher import get_dynamic_dc_config, pick_reachable_dc
-from goygram.utils import print_methods
+from goygram.utils import parse_decimal_int, print_methods
 
 if TYPE_CHECKING:
     from contextvars import ContextVar, Token
@@ -37,6 +38,35 @@ PollFn = Fn
 MemFn = Fn
 InlineFn = Fn
 _ConvFilter = Callable[[Obj], bool | Awaitable[bool]]
+
+def _persist_entity_snapshot(
+    vault: Path,
+    name: str,
+    entities: dict[str, Any],
+    keys: dict[str, dict[str, str]],
+    merge: Callable[[dict[str, Any] | None, dict[str, Any]], dict[str, Any]],
+) -> None:
+    from goygram.security import _read_vault, _write_vault
+
+    data = _read_vault(vault, name) or {}
+    snapshot = merge(data.get("entities"), entities)
+    if snapshot.get("users") or snapshot.get("chats") or keys:
+        data["entities"] = snapshot
+        data["dc_auth_keys"] = keys
+        _write_vault(vault, data, name)
+
+
+async def _await_entity_io(operation: asyncio.Future[None]) -> bool:
+    cancelled = False
+    while not operation.done():
+        try:
+            await asyncio.shield(operation)
+        except asyncio.CancelledError:
+            cancelled = True
+        except Exception:
+            break
+    return cancelled
+
 
 def _find_ctor(payload: Any, ctor: str) -> dict[str, Any] | None:
     if isinstance(payload, dict):
@@ -283,9 +313,13 @@ class AppCore(ClientMedia):
             except TypeError:
                 raise TypeError("session must be a Session instance or an encrypted session string") from None
             if name.startswith(STRING_PREFIX):
-                self.session = Session.from_string(name, name=str(session_name))
+                self.session = Session.from_string(name, name=str(session_name) if session_name != "default" else None)
             else:
                 self.session = Session(name=name)
+        self._entity_cache_timer: asyncio.TimerHandle | None = None
+        self._entity_cache_task: asyncio.Task[None] | None = None
+        self._entity_cache_lock = asyncio.Lock()
+        self._entity_cache_closing = False
         self.intake = str(intake)
         if cfg.mt:
             from goygram.transports.mtproto import MTNet
@@ -304,7 +338,7 @@ class AppCore(ClientMedia):
                 system_lang_code=system_lang_code,
                 lang_pack=lang_pack,
                 lang_code=lang_code,
-                cursor_path=Path.home() / ".goygram" / "cursors" / f"{hashlib.sha256(session_name.encode()).hexdigest()[:24]}.json",
+                cursor_path=(Path.home() / ".goygram" / "cursors" / f"{hashlib.sha256(session_name.encode()).hexdigest()[:24]}.json") if self.session.persist else None,
             )
             self.mt.session = self.session
             if api_id is not None:
@@ -340,14 +374,14 @@ class AppCore(ClientMedia):
         from goygram.security import _read_vault, _extract_auth_blob
         from goygram.dc_fetcher import get_dynamic_dc_config, pick_dc_endpoint, pick_reachable_dc
         session_path = getattr(session, "path", None)
-        vault = Path(session_path) if session_path is not None else Path(f"{session_name}.vault")
-        if not vault.exists() or vault.stat().st_size == 0:
-            return
+        persistent = getattr(session, "persist", True)
+        vault = Path(session_path) if session_path is not None else Path(f"{session_name}.vault") if persistent else None
         vault_key = Path(getattr(session, "name", session_name)).name
         try:
-            data = _read_vault(vault, vault_key)
-            if not isinstance(data, dict):
+            raw_data: object = _read_vault(vault, vault_key) if vault is not None and vault.exists() and vault.stat().st_size > 0 else getattr(session, "data", None)
+            if not isinstance(raw_data, dict):
                 return
+            data = cast(dict[str, Any], raw_data)
             if session is not None:
                 session.data = data
             auth_key = data.get("auth_key")
@@ -398,41 +432,61 @@ class AppCore(ClientMedia):
         except Exception:
             pass
 
-    def _entity_cache_flush(self, final: bool = False) -> None:
-        if self.mt is None:
+    async def _entity_cache_flush(self, final: bool = False) -> None:
+        mt = self.mt
+        if mt is None or not self.session.persist:
             return
-        if not final and not getattr(self.mt, "entity_cache_dirty", False):
-            return
-        try:
-            from goygram.security import _read_vault, _write_vault
-            vault = self.session.path if getattr(self.session, "path", None) is not None else Path(f"{self.session_name}.vault")
-            if vault is None:
+        async with self._entity_cache_lock:
+            if not self.session.persist or (not final and not mt.entity_cache_dirty):
                 return
-            data = _read_vault(vault, Path(self.session.name).name) or {}
-            snapshot = self.mt.snapshot_entity_cache()
-            snapshot = self.mt.merge_entity_cache(data.get("entities"), snapshot)
-            if snapshot.get("users") or snapshot.get("chats") or self.mt.dc_auth_keys:
-                data["entities"] = snapshot
-                data["dc_auth_keys"] = {str(dc_id): {"key": entry["key"].hex(), "salt": (entry.get("salt") or b"").hex()} for dc_id, entry in self.mt.dc_auth_keys.items()}
-                _write_vault(vault, data, Path(self.session.name).name)
-                self.mt.entity_cache_dirty = False
-        except Exception:
-            pass
+            dirty = mt.entity_cache_dirty
+            cancelled = False
+            try:
+                from copy import deepcopy
+
+                vault = self.session.path or Path(f"{self.session_name}.vault")
+                name = Path(self.session.name).name
+                snapshot = deepcopy(mt.snapshot_entity_cache())
+                keys = {str(dc_id): {"key": entry["key"].hex(), "salt": (entry.get("salt") or b"").hex()}
+                        for dc_id, entry in mt.dc_auth_keys.items()}
+                mt.entity_cache_dirty = False
+                operation = asyncio.get_running_loop().run_in_executor(
+                    None, _persist_entity_snapshot, vault, name, snapshot, keys, mt.merge_entity_cache,
+                )
+                cancelled = await _await_entity_io(operation)
+                operation.result()
+            except Exception as exc:
+                mt.entity_cache_dirty = mt.entity_cache_dirty or dirty
+                self.log.debug("Entity cache persistence failed: %s", type(exc).__name__)
+            finally:
+                if cancelled:
+                    raise asyncio.CancelledError
 
     def _entity_cache_schedule(self) -> None:
-        if getattr(self, "_entity_cache_flushing_soon", False):
+        if (self._entity_cache_closing or not self.session.persist or
+                self._entity_cache_timer is not None or self._entity_cache_task is not None):
             return
-        self._entity_cache_flushing_soon = True
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
-            self._entity_cache_flushing_soon = False
             return
-        loop.call_later(30.0, self._entity_cache_flush_now)
+        self._entity_cache_timer = loop.call_later(30.0, self._entity_cache_flush_now)
 
     def _entity_cache_flush_now(self) -> None:
-        self._entity_cache_flushing_soon = False
-        self._entity_cache_flush(final=False)
+        if self._entity_cache_timer is not None:
+            self._entity_cache_timer.cancel()
+            self._entity_cache_timer = None
+        if self._entity_cache_closing or self._entity_cache_task is not None:
+            return
+        self._entity_cache_task = asyncio.create_task(self._entity_cache_drain())
+
+    async def _entity_cache_drain(self) -> None:
+        try:
+            await self._entity_cache_flush()
+        finally:
+            self._entity_cache_task = None
+            if self.mt is not None and self.mt.entity_cache_dirty:
+                self._entity_cache_schedule()
 
     @overload
     def _reg(self, host: list[Fn], fn: None, filt: FilterLike | None, once: bool = False) -> Callable[[Fn], Fn]: ...
@@ -657,6 +711,43 @@ class AppCore(ClientMedia):
                 pass
         return asyncio.create_task(_once(), name="goygram-later")
 
+    def _conv_address(self, value: int | str) -> int | str:
+        raw = self.raw_chat(value)
+        if isinstance(raw, str):
+            raw = raw.strip()
+            parsed = parse_decimal_int(raw)
+            return parsed if parsed is not None else raw.removeprefix("@").casefold()
+        return raw
+
+    async def _conv_resolve(self, value: int | str, route: int | str) -> int | str:
+        address = self._conv_address(value)
+        if isinstance(address, int):
+            return address
+        routed = value if isinstance(value, str) and value.startswith(("bot:", "mt:")) else route
+        if self.mt is None or self.via(routed) != "mt":
+            return address
+        from goygram import ext
+
+        try:
+            peer = cast(dict[str, Any], ext.deserialize_constructor(await self.mt.resolve_peer(self.raw_chat(value))))
+        except (GoyGramError, OSError, ValueError, RuntimeError):
+            return address
+        kind = peer.get("_")
+        if kind == "inputPeerSelf" and self.self_id is not None:
+            return self.self_id
+        if kind == "inputPeerUser":
+            return int(peer["user_id"])
+        if kind == "inputPeerChat":
+            return -int(peer["chat_id"])
+        if kind == "inputPeerChannel":
+            return -1000000000000 - int(peer["channel_id"])
+        return address
+
+    async def _conv_key(self, chat_id: int | str, user_id: int | str | None) -> tuple[int | str, int | str | None]:
+        chat = await self._conv_resolve(chat_id, chat_id)
+        user = await self._conv_resolve(user_id, chat_id) if user_id is not None else None
+        return chat, user
+
     def _conv_register(self, key: tuple[int | str, int | str | None], filt: _ConvFilter | None) -> asyncio.Future[Obj]:
         fut: asyncio.Future[Obj] = asyncio.get_running_loop().create_future()
         previous = self._conv.get(key)
@@ -671,7 +762,7 @@ class AppCore(ClientMedia):
             self._conv.pop(key, None)
 
     async def conv_wait(self, chat_id: int | str, user_id: int | str | None = None, filt: FilterLike | None = None, timeout: float = 60.0) -> "Obj | None":
-        key = (chat_id, user_id)
+        key = await self._conv_key(chat_id, user_id)
         matcher = cast("Filter", filt).matches if getattr(filt, "requires_async", False) and self.fsm.is_async else filt
         fut = self._conv_register(key, matcher)
         try:
@@ -684,7 +775,7 @@ class AppCore(ClientMedia):
     async def ask(self, chat_id: int | str, text: str, *, user_id: int | str | None = None, timeout: float = 60.0, kbd: Any = None) -> "Obj | None":
         if not text:
             return await self.conv_wait(chat_id, user_id, timeout=timeout)
-        key = (chat_id, user_id)
+        key = await self._conv_key(chat_id, user_id)
         fut = self._conv_register(key, lambda msg: not (msg.is_me and msg.text == text))
         try:
             await self.send_msg(chat_id, text, kbd=kbd)
@@ -700,10 +791,26 @@ class AppCore(ClientMedia):
                 fut.exception()
 
     async def _conv_dispatch(self, msg: "Obj") -> None:
-        chat_id = msg.chat_id
-        if chat_id is None:
+        if not self._conv or msg.chat_id is None:
             return
-        for key in ((chat_id, None), (chat_id, msg.from_id)):
+        chat = self._conv_address(msg.chat_id)
+        chats = [chat]
+        chat_username = msg.username
+        if chat_username:
+            chat_alias = self._conv_address(chat_username)
+            if chat_alias != chat:
+                chats.append(chat_alias)
+        senders: list[int | str] = []
+        if msg.from_id is not None:
+            senders.append(self._conv_address(msg.from_id))
+            sender = msg.get("from")
+            if isinstance(sender, dict):
+                username: object = cast(dict[str, Any], sender).get("username")
+                if isinstance(username, str) and username:
+                    alias = self._conv_address(username)
+                    if alias not in senders:
+                        senders.append(alias)
+        for key in [(peer, sender) for peer in chats for sender in senders] + [(peer, None) for peer in chats]:
             current = self._conv.get(key)
             if current is None:
                 continue
@@ -798,9 +905,8 @@ class AppCore(ClientMedia):
         if isinstance(chat_id, str) and ":" in chat_id:
             pfx, raw = chat_id.split(":", 1)
             if pfx in {"bot", "mt"}:
-                if raw.lstrip("-").isdigit():
-                    return int(raw)
-                return raw
+                parsed = parse_decimal_int(raw)
+                return parsed if parsed is not None else raw
         return chat_id
 
     def via(self, chat_id: int | str, via: str | None = None) -> str:
@@ -1005,10 +1111,18 @@ class AppCore(ClientMedia):
                 data["reply_markup"] = tl_kbd
         return await self.mt_req("messages.editMessage", peer=peer, id=msg_id, message=text, **data)
 
-    async def delete_msg(self, chat_id: int | str, msg_ids: int | list[int], *, via: str | None = None, revoke: bool = True) -> Any:
+    async def delete_msg(self, chat_id: int | str, msg_ids: int | str | Sequence[int | str], *, via: str | None = None, revoke: bool = True) -> Any:
+        values = (msg_ids,) if isinstance(msg_ids, (int, str)) else msg_ids
+        ids: list[int] = []
+        for value in values:
+            parsed = parse_decimal_int(value) if isinstance(value, str) else value
+            if parsed is None or type(parsed) is bool or parsed <= 0:
+                raise ValueError("message IDs must be positive decimal integers")
+            ids.append(parsed)
+        if not ids:
+            return True
         transport = self.via(chat_id, via)
         target = self.raw_chat(chat_id)
-        ids = [int(msg_ids)] if isinstance(msg_ids, int) else [int(i) for i in msg_ids]
         if transport == "bot":
             for mid in ids:
                 await self.bot_req("deleteMessage", chat_id=target, message_id=mid)
@@ -1412,12 +1526,72 @@ class AppCore(ClientMedia):
     def iter_search(self, chat_id: int | str, query: str, *, limit: int = 0, batch: int = 100, from_user: int | None = None) -> "_SearchIter":
         return _SearchIter(self, chat_id, query, limit, batch, from_user)
 
-    async def vote_poll(self, chat_id: int | str, msg_id: int, options: list[int]) -> Any:
+    async def vote_poll(self, chat_id: int | str, msg_id: int, options: Sequence[int | bytes]) -> Any:
         if self.mt is None:
             raise RuntimeError("mt net is not configured")
+        if isinstance(options, (str, bytes, bytearray, memoryview)):
+            raise TypeError("pass poll options as a sequence of zero-based indexes or byte IDs")
+        indexed = False
+        choices = tuple(options)
+        for option in cast(Sequence[object], choices):
+            if isinstance(option, bytes):
+                continue
+            if not isinstance(option, int) or isinstance(option, bool):
+                raise TypeError("poll options must be zero-based indexes or byte IDs")
+            if option < 0:
+                raise ValueError("poll option index must be non-negative")
+            indexed = True
         peer = await self.mt.resolve_peer(self.raw_chat(chat_id))
-        opts = [bytes([int(o)]) for o in options]
-        return await self.mt_req("messages.sendVote", peer=peer, msg_id=int(msg_id), options=opts)
+        message_id = int(msg_id)
+        if not indexed:
+            return await self.mt_req("messages.sendVote", peer=peer, msg_id=message_id, options=list(choices))
+
+        from goygram import ext
+        decoded = cast(dict[str, Any], ext.deserialize_constructor(peer))
+        ids = [{"_": "inputMessageID", "id": message_id}]
+        if decoded.get("_") == "inputPeerChannel":
+            res = await self.mt_req("channels.getMessages", channel=dict(decoded, _="inputChannel"), id=ids)
+        else:
+            res = await self.mt_req("messages.getMessages", id=ids)
+        if res.get("ok") is False:
+            return res
+        payload: object = res.get("result", res)
+        messages = cast(dict[str, object], payload).get("messages") if isinstance(payload, dict) else None
+        answers: list[object] | None = None
+        if isinstance(messages, list):
+            for row in cast(list[object], messages):
+                if not isinstance(row, dict):
+                    continue
+                message = cast(dict[str, object], row)
+                if message.get("id") != message_id:
+                    continue
+                media_obj = message.get("media")
+                if not isinstance(media_obj, dict):
+                    break
+                media = cast(dict[str, object], media_obj)
+                if media.get("_") != "messageMediaPoll":
+                    break
+                poll = media.get("poll")
+                if isinstance(poll, dict):
+                    values = cast(dict[str, object], poll).get("answers")
+                    if isinstance(values, list):
+                        answers = cast(list[object], values)
+                break
+        if answers is None:
+            raise ValueError("the specified message does not contain a poll")
+        resolved: list[bytes] = []
+        for option in choices:
+            if isinstance(option, bytes):
+                resolved.append(option)
+                continue
+            if option >= len(answers):
+                raise ValueError(f"poll option index {option} is out of range for {len(answers)} answers")
+            answer = answers[option]
+            option_id = cast(dict[str, object], answer).get("option") if isinstance(answer, dict) else None
+            if not isinstance(option_id, bytes):
+                raise ValueError(f"poll answer at index {option} has no byte option ID")
+            resolved.append(option_id)
+        return await self.mt_req("messages.sendVote", peer=peer, msg_id=message_id, options=resolved)
 
     async def get_forum_topics(self, chat_id: int | str, *, query: str | None = None, limit: int = 100, offset_topic: int = 0, via: str | None = None) -> Any:
         transport = self.via(chat_id, via)
@@ -1462,6 +1636,25 @@ class AppCore(ClientMedia):
             return users[0]
         return res
 
+    async def _mt_moderation_peer(self, target: int | str) -> dict[str, Any]:
+        if self.mt is None:
+            raise RuntimeError("mt net is not configured")
+        from goygram import ext
+        peer = cast(dict[str, Any], ext.deserialize_constructor(await self.mt.resolve_peer(target)))
+        if peer.get("_") not in {"inputPeerChat", "inputPeerChannel"}:
+            raise ValueError("expected a basic group, supergroup, or channel peer")
+        return peer
+
+    async def _mt_remove_basic_member(self, peer: dict[str, Any], user_id: int | str) -> Any:
+        user = await self._typed_peer(self.raw_chat(user_id), "user")
+        return await self.mt_req("messages.deleteChatUser", chat_id=peer["chat_id"], user_id=user)
+
+    async def _mt_edit_member_banned(self, peer: dict[str, Any], user_id: int | str, rights: dict[str, Any]) -> dict[str, Any]:
+        if self.mt is None:
+            raise RuntimeError("mt net is not configured")
+        participant = await self.mt.resolve_peer(self.raw_chat(user_id))
+        return await self.mt_req("channels.editBanned", channel=dict(peer, _="inputChannel"), participant=participant, banned_rights=rights)
+
     async def ban_member(self, chat_id: int | str, user_id: int | str, *, until: int | None = None, via: str | None = None) -> Any:
         transport = self.via(chat_id, via)
         target = self.raw_chat(chat_id)
@@ -1470,30 +1663,42 @@ class AppCore(ClientMedia):
             if until is not None:
                 data["until_date"] = until
             return await self.bot_req("banChatMember", **data)
-        if self.mt is None:
-            raise RuntimeError("mt net is not configured")
-        peer = await self._typed_peer(target, "channel")
-        uid = self.raw_chat(user_id)
-        uper = await self.mt.resolve_peer(uid)
-        data = {"channel": peer, "participant": uper}
-        if until is not None:
-            data["until_date"] = int(until)
-        return await self.mt_req("channels.editBanned", banned_rights={"_": "chatBannedRights", "until_date": int(until or 0), "view_messages": True}, **data)
+        peer = await self._mt_moderation_peer(target)
+        if peer["_"] == "inputPeerChat":
+            if until:
+                raise NotImplementedError("Timed bans are not supported in a basic group; only removal is available")
+            return await self._mt_remove_basic_member(peer, user_id)
+        return await self._mt_edit_member_banned(peer, user_id, {
+            "_": "chatBannedRights", "until_date": int(until or 0), "view_messages": True,
+        })
 
     async def unban_member(self, chat_id: int | str, user_id: int | str, *, via: str | None = None) -> Any:
         transport = self.via(chat_id, via)
         target = self.raw_chat(chat_id)
         if transport == "bot":
             return await self.bot_req("unbanChatMember", chat_id=target, user_id=self.raw_chat(user_id), only_if_banned=True)
-        if self.mt is None:
-            raise RuntimeError("mt net is not configured")
-        peer = await self._typed_peer(target, "channel")
-        uper = await self.mt.resolve_peer(self.raw_chat(user_id))
-        return await self.mt_req("channels.editBanned", channel=peer, participant=uper, banned_rights={"_": "chatBannedRights", "until_date": 0, "view_messages": False})
+        peer = await self._mt_moderation_peer(target)
+        if peer["_"] == "inputPeerChat":
+            raise NotImplementedError("There is no separate unban operation for a basic group")
+        return await self._mt_edit_member_banned(peer, user_id, {
+            "_": "chatBannedRights", "until_date": 0, "view_messages": False,
+        })
 
     async def kick_member(self, chat_id: int | str, user_id: int | str, *, via: str | None = None) -> Any:
-        await self.ban_member(chat_id, user_id, via=via)
-        return await self.unban_member(chat_id, user_id, via=via)
+        if self.via(chat_id, via) == "bot":
+            await self.ban_member(chat_id, user_id, via=via)
+            return await self.unban_member(chat_id, user_id, via=via)
+        peer = await self._mt_moderation_peer(self.raw_chat(chat_id))
+        if peer["_"] == "inputPeerChat":
+            return await self._mt_remove_basic_member(peer, user_id)
+        result = await self._mt_edit_member_banned(peer, user_id, {
+            "_": "chatBannedRights", "until_date": 0, "view_messages": True,
+        })
+        if result.get("ok") is False:
+            return result
+        return await self._mt_edit_member_banned(peer, user_id, {
+            "_": "chatBannedRights", "until_date": 0, "view_messages": False,
+        })
 
     async def promote_member(self, chat_id: int | str, user_id: int | str, *, rights: dict[str, bool] | None = None, title: str | None = None, via: str | None = None) -> Any:
         transport = self.via(chat_id, via)
@@ -1626,14 +1831,13 @@ class AppCore(ClientMedia):
             if until is not None:
                 data["until_date"] = until
             return await self.bot_req("restrictChatMember", **data)
-        if self.mt is None:
-            raise RuntimeError("mt net is not configured")
-        peer = await self._typed_peer(target, "channel")
-        uper = await self.mt.resolve_peer(self.raw_chat(user_id))
+        peer = await self._mt_moderation_peer(target)
+        if peer["_"] == "inputPeerChat":
+            raise NotImplementedError("Per-member restrictions are not supported in a basic group")
         banned = {"_": "chatBannedRights", "until_date": int(until or 0)}
         for k, v in r.items():
             banned[k] = bool(v)
-        return await self.mt_req("channels.editBanned", channel=peer, participant=uper, banned_rights=banned)
+        return await self._mt_edit_member_banned(peer, user_id, banned)
 
     async def demote_member(self, chat_id: int | str, user_id: int | str, *, via: str | None = None) -> Any:
         transport = self.via(chat_id, via)
@@ -1870,16 +2074,25 @@ class AppCore(ClientMedia):
 
     async def close(self) -> None:
         self.stop_ev.set()
+        self._entity_cache_closing = True
+        if self._entity_cache_timer is not None:
+            self._entity_cache_timer.cancel()
+            self._entity_cache_timer = None
         try:
-            self._entity_cache_flush(final=True)
-        except Exception:
-            pass
-        await self.disp.close()
-        await self.fsm.stop()
-        if self.bot:
-            await self.bot.close()
-        if self.mt:
-            await self.mt.close()
+            await self.disp.close()
+            await self.fsm.stop()
+            if self.bot:
+                await self.bot.close()
+            if self.mt:
+                await self.mt.close()
+        finally:
+            flush = asyncio.create_task(self._entity_cache_flush(final=True))
+            cancelled = await _await_entity_io(flush)
+            try:
+                flush.result()
+            finally:
+                if cancelled:
+                    raise asyncio.CancelledError
 
     async def run(self) -> None:
         self.log.info("Starting GoyGram core.")

@@ -97,7 +97,7 @@ If your Bot API connection is direct and does not use environment proxies or `.n
 
 Use `dev_validate=True` in local Bot API development to catch misspelled arguments and basic type errors before sending a request. It is off by default. Methods not in the bundled parameter table still dispatch dynamically. Known RPCs have editor signatures for both arguments and results; type hints never validate or convert the runtime response.
 
-Use `offline_schema=True` for an MTProto client that must not fetch TL schemas. Start once online or provision `api.tl`, `mtproto.tl`, and `schema.layer` in `~/.goygram/cache` beforehand. The option does not disable the connection to Telegram. The native codec is shared by clients in the same process; use the flag for all MTProto clients there if none should start a schema updater. Online refresh checks the TL declarations used by core operations before activating a new layer.
+Use `offline_schema=True` for an MTProto client that must not fetch TL schemas. Start once online or provision `api.tl`, `mtproto.tl`, and `schema.layer` in `~/.goygram/cache` beforehand. The option does not disable the connection to Telegram. The native codec is shared by clients in the same process; use the flag for all MTProto clients there if none should start a schema updater. Online refresh checks the TL declarations used by core operations before activating a new layer. Constructing an MTProto app can load its initial schema and vault synchronously. If you are already in an event loop, use `await asyncio.to_thread(GoyGram, ...)` for construction.
 
 ### Key features
 
@@ -108,7 +108,7 @@ Use `offline_schema=True` for an MTProto client that must not fetch TL schemas. 
 - **One event object**: `MsgObj`, `CbObj`, `PollObj`, `MemberObj` and `InlineObj` are aliases of a single dynamic `Obj`. Fields are read on demand, so you only pay for the ones you touch.
 - **Sessions in one place**: a `Session` is your in-memory state, the `.vault` file and a portable encrypted string at once. No separate MemorySession, StringSession and SQLiteSession classes to keep in sync.
 - **Encrypted session vault**: use `GOYGRAM_VAULT_KEY` for a separate secret. See the vault setup below before migrating an existing session.
-- **Light**: `aiohttp`, `rich` and `qrcode`. That is the whole dependency list.
+- **Light**: `aiohttp` is the only required dependency. Install `goygram[login]` for styled terminal prompts and QR display.
 - **Opt-in middleware**: register `@app.middleware` to wrap updates; an app with no middleware uses the unchanged dispatcher.
 - **Concurrent dispatch**: the default is serial. Set `dispatch_workers=4` to let separate chats make progress independently while still processing each chat in order. Control the pending limit with `dispatch_max_pending` and the ingress queue with `bus_max`.
 - **Persistent state and screens**: plug in point-based async storage or use the included SQLite WAL backend. State filters share one read per update until the state is changed. Import `goygram.ui` to render persistent screens on either transport; no extra package is required.

@@ -21,6 +21,33 @@ if TYPE_CHECKING:
 _Data = dict[str, Any]
 _Action = tuple[str, str, Any]
 _Button = tuple[str, _Action]
+_CAS = Callable[[StateKey, StateItem | None, StateItem | None], Awaitable[bool]]
+_LEASE_SECONDS = 60.0
+_HISTORY_LIMIT = 32
+
+
+class _FlowBusy(RuntimeError):
+    pass
+
+
+@dataclass(slots=True)
+class _Lease:
+    pending: StateItem
+    previous: StateItem | None
+    stop: asyncio.Event
+
+    async def renew(self, cas: _CAS, key: StateKey) -> None:
+        while not self.stop.is_set():
+            try:
+                await asyncio.wait_for(self.stop.wait(), _LEASE_SECONDS / 3)
+                return
+            except TimeoutError:
+                deadline = time.time() + _LEASE_SECONDS
+                updated = StateItem(self.pending.state, {**self.pending.data, "_deadline": deadline},
+                                    max(self.pending.expiry, deadline))
+                if not await cas(key, self.pending, updated):
+                    raise _FlowBusy("screen update lease was lost")
+                self.pending = updated
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,6 +165,8 @@ class Flow:
                 self.storage = cast(_Namespace, namespace)(f"flow:{name}")
         else:
             self.storage = storage
+        cas = getattr(self.storage, "compare_and_swap", None)
+        self._cas = cast(_CAS, cas) if callable(cas) else None
         self.screens = dict(screens)
         self._has_input = any(screen.input is not None for screen in screens.values())
         self.ttl = ttl
@@ -164,13 +193,28 @@ class Flow:
             self._locks[key] = lock
         return lock
 
-    async def _load(self, key: StateKey) -> _Data | None:
+    async def _load(self, key: StateKey) -> tuple[StateItem | None, StateItem | None]:
         item = await self.storage.get(key)
-        if item is None or item.expiry <= time.time():
-            return None
+        now = time.time()
+        if item is None or item.expiry <= now:
+            return None, None
         if item.state != self._prefix:
             raise ValueError("this flow needs storage isolated from other flows and FSM states")
-        return item.data
+        if self._cas is None or "_claim" not in item.data:
+            return item, item
+        if item.data["_deadline"] > now:
+            raise _FlowBusy("another worker is updating this screen")
+        previous = item.data["_previous"]
+        if previous is not None and previous["expiry"] > now:
+            return item, StateItem(self._prefix, previous["data"], previous["expiry"])
+        return item, None
+
+    def _stack(self, window: _Data) -> list[str]:
+        raw = window.get("stack")
+        if not isinstance(raw, (list, tuple)):
+            return []
+        names = [name for name in cast(Sequence[object], raw) if isinstance(name, str) and name in self.screens]
+        return _recent_history(names)
 
     async def _render(self, window: _Data) -> tuple[str, KbdBuilder, list[_Action]]:
         stack = cast(list[str], window["stack"])
@@ -195,9 +239,6 @@ class Flow:
             keyboard.row()
         value = screen.text(data.copy()) if callable(screen.text) else screen.text
         return (await value if isawaitable(value) else value), keyboard, actions
-
-    async def _save(self, key: StateKey, window: _Data) -> None:
-        await self.storage.set(key, StateItem(self._prefix, window, time.time() + self.ttl))
 
     async def _edit(
         self, chat_id: int, message_id: int, text: str, transport: str, keyboard: KbdBuilder
@@ -273,33 +314,83 @@ class Flow:
             from goygram.logging import get_logger
             get_logger("goygram.ui").warning("Could not remove the replaced screen message %s", message_id)
 
-    async def _apply(self, key: StateKey, window: _Data, current: _Data | None) -> int:
+    async def _apply(
+        self, key: StateKey, window: _Data, physical: StateItem | None, previous: StateItem | None,
+    ) -> int:
         text, keyboard, actions = await self._render(window)
         stack = cast(list[str], window["stack"])
         screen = self.screens[stack[-1]]
         media = screen.media
         transport = cast(str, window["transport"])
+        current = previous.data if previous is not None else None
         prior_id = int(current["message"]) if current is not None else None
         replace = current is not None and current.get("media") is not None and media is None
-        if prior_id is None or replace:
-            message_id = await self._send(key, text, transport, keyboard, media)
-        else:
-            message_id = prior_id
-            if media is not None:
-                await self._edit_media(key[0], message_id, text, transport, keyboard, media)
-            elif actions or current is not None and (current["actions"] or text != current.get("text")):
-                await self._edit(key[0], message_id, text, transport, keyboard)
-        window.update(message=message_id, text=text, actions=actions, media=_kind(media) if media is not None else None,
-                      input=[screen.input.key, screen.input.next_screen] if screen.input is not None else None)
+        cas = self._cas
+        lease: _Lease | None = None
+        heartbeat: asyncio.Task[None] | None = None
+        if cas is not None:
+            deadline = time.time() + _LEASE_SECONDS
+            undo = {"data": previous.data, "expiry": previous.expiry} if previous is not None else None
+            pending = StateItem(self._prefix, {"_claim": window["revision"], "_deadline": deadline, "_previous": undo},
+                                max(deadline, previous.expiry if previous is not None else deadline))
+            acquisition = asyncio.ensure_future(cas(key, physical, pending))
+            try:
+                acquired = await asyncio.shield(acquisition)
+            except asyncio.CancelledError:
+                if (await asyncio.gather(acquisition, return_exceptions=True))[0] is True:
+                    await self._rollback(cas, key, pending, previous)
+                raise
+            if not acquired:
+                raise _FlowBusy("another worker has changed this screen")
+            lease = _Lease(pending, previous, asyncio.Event())
+            heartbeat = asyncio.create_task(lease.renew(cas, key))
+        message_id: int | None = None
+        commitment: asyncio.Future[bool] | None = None
         try:
-            await self._save(key, window)
-        except Exception:
-            if message_id != prior_id:
+            if prior_id is None or replace:
+                message_id = await self._send(key, text, transport, keyboard, media)
+            else:
+                message_id = prior_id
+                if media is not None:
+                    await self._edit_media(key[0], message_id, text, transport, keyboard, media)
+                elif actions or current is not None and (current["actions"] or text != current.get("text")):
+                    await self._edit(key[0], message_id, text, transport, keyboard)
+            window.update(message=message_id, text=text, actions=actions,
+                          media=_kind(media) if media is not None else None,
+                          input=[screen.input.key, screen.input.next_screen] if screen.input is not None else None)
+            item = StateItem(self._prefix, window, time.time() + self.ttl)
+            if lease is not None and heartbeat is not None and cas is not None:
+                lease.stop.set()
+                await asyncio.shield(heartbeat)
+                commitment = asyncio.ensure_future(cas(key, lease.pending, item))
+                if not await asyncio.shield(commitment):
+                    raise _FlowBusy("screen update lease was lost")
+            else:
+                await self.storage.set(key, item)
+        except BaseException:
+            committed = commitment is not None and (await asyncio.gather(commitment, return_exceptions=True))[0] is True
+            if lease is not None and heartbeat is not None and cas is not None:
+                lease.stop.set()
+                await asyncio.gather(heartbeat, return_exceptions=True)
+                if not committed:
+                    await self._rollback(cas, key, lease.pending, lease.previous)
+            if not committed and message_id is not None and message_id != prior_id:
                 await self._remove(key[0], message_id, transport)
+            if committed and replace and prior_id is not None:
+                await self._remove(key[0], prior_id, transport)
             raise
         if replace and prior_id is not None:
             await self._remove(key[0], prior_id, transport)
         return message_id
+
+    async def _rollback(
+        self, cas: _CAS, key: StateKey, pending: StateItem, previous: StateItem | None,
+    ) -> None:
+        try:
+            await cas(key, pending, previous)
+        except Exception:
+            from goygram.logging import get_logger
+            get_logger("goygram.ui").warning("Could not release the screen update lease", exc_info=True)
 
     async def show(
         self, chat_id: int, user_id: int, screen: str,
@@ -309,7 +400,8 @@ class Flow:
             raise KeyError(screen)
         key = (chat_id, user_id)
         async with self._lock(key):
-            current = await self._load(key)
+            physical, previous = await self._load(key)
+            current = previous.data if previous is not None else None
             if current is None:
                 transport = self.app.via(chat_id, via)
                 stack: list[str] = [screen]
@@ -318,38 +410,49 @@ class Flow:
                 transport = cast(str, current["transport"])
                 if via is not None and self.app.via(chat_id, via) != transport:
                     raise ValueError("cannot change an existing window's transport")
-                stack = list(cast(list[str], current["stack"]))
-                if stack[-1] != screen:
-                    stack.append(screen)
+                stack = self._stack(current)
+                if not stack or stack[-1] != screen:
+                    stack = _recent_history([*stack, screen])
                 merged = {**current["data"], **(data or {})}
             window: _Data = {"transport": transport, "stack": stack, "data": merged,
-                             "revision": secrets.token_urlsafe(12)}
-            return await self._apply(key, window, current)
+                             "revision": secrets.token_urlsafe(12),
+                             "input_msg_id": current.get("input_msg_id", 0) if current is not None else 0}
+            return await self._apply(key, window, physical, previous)
 
     async def _dispatch_text(self, event: Obj) -> bool:
         if (not self._has_input or event.is_me or not event.text.strip() or event.reply_to_msg_id is None
-                or event.chat_id is None or event.from_id is None):
+                or event.chat_id is None or event.from_id is None or event.msg_id is None):
             return False
         try:
             key = (int(event.chat_id), int(event.from_id))
+            event_message = int(event.msg_id)
         except (TypeError, ValueError):
             return False
         async with self._lock(key):
-            current = await self._load(key)
+            try:
+                physical, previous = await self._load(key)
+            except _FlowBusy:
+                return False
+            current = previous.data if previous is not None else None
             if current is None or current["transport"] != event.src or current["message"] != event.reply_to_msg_id:
                 return False
             configured = current.get("input")
-            if configured is None:
+            if configured is None or event_message <= current.get("input_msg_id", 0):
                 return False
             name, target = cast(tuple[str, str | None], configured)
-            stack = list(cast(list[str], current["stack"]))
+            stack = self._stack(current)
+            if not stack:
+                return False
             if target is not None and target != stack[-1]:
-                stack.append(target)
+                stack = _recent_history([*stack, target])
             if stack[-1] not in self.screens:
                 return False
             window = {**current, "stack": stack, "data": {**current["data"], name: event.text},
-                      "revision": secrets.token_urlsafe(12)}
-            await self._apply(key, window, current)
+                      "revision": secrets.token_urlsafe(12), "input_msg_id": event_message}
+            try:
+                await self._apply(key, window, physical, previous)
+            except _FlowBusy:
+                return False
         return True
 
     async def dispatch(self, event: Obj) -> bool:
@@ -369,7 +472,11 @@ class Flow:
         except (TypeError, ValueError):
             return False
         async with self._lock(key):
-            current = await self._load(key)
+            try:
+                physical, previous = await self._load(key)
+            except _FlowBusy:
+                return False
+            current = previous.data if previous is not None else None
             if current is None or current["revision"] != revision or current["transport"] != event.src:
                 return False
             message_id = int(current["message"])
@@ -380,22 +487,37 @@ class Flow:
             if offset >= len(actions):
                 return False
             action, name, value = actions[offset]
-            stack = list(cast(list[str], current["stack"]))
+            stack = self._stack(current)
+            if not stack:
+                return False
             data = dict(cast(dict[str, Any], current["data"]))
             if action == "back":
+                if len(stack) <= 1:
+                    return False
                 stack.pop()
             elif action == "open":
                 if name not in self.screens:
                     return False
-                stack.append(name)
-            else:
+                if name == stack[-1]:
+                    return False
+                stack = _recent_history([*stack, name])
+            elif action == "set":
                 data[name] = value
+            else:
+                return False
             window = {**current, "stack": stack, "data": data, "revision": secrets.token_urlsafe(12)}
             if stack[-1] not in self.screens:
                 return False
-            await self._apply(key, window, current)
+            try:
+                await self._apply(key, window, physical, previous)
+            except _FlowBusy:
+                return False
         await event.answer()
         return True
+
+
+def _recent_history(stack: list[str]) -> list[str]:
+    return stack if len(stack) <= _HISTORY_LIMIT else [stack[0], *stack[-(_HISTORY_LIMIT - 1):]]
 
 
 def _kind(media: Photo | Document) -> Literal["photo", "document"]:

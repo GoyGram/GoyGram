@@ -25,47 +25,43 @@ def get_dynamic_dc_config(timeout: int = 6) -> dict[int, list[DcEndpoint]]:
 
 
 def pick_dc_endpoint(dc_map: dict[int, list[DcEndpoint]], preferred_dc: int | None = None) -> DcEndpoint:
-    if preferred_dc is not None and preferred_dc in dc_map and dc_map[preferred_dc]:
-        return dc_map[preferred_dc][0]
-    if 0 in dc_map and dc_map[0]:
-        return dc_map[0][0]
-    for dc_id in (4, 2, 1, 5, 3):
-        if dc_id in dc_map and dc_map[dc_id]:
-            return dc_map[dc_id][0]
+    order = (0, 4, 2, 1, 5, 3, *dc_map)
+    if preferred_dc is not None:
+        order = (preferred_dc, *order)
+    for dc_id in dict.fromkeys(order):
+        if endpoints := dc_map.get(dc_id):
+            return endpoints[0]
     raise RuntimeError("No available endpoint in DC map")
 
 
 def probe_dc_endpoint(endpoint: DcEndpoint, timeout: float = 2.0) -> bool:
-    # ponytail: sync TCP probe; good enough for a one-shot login-time health check,
-    # upgrade to async if it ever runs in a hot path
-    import socket as _socket
-    s = _socket.socket()
-    s.settimeout(timeout)
+    import socket
+
     try:
-        s.connect((endpoint.host, endpoint.port))
-        return True
+        with socket.create_connection((endpoint.host, endpoint.port), timeout=timeout):
+            return True
     except OSError:
         return False
-    finally:
-        s.close()
 
 
 def pick_reachable_dc(dc_map: dict[int, list[DcEndpoint]], preferred_dc: int | None = None) -> DcEndpoint:
-    # Some Telegram edge frontends answer SYN with a SYN-ACK whose echoed TCP timestamp
-    # is lower than the client's own TS; Linux PAWS then silently drops it and every
-    # connect times out. Probe a few endpoints and return the first that completes a
-    # TCP handshake instead of hard-failing on the preferred one.
-    order: list[int] = []
-    if preferred_dc is not None and preferred_dc in dc_map and dc_map[preferred_dc]:
-        order.append(preferred_dc)
-    order += [dc for dc in (4, 2, 1, 5, 3) if dc not in order]
-    for dc_id in order:
-        endpoints = dc_map.get(dc_id) or []
-        for ep in endpoints:
-            if probe_dc_endpoint(ep):
-                return ep
-    return dc_map[preferred_dc or 4][0] if (preferred_dc or 4) in dc_map else dc_map[4][0]
-
+    order = (4, 2, 1, 5, 3, 0, *dc_map)
+    if preferred_dc is not None:
+        order = (preferred_dc, *order)
+    seen: set[DcEndpoint] = set()
+    fallback: DcEndpoint | None = None
+    for dc_id in dict.fromkeys(order):
+        for endpoint in dc_map.get(dc_id, ()):
+            if endpoint in seen:
+                continue
+            seen.add(endpoint)
+            if fallback is None:
+                fallback = endpoint
+            if probe_dc_endpoint(endpoint):
+                return endpoint
+    if fallback is None:
+        raise RuntimeError("No available endpoint in DC map")
+    return fallback
 
 
 async def pick_reachable_dc_async(

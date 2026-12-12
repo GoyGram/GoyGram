@@ -3,136 +3,103 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from goygram.protocol.tl_core import VECTOR_ID, Reader
+
 log = logging.getLogger("goygram.mtproto")
 
+_MAX_TL_SKIP_DEPTH = 64
+_MAX_TL_VECTOR_ITEMS = 1_000_000
+_USER_EMPTY = 0xD3BC4B7A
+_USER_FLAGS2 = frozenset((0x020B1422, 0xB1B8CC83, 0x8F97C628, 0x31774388))
+_USER_LEGACY = frozenset((0x5C0D0A2A, 0xD8576E2A, 0x07FE4AB4, 0x2E13F2C3, 0xEBE8E785))
+_USER_TEXT_FIELDS = ("first_name", "last_name", "username", "phone")
 
-def tl_bytes_at(b:bytes, p:int)->tuple[bytes,int]:
-    n0 = b[p]
-    p += 1
-    if n0 == 254:
-        n = int.from_bytes(b[p:p+3], "little")
-        p += 3
-        head = 4
+
+def tl_bytes_at(b: bytes, p: int) -> tuple[bytes, int]:
+    reader = Reader(b)
+    reader.p = p
+    value = reader.tl_bytes()
+    return value, reader.p
+
+
+def _skip_object(reader: Reader, remaining: int) -> None:
+    if remaining <= 0:
+        raise ValueError("TL object nesting limit exceeded")
+    cid = reader.u32()
+    if cid == VECTOR_ID:
+        count = reader.i32()
+        if not 0 <= count <= min(_MAX_TL_VECTOR_ITEMS, (len(reader.b) - reader.p) // 4):
+            raise ValueError("invalid TL vector count")
+        for _ in range(count):
+            _skip_object(reader, remaining - 1)
+    elif cid in (0x997275B5, 0xBC799737):
+        return
+    elif cid == 0x2144CA19:
+        reader.i32()
+        reader.tl_bytes()
+    elif cid == _USER_EMPTY:
+        reader.i64()
     else:
-        n = n0
-        head = 1
-    d = b[p:p+n]
-    p += n
-    pad = (4 - ((head + n) % 4)) % 4
-    p += pad
-    return d, p
+        raise ValueError("cannot skip unsupported TL object")
 
 
-def skip_tl_object(b:bytes, p:int)->int:
-    if p + 4 > len(b):
+def skip_tl_object(b: bytes, p: int) -> int:
+    reader = Reader(b)
+    reader.p = p
+    try:
+        _skip_object(reader, _MAX_TL_SKIP_DEPTH)
+    except ValueError:
         return len(b)
-    cid = int.from_bytes(b[p:p+4], "little")
-    p += 4
-    if cid == 0x1cb5c415:
-        if p + 4 > len(b):
-            return len(b)
-        cnt = int.from_bytes(b[p:p+4], "little", signed=True)
-        p += 4
-        for _ in range(max(cnt, 0)):
-            p = skip_tl_object(b, p)
-        return p
-    if cid in {0x997275b5, 0xbc799737}:
-        return p
-    if cid == 0x2144ca19:
-        p += 4
-        _, p = tl_bytes_at(b, p)
-        return p
-    if cid in {0x31774388, 0xd3bc4b7a, 0x44747e9a}:
-        flags = int.from_bytes(b[p:p+4], "little", signed=True); p += 4
-        p += 8
-        _, p = tl_bytes_at(b, p)
-        _, p = tl_bytes_at(b, p)
-        if flags & (1 << 1):
-            _, p = tl_bytes_at(b, p)
-        if flags & (1 << 4):
-            _, p = tl_bytes_at(b, p)
-        _, p = tl_bytes_at(b, p)
-        if flags & (1 << 0):
-            p += 4
-        _, p = tl_bytes_at(b, p)
-        _, p = tl_bytes_at(b, p)
-        _, p = tl_bytes_at(b, p)
-        p += 4
-        if flags & (1 << 2):
-            p += 4
-        if flags & (1 << 3):
-            p += 4
-        if flags & (1 << 5):
-            p += 4
-        if flags & (1 << 6):
-            p += 4
-        return p
-    return len(b)
+    return reader.p
 
 
-def parse_user_obj(b:bytes)->dict[str,Any]|None:
-    if len(b) < 12:
+def parse_user_obj(b: bytes) -> dict[str, Any] | None:
+    if len(b) < 4:
         return None
     cid = int.from_bytes(b[:4], "little")
-
-    if cid in {0x020b1422, 0xb1b8cc83, 0x8f97c628, 0x5c0d0a2a, 0xd8576e2a, 0x7fe4ab4, 0x2e13f2c3, 0xebe8e785, 0x31774388, 0xd3bc4b7a}:
+    if cid == _USER_EMPTY or cid in _USER_FLAGS2 or cid in _USER_LEGACY:
         return parse_user_obj_v4(b, cid)
     log.warning("Unsupported user constructor 0x%08x, raw_length=%s", cid, len(b))
     return None
 
 
-def parse_user_obj_v4(b:bytes, cid:int)->dict[str,Any]|None:
-    def _try_parse(with_flags2:bool)->dict[str,Any]|None:
+def _parse_user_prefix(b: bytes, cid: int, *, with_flags2: bool, known_layout: bool) -> dict[str, Any]:
+    reader = Reader(b)
+    if reader.u32() != cid:
+        raise ValueError("unexpected user constructor")
+    if cid == _USER_EMPTY:
+        user_id = reader.i64()
+        if user_id <= 0:
+            raise ValueError("invalid user id")
+        return {"id": user_id}
+    flags = reader.u32()
+    if with_flags2:
+        reader.u32()
+    user_id = reader.i64()
+    if user_id <= 0 or (not known_layout and user_id > 10**12):
+        raise ValueError("invalid user id")
+    out: dict[str, Any] = {"id": user_id}
+    if flags & 1:
+        out["access_hash"] = reader.i64()
+    for bit, name in enumerate(_USER_TEXT_FIELDS, start=1):
+        if flags & (1 << bit):
+            text = reader.tl_bytes().decode("utf-8", errors="ignore")
+            if text:
+                out[name] = text
+    return out
+
+
+def parse_user_obj_v4(b: bytes, cid: int) -> dict[str, Any] | None:
+    if cid == _USER_EMPTY or cid in _USER_FLAGS2:
         try:
-            p = 4
-            if with_flags2:
-                flags = int.from_bytes(b[p:p+4], "little", signed=True); p += 4
-                _flags2 = int.from_bytes(b[p:p+4], "little", signed=True); p += 4
-            else:
-                flags = int.from_bytes(b[p:p+4], "little", signed=True); p += 4
-            user_id = int.from_bytes(b[p:p+8], "little", signed=False); p += 8
-            if user_id == 0 or user_id > 10**12:
-                return None
-            access_hash = None
-            if flags & (1 << 0):
-                access_hash = int.from_bytes(b[p:p+8], "little", signed=True); p += 8
-            first_name = None
-            if flags & (1 << 1):
-                raw, p = tl_bytes_at(b, p)
-                first_name = raw.decode("utf-8", errors="ignore")
-            last_name = None
-            if flags & (1 << 2):
-                raw, p = tl_bytes_at(b, p)
-                last_name = raw.decode("utf-8", errors="ignore")
-            username = None
-            if flags & (1 << 3) or flags & (1 << 6):
-                raw, p = tl_bytes_at(b, p)
-                username = raw.decode("utf-8", errors="ignore")
-            phone = None
-            if flags & (1 << 4):
-                raw, p = tl_bytes_at(b, p)
-                phone = raw.decode("utf-8", errors="ignore")
-            out: dict[str, Any] = {"id": user_id}
-            if access_hash is not None:
-                out["access_hash"] = access_hash
-            if first_name:
-                out["first_name"] = first_name
-            if last_name:
-                out["last_name"] = last_name
-            if username:
-                out["username"] = username
-            if phone:
-                out["phone"] = phone
-            return out
-        except Exception:
-            return None
-    try:
-        result = _try_parse(True)
-        if result is None:
-            result = _try_parse(False)
-        if result is None:
-            log.warning("User parse: both modes failed for cid=0x%08x, raw_length=%s", cid, len(b))
-        return result
-    except Exception:
-        log.warning("User parse exception for cid=0x%08x, raw_length=%s", cid, len(b))
-        return None
+            return _parse_user_prefix(b, cid, with_flags2=cid in _USER_FLAGS2, known_layout=True)
+        except ValueError:
+            pass
+    elif cid in _USER_LEGACY:
+        for with_flags2 in (True, False):
+            try:
+                return _parse_user_prefix(b, cid, with_flags2=with_flags2, known_layout=False)
+            except ValueError:
+                continue
+    log.warning("User parse failed for cid=0x%08x, raw_length=%s", cid, len(b))
+    return None

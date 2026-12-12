@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Protocol, cast
 
 from goygram.errors import FileReferenceExpiredError
+from goygram.transports._async_files import atomic_output, disk_call, open_input_path
 
 
 class _Call(Protocol):
@@ -31,18 +32,28 @@ async def upload_file(
     validate_upload_part_size(part_size)
     if not 1 <= concurrency <= 16:
         raise ValueError("concurrency must be between 1 and 16")
-    close_source = False
     if isinstance(source, (str, os.PathLike)):
         path = Path(os.fsdecode(cast("str | os.PathLike[str] | os.PathLike[bytes]", source)))
-        handle = path.open("rb")
-        file_name = file_name or path.name
-        close_source = True
-    elif isinstance(source, (bytes, bytearray, memoryview)):
-        handle = io.BytesIO(bytes(cast(Sequence[int], source)))
-        close_source = True
-    else:
-        handle = source
-    file_name = file_name or "file"
+        async with open_input_path(path) as handle:
+            return await _upload_from_handle(call, read_upload_part, handle, file_name or path.name, part_size, progress, concurrency)
+    if isinstance(source, (bytes, bytearray, memoryview)):
+        with io.BytesIO(bytes(cast(Sequence[int], source))) as handle:
+            return await _upload_from_handle(call, read_upload_part, handle, file_name or "file", part_size, progress, concurrency)
+    return await _upload_from_handle(call, read_upload_part, source, file_name or "file", part_size, progress, concurrency)
+
+
+def remaining_size(handle: Any) -> int | None:
+    if not getattr(handle, "seekable", lambda: False)():
+        return None
+    current = handle.tell()
+    try:
+        return int(handle.seek(0, os.SEEK_END) - current)
+    finally:
+        handle.seek(current)
+
+
+async def _upload_from_handle(call: _Call, read_upload_part: Callable[[Any, int], bytes], handle: Any, file_name: str, part_size: int, progress: Any, concurrency: int) -> dict[str, Any]:
+    in_memory = type(handle) is io.BytesIO
     file_id = secrets.randbits(63)
     parts = 0
     sent = 0
@@ -81,12 +92,7 @@ async def upload_file(
             task = completed.get_nowait()
 
     try:
-        if getattr(handle, "seekable", lambda: False)():
-            current = handle.tell()
-            try:
-                total_size = int(handle.seek(0, os.SEEK_END) - current)
-            finally:
-                handle.seek(current)
+        total_size = remaining_size(handle) if in_memory else await disk_call(remaining_size, handle)
         if total_size is not None and total_size <= 0:
             raise ValueError("cannot upload an empty file")
         big = total_size is None or total_size > 10 * 1024 * 1024
@@ -94,7 +100,7 @@ async def upload_file(
         while True:
             if len(pending) >= concurrency:
                 await collect_ready()
-            chunk = read_upload_part(handle, part_size)
+            chunk = read_upload_part(handle, part_size) if in_memory else await disk_call(read_upload_part, handle, part_size)
             if not chunk and not parts:
                 raise ValueError("cannot upload an empty file")
             total_read += len(chunk)
@@ -128,8 +134,6 @@ async def upload_file(
             for task in pending:
                 task.cancel()
             await asyncio.gather(*pending, return_exceptions=True)
-        if close_source:
-            handle.close()
     return {"id": file_id, "parts": parts, "name": file_name, "md5": md5.hexdigest() if not big else "", "big": big}
 
 async def refresh_file_reference(
@@ -175,64 +179,66 @@ async def refresh_file_reference(
         return updated
     raise FileReferenceExpiredError(400, "file reference refresh returned no document")
 
-async def download_file(call: _Call, refresh: Callable[[Any, dict[str, Any]], Awaitable[dict[str, Any]]], location: Any, destination: Any, *, offset: int = 0, limit: int = 524288, progress: Any = None, media_source: Any = None) -> int:
-    if limit < 1024 or limit > 524288 or limit % 1024:
-        raise ValueError("limit must be a multiple of 1024 between 1024 and 524288")
-    close_target = False
-    temp_path: Path | None = None
-    if isinstance(destination, (str, os.PathLike)):
-        from tempfile import NamedTemporaryFile
+_DOWNLOAD_BOUNDARY = 1024 * 1024
 
-        target = Path(os.fsdecode(cast("str | os.PathLike[str] | os.PathLike[bytes]", destination)))
-        target.parent.mkdir(parents=True, exist_ok=True)
-        handle = NamedTemporaryFile(dir=target.parent, delete=False)
-        temp_path = Path(handle.name)
-        close_target = True
-    else:
-        target = None
-        handle = destination
+
+def validate_download_limit(limit: int, name: str = "limit") -> None:
+    if type(limit) is not int or not 1024 <= limit <= _DOWNLOAD_BOUNDARY or limit % 1024:
+        raise ValueError(f"{name} must be a multiple of 1024 between 1024 and 1048576")
+
+
+def download_range(offset: int, limit: int) -> tuple[int, bool]:
+    if type(offset) is not int or offset < 0 or offset % 1024:
+        raise ValueError("file offset must be a nonnegative multiple of 1024")
+    amount = min(limit, _DOWNLOAD_BOUNDARY - offset % _DOWNLOAD_BOUNDARY)
+    precise = bool(offset % 4096 or amount % 4096 or _DOWNLOAD_BOUNDARY % amount)
+    return amount, precise
+
+
+def download_bytes(response: dict[str, Any]) -> bytes:
+    body: dict[str, Any] = cast(dict[str, Any], response.get("result")) if isinstance(response.get("result"), dict) else response
+    if body.get("_") == "upload.fileCdnRedirect":
+        raise RuntimeError("upload.getFile returned an unexpected CDN redirect; CDN was not advertised")
+    payload = body.get("bytes")
+    if isinstance(payload, str):
+        try:
+            payload = bytes.fromhex(payload)
+        except ValueError:
+            payload = None
+    if not isinstance(payload, (bytes, bytearray)):
+        raise RuntimeError("upload.getFile returned no bytes")
+    return bytes(payload)
+
+
+async def download_file(call: _Call, refresh: Callable[[Any, dict[str, Any]], Awaitable[dict[str, Any]]], location: Any, destination: Any, *, offset: int = 0, limit: int = 524288, progress: Any = None, media_source: Any = None) -> int:
+    validate_download_limit(limit)
+    download_range(offset, limit)
     total = 0
     reference_refresh_attempted = False
-    refresh_source = media_source
-    try:
+    async with atomic_output(destination) as output:
         while True:
+            start = offset + total
+            request_limit, precise = download_range(start, limit)
+            params = {"precise": True} if precise else {}
             try:
-                response = await call("upload.getFile", location=location, offset=offset + total, limit=limit)
+                response = await call("upload.getFile", location=location, offset=start, limit=request_limit, **params)
             except FileReferenceExpiredError:
-                if reference_refresh_attempted or refresh_source is None:
+                if reference_refresh_attempted or media_source is None:
                     raise
                 reference_refresh_attempted = True
-                location = await refresh(refresh_source, location)
+                location = await refresh(media_source, location)
                 continue
-            body: dict[str, Any] = cast(dict[str, Any], response.get("result")) if isinstance(response.get("result"), dict) else response
-            payload = body.get("bytes")
-            if isinstance(payload, str):
-                try:
-                    payload = bytes.fromhex(payload)
-                except ValueError:
-                    payload = None
-            if not isinstance(payload, (bytes, bytearray)):
-                raise RuntimeError("upload.getFile returned no bytes")
-            chunk = bytes(payload)
+            chunk = download_bytes(response)
             if not chunk:
                 break
-            handle.write(chunk)
+            if len(chunk) > request_limit:
+                raise RuntimeError("upload.getFile returned more bytes than requested")
+            await output.write(chunk)
             total += len(chunk)
             if progress is not None:
-                if inspect.iscoroutinefunction(progress):
-                    await progress(total, 0)
-                else:
-                    progress(total, 0)
-            if len(chunk) < limit:
+                result = progress(total, 0)
+                if inspect.isawaitable(result):
+                    await result
+            if len(chunk) < request_limit:
                 break
-    except BaseException:
-        if temp_path is not None:
-            temp_path.unlink(missing_ok=True)
-        raise
-    finally:
-        if close_target:
-            handle.close()
-    if temp_path is not None and target is not None:
-        os.chmod(temp_path, 0o600)
-        os.replace(temp_path, target)
     return total

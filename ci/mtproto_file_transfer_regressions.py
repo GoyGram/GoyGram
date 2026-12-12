@@ -31,9 +31,9 @@ class MTProtoFileTransferRegressions(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(list(target.parent.iterdir()), [target])
         refresh.assert_awaited_once_with(origin, old)
         self.assertEqual(rpc.await_args_list, [
-            call("upload.getFile", location=old, offset=1024, limit=1024),
-            call("upload.getFile", location=fresh, offset=1024, limit=1024),
-            call("upload.getFile", location=fresh, offset=2048, limit=1024),
+            call("upload.getFile", location=old, offset=1024, limit=1024, precise=True),
+            call("upload.getFile", location=fresh, offset=1024, limit=1024, precise=True),
+            call("upload.getFile", location=fresh, offset=2048, limit=1024, precise=True),
         ])
         self.assertEqual(progress.await_args_list, [call(1024, 0), call(1027, 0)])
 
@@ -47,3 +47,22 @@ class MTProtoFileTransferRegressions(unittest.IsolatedAsyncioTestCase):
                     await net.download_file({}, target, limit=1024)
             self.assertEqual(target.read_bytes(), b"untouched")
             self.assertEqual(list(target.parent.iterdir()), [target])
+
+    async def test_sequential_download_protects_one_mib_alignment_boundaries(self):
+        data = bytes(range(251)) * 5000
+        net = MTNet("loopback", 443, None)
+        calls = []
+
+        async def fetch(method, **kw):
+            self.assertEqual(method, "upload.getFile")
+            offset, length = kw["offset"], kw["limit"]
+            self.assertTrue(kw.get("precise"))
+            self.assertEqual(offset // 1048576, (offset + length - 1) // 1048576)
+            calls.append((offset, length))
+            return {"result": {"bytes": data[offset:offset + length]}}
+
+        with TemporaryDirectory() as directory, patch.object(net, "call", fetch):
+            target = Path(directory) / "file"
+            self.assertEqual(await net.download_file({}, target, offset=1024000, limit=307200), len(data) - 1024000)
+            self.assertEqual(target.read_bytes(), data[1024000:])
+        self.assertEqual(calls, [(1024000, 24576), (1048576, 307200)])

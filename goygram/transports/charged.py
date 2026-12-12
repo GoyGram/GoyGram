@@ -1,10 +1,13 @@
 # parallel transfer technique adapted from mautrix-telegram's parallel_file_transfer.py (AGPL-3.0, Tulir Asokan)
 from __future__ import annotations
-import asyncio, hashlib, inspect, math, os, re as _re, secrets, tempfile
+import asyncio, hashlib, inspect, io, math, os, re as _re, secrets
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, cast
 
 from goygram.errors import FileReferenceExpiredError, GoyGramError
+from goygram.transports._async_files import atomic_output, disk_call, open_input_path
+from goygram.transports._mtproto_files import download_bytes, download_range, remaining_size, validate_download_limit
 from goygram.transports.mtproto import MTNet
 from goygram.transports.upload import read_upload_part, validate_upload_part_size
 
@@ -67,35 +70,6 @@ class _UploadLane:
 
     async def finish(self) -> int:
         return await self.previous if self.previous is not None else 0
-
-
-class _DownloadLane:
-    __slots__ = ("conn", "location", "offset", "limit", "stride", "remaining")
-
-    def __init__(self, conn: ChargedSender, location: Any, offset: int, limit: int, stride: int, remaining: int) -> None:
-        self.conn = conn
-        self.location = location
-        self.offset = offset
-        self.limit = limit
-        self.stride = stride
-        self.remaining = remaining
-
-    async def next(self) -> bytes | None:
-        if self.remaining <= 0:
-            return None
-        response = await self.conn.call("upload.getFile", location=self.location, offset=self.offset, limit=self.limit)
-        self.remaining -= 1
-        self.offset += self.stride
-        body = cast(dict[str, Any], response.get("result")) if isinstance(response.get("result"), dict) else response
-        payload = body.get("bytes")
-        if isinstance(payload, str):
-            try:
-                payload = bytes.fromhex(payload)
-            except ValueError:
-                payload = None
-        if not isinstance(payload, (bytes, bytearray)):
-            raise RuntimeError("upload.getFile returned no bytes")
-        return bytes(payload)
 
 
 async def _spawn_sender(mtnet: MTNet, host: str, port: int, auth_key: bytes | None, salt: bytes) -> ChargedSender:
@@ -187,31 +161,22 @@ async def _file_dc_senders(mtnet: MTNet, count: int, dc_id: int) -> list[Charged
 
 async def charged_upload(mtnet: MTNet, source: Any, *, file_name: str | None = None, part_size: int = 524288, progress: Any = None, connections: int | None = None) -> dict[str, Any]:
     validate_upload_part_size(part_size)
-    close_source = False
     if isinstance(source, (str, os.PathLike)):
         path = Path(os.fsdecode(cast("str | os.PathLike[str] | os.PathLike[bytes]", source)))
-        handle = path.open("rb")
-        close_source = True
-        file_name = file_name or path.name
-        try:
-            size = os.fstat(handle.fileno()).st_size
-        except BaseException:
-            handle.close()
-            raise
-    else:
-        handle = source
-        file_name = file_name or "file"
-        if not getattr(handle, "seekable", lambda: False)():
-            return await mtnet.upload_file(source, file_name=file_name, part_size=part_size, progress=progress)
-        current = handle.tell()
-        try:
-            size = handle.seek(0, os.SEEK_END) - current
-        finally:
-            handle.seek(current)
+        async with open_input_path(path) as handle:
+            size = await disk_call(lambda: os.fstat(handle.fileno()).st_size)
+            return await _charged_upload_from_handle(mtnet, handle, file_name or path.name, size, part_size, progress, connections)
+    file_name = file_name or "file"
+    size = remaining_size(source) if type(source) is io.BytesIO else await disk_call(remaining_size, source)
+    if size is None:
+        return await mtnet.upload_file(source, file_name=file_name, part_size=part_size, progress=progress)
+    return await _charged_upload_from_handle(mtnet, source, file_name, size, part_size, progress, connections)
+
+
+async def _charged_upload_from_handle(mtnet: MTNet, handle: Any, file_name: str, size: int, part_size: int, progress: Any, connections: int | None) -> dict[str, Any]:
     if size <= 0:
-        if close_source:
-            handle.close()
         raise ValueError("cannot upload an empty file")
+    in_memory = type(handle) is io.BytesIO
     big = size > big_size
     parts_total = (size + part_size - 1) // part_size
     conns = connections or connection_count(size)
@@ -236,7 +201,7 @@ async def charged_upload(mtnet: MTNet, source: Any, *, file_name: str | None = N
         senders = await _home_senders(mtnet, conns)
         lanes = [_UploadLane(conn, file_id, big, parts_total, i, conns) for i, conn in enumerate(senders)]
         while True:
-            chunk = read_upload_part(handle, part_size)
+            chunk = read_upload_part(handle, part_size) if in_memory else await disk_call(read_upload_part, handle, part_size)
             read_total += len(chunk)
             if read_total > size or (len(chunk) < part_size and read_total != size):
                 raise ValueError("upload source size changed while reading")
@@ -254,106 +219,93 @@ async def charged_upload(mtnet: MTNet, source: Any, *, file_name: str | None = N
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await asyncio.gather(*(sender.close() for sender in senders), return_exceptions=True)
-        if close_source:
-            handle.close()
     return {"id": file_id, "parts": parts_total, "name": file_name, "md5": md5.hexdigest() if not big else "", "big": big}
 
 
+async def _download_part(sender: MTNet, location: Any, offset: int, limit: int, expected: int, precise: bool) -> bytes:
+    flags = {"precise": True} if precise else {}
+    response = await sender.call("upload.getFile", location=location, offset=offset, limit=limit, _on_dc=True, **flags)
+    data = download_bytes(response)
+    if len(data) < expected:
+        raise RuntimeError(f"short file part at offset {offset}: expected {expected}, received {len(data)}")
+    if len(data) > expected:
+        raise RuntimeError(f"file part exceeds expected length at offset {offset}: expected {expected}, received {len(data)}")
+    return data
+
+
+async def _download_batch(
+    workers: Sequence[MTNet], location: Any, offset: int, size: int, part_size: int,
+) -> list[bytes]:
+    if len(workers) == 1:
+        limit, precise = download_range(offset, part_size)
+        return [await _download_part(workers[0], location, offset, limit, min(limit, size - offset), precise)]
+
+    tasks: list[asyncio.Task[bytes]] = []
+    try:
+        for worker in workers:
+            if offset >= size:
+                break
+            limit, precise = download_range(offset, part_size)
+            expected = min(limit, size - offset)
+            tasks.append(asyncio.create_task(_download_part(worker, location, offset, limit, expected, precise)))
+            offset += expected
+        return list(await asyncio.gather(*tasks))
+    except BaseException:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
+
+
 async def charged_download(mtnet: MTNet, location: Any, destination: Any, *, size: int = 0, part_size: int = 524288, progress: Any = None, media_source: Any = None, connections: int | None = None) -> int:
-    if part_size < 1024 or part_size > 524288 or part_size % 1024:
-        raise ValueError("part_size must be a multiple of 1024 between 1024 and 524288")
+    validate_download_limit(part_size, "part_size")
     if size <= 0:
         return await mtnet.download_file(location, destination, limit=part_size, progress=progress, media_source=media_source)
-    close_target = False
-    temp_path: Path | None = None
-    if isinstance(destination, (str, os.PathLike)):
-        target = Path(os.fsdecode(cast("str | os.PathLike[str] | os.PathLike[bytes]", destination)))
-        target.parent.mkdir(parents=True, exist_ok=True)
-        handle = tempfile.NamedTemporaryFile(dir=target.parent, delete=False)
-        temp_path = Path(handle.name)
-        close_target = True
-    else:
-        target = None
-        handle = destination
+    conns = max(1, min(connections or connection_count(size), max_connections))
     senders: list[ChargedSender] = []
     total = 0
-
-    def build_lanes() -> list[_DownloadLane]:
-        minimum, remainder = divmod(parts_total, len(senders))
-        lanes: list[_DownloadLane] = []
-        for i, conn in enumerate(senders):
-            if remainder > 0:
-                count = minimum + 1
-                remainder -= 1
-            else:
-                count = minimum
-            if count <= 0:
-                break
-            lanes.append(_DownloadLane(conn, location, i * part_size, part_size, len(senders) * part_size, count))
-        return lanes
-
-    try:
-        file_dc: int | None = None
-        refreshed = False
-        while True:
-            try:
-                await mtnet.call("upload.getFile", location=location, offset=0, limit=4096, _on_dc=True)
-                break
-            except FileReferenceExpiredError:
-                if refreshed or media_source is None:
-                    raise
-                refreshed = True
-                location = await mtnet.refresh_file_reference(media_source, location)
-            except GoyGramError as exc:
-                match = _re.search(r"FILE_MIGRATE_(\d+)", str(exc).upper())
-                if match is None:
-                    raise
-                file_dc = int(match.group(1))
-                break
-        conns = connections or connection_count(size)
-        conns = max(1, min(conns, max_connections))
-        parts_total = (size + part_size - 1) // part_size
-        if file_dc is not None:
-            senders = await _file_dc_senders(mtnet, conns, file_dc)
-        else:
-            senders = await _home_senders(mtnet, conns)
-        for attempt in range(3):
-            try:
-                lanes = build_lanes()
-                total = 0
-                handle.seek(0)
-                handle.truncate()
-                active = list(lanes)
-                while active:
-                    batch = list(active)
-                    results = await asyncio.gather(*(lane.next() for lane in batch))
-                    for lane, data in zip(batch, results):
-                        if data:
-                            handle.write(data)
-                            total += len(data)
-                        if not data or len(data) < lane.limit:
-                            active.remove(lane)
-                    if progress is not None:
-                        if inspect.iscoroutinefunction(progress):
-                            await progress(total, size)
-                        else:
-                            progress(total, size)
-                if total != size:
-                    raise RuntimeError("downloaded size does not match expected size")
-                break
-            except FileReferenceExpiredError:
-                if attempt >= 2 or media_source is None:
-                    raise
-                location = await mtnet.refresh_file_reference(media_source, location)
-    except BaseException:
-        if temp_path is not None:
-            temp_path.unlink(missing_ok=True)
-        raise
-    finally:
-        await asyncio.gather(*(sender.close() for sender in senders), return_exceptions=True)
-        if close_target:
-            handle.close()
-    if temp_path is not None and target is not None:
-        os.chmod(temp_path, 0o600)
-        os.replace(temp_path, target)
+    file_dc: int | None = None
+    migrations: set[int] = set()
+    refreshes = 0
+    async with atomic_output(destination) as output:
+        try:
+            while total < size:
+                if not senders:
+                    remaining_parts = (size - total + part_size - 1) // part_size
+                    count = min(conns, remaining_parts)
+                    if file_dc is not None:
+                        senders = await _file_dc_senders(mtnet, count, file_dc)
+                    elif total and count > 1:
+                        senders = await _home_senders(mtnet, count)
+                workers: Sequence[MTNet] = senders if senders else (mtnet,)
+                try:
+                    chunks = await _download_batch(workers, location, total, size, part_size)
+                except FileReferenceExpiredError:
+                    if refreshes >= 2 or media_source is None:
+                        raise
+                    refreshes += 1
+                    location = await mtnet.refresh_file_reference(media_source, location)
+                    continue
+                except GoyGramError as exc:
+                    match = _re.search(r"FILE_MIGRATE_(\d+)", str(exc).upper())
+                    if match is None:
+                        raise
+                    target = int(match.group(1))
+                    if target in migrations or len(migrations) >= 3:
+                        raise
+                    migrations.add(target)
+                    file_dc = target
+                    await asyncio.gather(*(sender.close() for sender in senders), return_exceptions=True)
+                    senders = []
+                    continue
+                if total == 0:
+                    await output.reset()
+                await output.write_many(chunks)
+                total += sum(map(len, chunks))
+                if progress is not None:
+                    result = progress(total, size)
+                    if inspect.isawaitable(result):
+                        await result
+        finally:
+            await asyncio.gather(*(sender.close() for sender in senders), return_exceptions=True)
     return total

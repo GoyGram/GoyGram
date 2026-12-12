@@ -338,105 +338,112 @@ class RustExtError(GoyGramError):
 
 
 
-_ERROR_PATTERNS: list[tuple[str, type[RPCError]]] = [
-    (r"^FLOOD_WAIT_(\d+)$", None),
-
-    ("USER_RESTRICTED", UserRestrictedError),
-    ("USER_BANNED", UserBannedError),
-    ("USER_DEACTIVATED", UserBannedError),
-    ("USER_DELETED", UserBannedError),
-    ("PHONE_CODE_INVALID", PhoneCodeInvalidError),
-    ("PHONE_CODE_EXPIRED", PhoneCodeExpiredError),
-    ("PHONE_CODE_EMPTY", PhoneCodeInvalidError),
-    ("MESSAGE_TOO_LONG", MessageTooLongError),
-    ("MESSAGE_NOT_MODIFIED", MessageNotModifiedError),
-    ("MESSAGE_ID_INVALID", MessageIdInvalidError),
-    ("PEER_ID_INVALID", PeerIdInvalidError),
-    ("USERNAME_INVALID", UsernameInvalidError),
-    ("USERNAME_NOT_OCCUPIED", UsernameNotOccupiedError),
-    ("CHAT_ADMIN_REQUIRED", ChatAdminRequiredError),
-    ("CHAT_NOT_MODIFIED", ChatNotModifiedError),
-    ("ENTITY_BOUNDS_INVALID", EntityBoundsInvalidError),
-    ("BUTTON_DATA_INVALID", ButtonDataInvalidError),
-    ("INPUT_CONSTRUCTOR_INVALID", InputConstructorInvalidError),
-    ("INPUT_METHOD_INVALID", InputMethodInvalidError),
-    ("INPUT_FETCH_FAIL", InputConstructorInvalidError),
-    ("INPUT_FETCH_ERROR", InputConstructorInvalidError),
-    ("FILE_REFERENCE_EXPIRED", FileReferenceExpiredError),
-    ("FILE_REFERENCE_EMPTY", FileReferenceExpiredError),
-    ("FILE_REFERENCE_INVALID", FileReferenceExpiredError),
-    ("FILE_PART_SIZE_INVALID", FilePartInvalidError),
-    ("FILE_PART_SIZE_CHANGED", FilePartInvalidError),
-    ("FILE_PART_MISSING", FilePartInvalidError),
-    ("PERSISTENT_TIMESTAMP_OUTDATED", PersistentTimestampOutdatedError),
-    ("PERSISTENT_TIMESTAMP_INVALID", PersistentTimestampOutdatedError),
-    ("USERS_TOO_FEW", UsersTooFewError),
-    ("USERS_TOO_MUCH", UsersTooMuchError),
-    ("USER_ALREADY_PARTICIPANT", UserAlreadyParticipantError),
-    ("USER_NOT_PARTICIPANT", UserNotParticipantError),
-    ("PHOTO_SAVE_FILE_INVALID", PhotoSaveFileInvalidError),
-    ("IMAGE_PROCESS_FAILED", ImageProcessFailedError),
-
-    ("AUTH_KEY_UNREGISTERED", AuthKeyUnregisteredError),
-    ("AUTH_KEY_INVALID", AuthKeyInvalidError),
-    ("AUTH_KEY_PERM_EMPTY", AuthKeyUnregisteredError),
-    ("AUTH_KEY_DUPLICATED", AuthKeyUnregisteredError),
-    ("SESSION_PASSWORD_NEEDED", SessionPasswordNeededError),
-    ("SESSION_REVOKED", AuthKeyUnregisteredError),
-    ("SESSION_EXPIRED", AuthKeyUnregisteredError),
-    ("PHONE_NUMBER_UNOCCUPIED", PhoneNumberUnoccupiedError),
-    ("PHONE_NUMBER_INVALID", PhoneNumberInvalidError),
-    ("PHONE_CODE_HASH_EMPTY", PhoneCodeHashEmptyError),
-
-    ("CHAT_WRITE_FORBIDDEN", ChatWriteForbiddenError),
-    ("USER_BANNED_IN_CHANNEL", UserBannedInChannelError),
-    ("USER_PRIVACY_RESTRICTED", UserPrivacyRestrictedError),
-    ("USER_CHANNELS_TOO_MUCH", UserChannelsTooMuchError),
-    ("USER_KICKED", UserKickedError),
-    ("MESSAGE_DELETE_FORBIDDEN", MessageDeleteForbiddenError),
-    ("POLL_VOTE_REQUIRED", PollVoteRequiredError),
-    ("BROADCAST_FORBIDDEN", BroadcastForbiddenError),
-    ("CHANNEL_PRIVATE", ChannelPrivateError),
-    ("CHANNEL_PUBLIC_GROUP_NA", ChannelPrivateError),
-    ("RIGHT_FORBIDDEN", ForbiddenError),
-    ("SENSITIVE_CHANGE_FORBIDDEN", ForbiddenError),
-
-    ("CHANNEL_NOT_FOUND", ChannelNotFoundError),
-    ("CHAT_NOT_FOUND", ChatNotFoundError),
-    ("USER_NOT_FOUND", UserNotFoundError),
-    ("MESSAGE_NOT_FOUND", MessageNotFoundError),
-    ("FILE_NOT_FOUND", FileNotFoundError),
-    ("CHANNEL_INVALID", ChannelNotFoundError),
-    ("CHAT_ID_INVALID", ChatNotFoundError),
-
-    ("CHANNEL_TOO_LARGE", ChannelTooLargeError),
-    ("CHANNEL_TOO_BIG", ChannelTooLargeError),
-    ("FRESH_CHANGE_ADMINS_FORBIDDEN", FreshChangeAdminsForbiddenError),
-    ("CHANNEL_ID_INVALID", ChannelIdInvalidError),
-    ("FILEREF_UPGRADE_NEEDED", FilerefUpgradeNeededError),
-
-    ("RPC_CALL_FAIL", RpcCallFailError),
-    ("RPC_MCGET_FAIL", RpcMcGetFailError),
-    ("API_CALL_ERROR", ApiCallError),
-    ("WORKER_BUSY_TOO_LONG_RETRY", InternalServerError),
-    ("MSG_WAIT_FAILED", InternalServerError),
-
-    ("PHONE_MIGRATE_", SeeOtherError),
-    ("NETWORK_MIGRATE_", SeeOtherError),
-    ("USER_MIGRATE_", SeeOtherError),
-    ("FILE_MIGRATE_", SeeOtherError),
-    ("STATS_MIGRATE_", SeeOtherError),
-]
+_ERROR_TYPES: dict[str, type[RPCError]] = {
+    "USER_RESTRICTED": UserRestrictedError,
+    "USER_BANNED": UserBannedError,
+    "USER_DEACTIVATED": UserBannedError,
+    "USER_DELETED": UserBannedError,
+    "PHONE_CODE_INVALID": PhoneCodeInvalidError,
+    "PHONE_CODE_EXPIRED": PhoneCodeExpiredError,
+    "PHONE_CODE_EMPTY": PhoneCodeInvalidError,
+    "MESSAGE_TOO_LONG": MessageTooLongError,
+    "MESSAGE_NOT_MODIFIED": MessageNotModifiedError,
+    "MESSAGE_ID_INVALID": MessageIdInvalidError,
+    "PEER_ID_INVALID": PeerIdInvalidError,
+    "USERNAME_INVALID": UsernameInvalidError,
+    "USERNAME_NOT_OCCUPIED": UsernameNotOccupiedError,
+    "CHAT_ADMIN_REQUIRED": ChatAdminRequiredError,
+    "CHAT_NOT_MODIFIED": ChatNotModifiedError,
+    "ENTITY_BOUNDS_INVALID": EntityBoundsInvalidError,
+    "BUTTON_DATA_INVALID": ButtonDataInvalidError,
+    "INPUT_CONSTRUCTOR_INVALID": InputConstructorInvalidError,
+    "INPUT_METHOD_INVALID": InputMethodInvalidError,
+    "INPUT_FETCH_FAIL": InputConstructorInvalidError,
+    "INPUT_FETCH_ERROR": InputConstructorInvalidError,
+    "FILE_REFERENCE_EXPIRED": FileReferenceExpiredError,
+    "FILE_REFERENCE_EMPTY": FileReferenceExpiredError,
+    "FILE_REFERENCE_INVALID": FileReferenceExpiredError,
+    "FILE_PART_SIZE_INVALID": FilePartInvalidError,
+    "FILE_PART_SIZE_CHANGED": FilePartInvalidError,
+    "FILE_PART_MISSING": FilePartInvalidError,
+    "FILE_PART_INVALID": FilePartInvalidError,
+    "FILE_PARTS_INVALID": FilePartInvalidError,
+    "PERSISTENT_TIMESTAMP_OUTDATED": PersistentTimestampOutdatedError,
+    "PERSISTENT_TIMESTAMP_INVALID": PersistentTimestampOutdatedError,
+    "USERS_TOO_FEW": UsersTooFewError,
+    "USERS_TOO_MUCH": UsersTooMuchError,
+    "USER_ALREADY_PARTICIPANT": UserAlreadyParticipantError,
+    "USER_NOT_PARTICIPANT": UserNotParticipantError,
+    "PHOTO_SAVE_FILE_INVALID": PhotoSaveFileInvalidError,
+    "IMAGE_PROCESS_FAILED": ImageProcessFailedError,
+    "AUTH_KEY_UNREGISTERED": AuthKeyUnregisteredError,
+    "AUTH_KEY_INVALID": AuthKeyInvalidError,
+    "AUTH_KEY_PERM_EMPTY": AuthKeyUnregisteredError,
+    "AUTH_KEY_DUPLICATED": AuthKeyUnregisteredError,
+    "SESSION_PASSWORD_NEEDED": SessionPasswordNeededError,
+    "SESSION_REVOKED": AuthKeyUnregisteredError,
+    "SESSION_EXPIRED": AuthKeyUnregisteredError,
+    "PHONE_NUMBER_UNOCCUPIED": PhoneNumberUnoccupiedError,
+    "PHONE_NUMBER_INVALID": PhoneNumberInvalidError,
+    "PHONE_CODE_HASH_EMPTY": PhoneCodeHashEmptyError,
+    "CHAT_WRITE_FORBIDDEN": ChatWriteForbiddenError,
+    "USER_BANNED_IN_CHANNEL": UserBannedInChannelError,
+    "USER_PRIVACY_RESTRICTED": UserPrivacyRestrictedError,
+    "USER_CHANNELS_TOO_MUCH": UserChannelsTooMuchError,
+    "USER_KICKED": UserKickedError,
+    "MESSAGE_DELETE_FORBIDDEN": MessageDeleteForbiddenError,
+    "POLL_VOTE_REQUIRED": PollVoteRequiredError,
+    "BROADCAST_FORBIDDEN": BroadcastForbiddenError,
+    "CHANNEL_PRIVATE": ChannelPrivateError,
+    "CHANNEL_PUBLIC_GROUP_NA": ChannelPrivateError,
+    "RIGHT_FORBIDDEN": ForbiddenError,
+    "SENSITIVE_CHANGE_FORBIDDEN": ForbiddenError,
+    "CHANNEL_NOT_FOUND": ChannelNotFoundError,
+    "CHAT_NOT_FOUND": ChatNotFoundError,
+    "USER_NOT_FOUND": UserNotFoundError,
+    "MESSAGE_NOT_FOUND": MessageNotFoundError,
+    "FILE_NOT_FOUND": FileNotFoundError,
+    "CHANNEL_INVALID": ChannelNotFoundError,
+    "CHAT_ID_INVALID": ChatNotFoundError,
+    "CHANNEL_TOO_LARGE": ChannelTooLargeError,
+    "CHANNEL_TOO_BIG": ChannelTooLargeError,
+    "FRESH_CHANGE_ADMINS_FORBIDDEN": FreshChangeAdminsForbiddenError,
+    "CHANNEL_ID_INVALID": ChannelIdInvalidError,
+    "FILEREF_UPGRADE_NEEDED": FilerefUpgradeNeededError,
+    "RPC_CALL_FAIL": RpcCallFailError,
+    "RPC_MCGET_FAIL": RpcMcGetFailError,
+    "API_CALL_ERROR": ApiCallError,
+    "WORKER_BUSY_TOO_LONG_RETRY": InternalServerError,
+    "MSG_WAIT_FAILED": InternalServerError,
+}
 
 
-def rpc_error(code: int, message: str) -> RPCError:
-    m = re.match(r"^FLOOD_WAIT_(\d+)$", message)
-    if m:
-        return FloodWaitError(code, message, int(m.group(1)))
+_FLOOD_WAIT = re.compile(r"FLOOD_WAIT_([0-9]+)")
+_PARAMETERIZED_ERRORS = (
+    (re.compile(r"(?:PHONE|NETWORK|USER|FILE|STATS)_MIGRATE_[0-9]+"), SeeOtherError),
+    (re.compile(r"FILE_PART_[0-9]+_MISSING"), FilePartInvalidError),
+    (re.compile(r"FILE_REFERENCE_[0-9]+_(?:EMPTY|EXPIRED|INVALID)"), FileReferenceExpiredError),
+)
 
-    for pattern, cls in _ERROR_PATTERNS:
-        if pattern in message:
-            return cls(code, message)
+
+def rpc_error(code: int, message: object) -> RPCError:
+    if not isinstance(message, str):
+        return _CODE_FALLBACK.get(code, RPCError)(code, str(message))
+    name = message.strip()
+    error_type = _ERROR_TYPES.get(name)
+    if error_type is not None:
+        return error_type(code, message)
+
+    wait = _FLOOD_WAIT.fullmatch(name)
+    if wait is not None:
+        try:
+            return FloodWaitError(code, message, int(wait[1]))
+        except ValueError:
+            pass
+
+    for pattern, error_type in _PARAMETERIZED_ERRORS:
+        if pattern.fullmatch(name):
+            return error_type(code, message)
 
     return _CODE_FALLBACK.get(code, RPCError)(code, message)
 
@@ -453,6 +460,8 @@ _CODE_FALLBACK: dict[int, type[RPCError]] = {
 
 
 def rpc_error_from_dict(err: dict[str, object]) -> RPCError:
-    code = int(str(err.get("error_code", 500)))
-    msg = str(err.get("error_message", f"RPC code {code}"))
-    return rpc_error(code, msg)
+    try:
+        code = int(str(err.get("error_code", 500)))
+    except (TypeError, ValueError):
+        code = 500
+    return rpc_error(code, err.get("error_message", f"RPC code {code}"))

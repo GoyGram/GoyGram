@@ -14,7 +14,7 @@ class ClientRegressions(unittest.IsolatedAsyncioTestCase):
             )
             via = lambda self, chat, via: "mtproto"
             raw_chat = lambda self, chat: chat
-            mt_req = AsyncMock()
+            mt_req = AsyncMock(side_effect=[{"photo": {"id": 7, "access_hash": 8, "file_reference": b"ref"}}, {}])
 
         app = App()
         await AppCore.send_media_group(app, 1, [("photo", b"bytes", "<b>🙂</b>")], parse_mode="HTML")
@@ -23,7 +23,10 @@ class ClientRegressions(unittest.IsolatedAsyncioTestCase):
         item = req["multi_media"][0]
         self.assertEqual(item["message"], "🙂")
         self.assertEqual(item["entities"], [{"_":"messageEntityBold","offset":0,"length":2}])
-        self.assertEqual(item["media"]["file"], {"_":"inputFileBig","id":5,"parts":21,"name":"big.png"})
+        upload = app.mt_req.await_args_list[0]
+        self.assertEqual(upload.args, ("messages.uploadMedia",))
+        self.assertEqual(upload.kwargs["media"]["file"], {"_":"inputFileBig","id":5,"parts":21,"name":"big.png"})
+        self.assertEqual(item["media"], {"_": "inputMediaPhoto", "id": {"_": "inputPhoto", "id": 7, "access_hash": 8, "file_reference": b"ref"}})
 
     async def test_bot_album_moves_default_parse_mode_into_each_caption(self):
         class App:

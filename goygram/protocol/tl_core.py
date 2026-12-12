@@ -11,20 +11,22 @@ def i32(v:int)->bytes: return struct.pack('<i', v)
 def u32(v:int)->bytes: return struct.pack('<I', v)
 def i64(v:int)->bytes: return struct.pack('<q', v)
 
+def pad4(n:int)->int: return -n % 4
+
 def tl_bytes(b:bytes)->bytes:
     n=len(b)
     if n<254:
         x=bytes([n])+b
     else:
         x=b'\xfe'+n.to_bytes(3,'little')+b
-    return x + (b'\x00' * ((4-len(x)%4)%4))
+    return x + (b'\x00' * pad4(len(x)))
 
 def tl_str(s:str)->bytes: return tl_bytes(s.encode())
 
 class Reader:
     def __init__(self,b:bytes): self.b=b; self.p=0
     def take(self,n:int)->bytes:
-        if n < 0 or n > len(self.b) - self.p:
+        if self.p < 0 or n < 0 or n > len(self.b) - self.p:
             raise ValueError("unexpected eof or invalid length")
         x=self.b[self.p:self.p+n]; self.p+=n; return x
     def u32(self)->int: return struct.unpack('<I',self.take(4))[0]
@@ -35,7 +37,7 @@ class Reader:
         if n0==255: raise ValueError("invalid TL bytes length")
         if n0==254: n=int.from_bytes(self.take(3),'little'); head=4
         else: n=n0; head=1
-        d=self.take(n); pad=(4-((head+n)%4))%4; self.take(pad); return d
+        d=self.take(n); self.take(pad4(head+n)); return d
     def tl_string(self)->str:
         b=self.tl_bytes()
         return b.decode('utf-8', errors='replace')
@@ -46,14 +48,26 @@ class IntermediateTransport:
         return len(payload).to_bytes(4, 'little') + payload
 
 class MsgIdGen:
-    def __init__(self)->None:
-        self.last_time=0
-        self.offset=0
-    def next(self)->int:
-        now=max(int(time.time()), self.last_time)
-        self.offset = self.offset + 4 if now == self.last_time else 0
-        self.last_time = now
-        return (now * (2**32)) + self.offset
+    def __init__(self) -> None:
+        self._last = 0
+        self._adjustment = 0
+
+    def next(self) -> int:
+        candidate = (int(time.time() * 4294967296) + self._adjustment) & ~3
+        if candidate & 0xFFFFFFFF == 0:
+            candidate += 4
+        self._last = max(candidate, self._last + 4)
+        if self._last & 0xFFFFFFFF == 0:
+            self._last += 4
+        return self._last
+
+    def synchronize(self, server_msg_id: int) -> bool:
+        self._adjustment = server_msg_id - int(time.time() * 4294967296)
+        return (server_msg_id & ~3) < self._last
+
+    def new_session(self) -> None:
+        self._last = 0
+
 
 class MTMessage:
     @staticmethod
@@ -84,6 +98,8 @@ class MTCodec:
 
 
 def factorize(pq:int)->tuple[int,int]:
+    if pq <= 2:
+        raise ValueError("pq must be greater than 2")
     if pq%2==0: return 2,pq//2
     from math import gcd
     for c in range(1, 100):
@@ -114,6 +130,8 @@ def kdf_msg(auth_key:bytes, msg_key:bytes, to_server:bool=True)->tuple[bytes,byt
     return a[:8]+b[8:24]+a[24:32], b[:8]+a[8:24]+b[24:32]
 
 def rsa_pad_encrypt(data:bytes,n:int,e:int)->bytes:
+    if len(data) > 235:
+        raise ValueError("legacy RSA payload exceeds 235 bytes")
     d=sha1(data).digest()+data
     d+=secrets.token_bytes(255-len(d))
     return pow(int.from_bytes(d,'big'),e,n).to_bytes(256,'big')
