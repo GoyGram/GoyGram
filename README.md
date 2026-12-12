@@ -199,7 +199,7 @@ GoyGram uses the application's event loop and does not change it globally. On Li
 <!-- DOCUMENTATION -->
 ## Documentation
 
-[Automatic AES-GCM acceleration on supported Linux x86-64 CPUs](docs/gcm-asm.md).
+AES-GCM acceleration is enabled automatically on supported Linux x86-64 CPUs.
 
 The rest of the library has its own pages:
 
