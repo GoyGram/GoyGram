@@ -1,0 +1,238 @@
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import inspect
+import io
+import os
+import secrets
+from collections.abc import Awaitable, Callable, Sequence
+from pathlib import Path
+from typing import Any, Protocol, cast
+
+from goygram.errors import FileReferenceExpiredError
+
+
+class _Call(Protocol):
+    def __call__(self, act: str, /, **kw: Any) -> Awaitable[dict[str, Any]]: ...
+
+
+async def upload_file(
+    call: _Call,
+    read_upload_part: Callable[[Any, int], bytes],
+    validate_upload_part_size: Callable[[int], None],
+    source: Any,
+    *,
+    file_name: str | None = None,
+    part_size: int = 524288,
+    progress: Any = None,
+    concurrency: int = 4,
+) -> dict[str, Any]:
+    validate_upload_part_size(part_size)
+    if not 1 <= concurrency <= 16:
+        raise ValueError("concurrency must be between 1 and 16")
+    close_source = False
+    if isinstance(source, (str, os.PathLike)):
+        path = Path(os.fsdecode(cast("str | os.PathLike[str] | os.PathLike[bytes]", source)))
+        handle = path.open("rb")
+        file_name = file_name or path.name
+        close_source = True
+    elif isinstance(source, (bytes, bytearray, memoryview)):
+        handle = io.BytesIO(bytes(cast(Sequence[int], source)))
+        close_source = True
+    else:
+        handle = source
+    file_name = file_name or "file"
+    file_id = secrets.randbits(63)
+    parts = 0
+    sent = 0
+    total_read = 0
+    total_size: int | None = None
+    md5 = hashlib.new("md5")
+    pending: set[asyncio.Task[int]] = set()
+    completed: asyncio.Queue[asyncio.Task[int]] = asyncio.Queue()
+    big = False
+
+    async def upload_part(index: int, chunk: bytes, count: int | None) -> int:
+        if big:
+            result = await call("upload.saveBigFilePart", file_id=file_id, file_part=index, file_total_parts=count, bytes=chunk)
+        else:
+            result = await call("upload.saveFilePart", file_id=file_id, file_part=index, bytes=chunk)
+        if result.get("ok") is False or result.get("result") is False or result.get("result") == {"_": "boolFalse"}:
+            method = "upload.saveBigFilePart" if big else "upload.saveFilePart"
+            raise RuntimeError(f"{method} failed")
+        return len(chunk)
+
+    async def report_progress(size: int) -> None:
+        nonlocal sent
+        sent += size
+        if progress is not None and size:
+            result = progress(sent, total_size or sent)
+            if inspect.isawaitable(result):
+                await result
+
+    async def collect_ready() -> None:
+        task = await completed.get()
+        while True:
+            pending.remove(task)
+            await report_progress(task.result())
+            if completed.empty():
+                return
+            task = completed.get_nowait()
+
+    try:
+        if getattr(handle, "seekable", lambda: False)():
+            current = handle.tell()
+            try:
+                total_size = int(handle.seek(0, os.SEEK_END) - current)
+            finally:
+                handle.seek(current)
+        if total_size is not None and total_size <= 0:
+            raise ValueError("cannot upload an empty file")
+        big = total_size is None or total_size > 10 * 1024 * 1024
+        known_parts = (total_size + part_size - 1) // part_size if total_size is not None else None
+        while True:
+            if len(pending) >= concurrency:
+                await collect_ready()
+            chunk = read_upload_part(handle, part_size)
+            if not chunk and not parts:
+                raise ValueError("cannot upload an empty file")
+            total_read += len(chunk)
+            if not big:
+                md5.update(chunk)
+            if total_size is None and len(chunk) < part_size:
+                while pending:
+                    await collect_ready()
+                count = parts + bool(chunk)
+                total_size = total_read
+                await report_progress(await upload_part(parts, chunk, count))
+                parts = count
+                break
+            if total_size is not None:
+                if total_read > total_size or (len(chunk) < part_size and total_read != total_size):
+                    raise ValueError("upload source size changed while reading")
+                if not chunk:
+                    break
+            count = known_parts if known_parts is not None else -1
+            if concurrency == 1:
+                await report_progress(await upload_part(parts, chunk, count))
+            else:
+                task = asyncio.create_task(upload_part(parts, chunk, count))
+                pending.add(task)
+                task.add_done_callback(completed.put_nowait)
+            parts += 1
+        while pending:
+            await collect_ready()
+    finally:
+        if pending:
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+        if close_source:
+            handle.close()
+    return {"id": file_id, "parts": parts, "name": file_name, "md5": md5.hexdigest() if not big else "", "big": big}
+
+async def refresh_file_reference(
+    call: _Call,
+    resolve_peer: Callable[[Any], Awaitable[bytes]],
+    ingest_entities: Callable[[dict[str, Any]], None],
+    decoder: Callable[[bytes], dict[str, Any] | list[object]],
+    source: Any,
+    location: dict[str, Any],
+) -> dict[str, Any]:
+    document: dict[str, Any] | None = None
+    if isinstance(source, dict):
+        source = cast(dict[str, Any], source)
+        document = source.get("document") if isinstance(source.get("document"), dict) else source
+        if document is not None and document.get("_") != "document":
+            media: dict[str, Any] | None = source.get("media")
+            document = media.get("document") if isinstance(media, dict) else None
+    if not isinstance(document, dict) or not isinstance(document.get("id"), int):
+        raise FileReferenceExpiredError(400, "file reference expired and source is unknown")
+    src_value: dict[str, Any] = cast(dict[str, Any], source) if isinstance(source, dict) else {}
+    origin_value = src_value.get("message")
+    origin: dict[str, Any] | None = cast(dict[str, Any], origin_value) if isinstance(origin_value, dict) else None
+    if origin is None or origin.get("msg_id") is None:
+        raise FileReferenceExpiredError(400, "file reference refresh requires the message origin")
+    peer = await resolve_peer(origin.get("peer"))
+    decoded = decoder(peer)
+    ids: list[dict[str, Any]] = [{"_": "inputMessageID", "id": int(origin["msg_id"])}]
+    if isinstance(decoded, dict) and decoded.get("_") == "inputPeerChannel":
+        result = await call("channels.getMessages", channel={**decoded, "_": "inputChannel"}, id=ids)
+    else:
+        result = await call("messages.getMessages", id=ids)
+    body: dict[str, Any] = cast(dict[str, Any], result.get("result")) if isinstance(result.get("result"), dict) else result
+    messages: list[dict[str, Any] | None] | None = body.get("messages")
+    fresh: dict[str, Any] | None = messages[0] if isinstance(messages, list) and messages else None
+    fresh_media_value = fresh.get("media") if isinstance(fresh, dict) else None
+    fresh_media: dict[str, Any] | None = cast(dict[str, Any], fresh_media_value) if isinstance(fresh_media_value, dict) else None
+    fresh_doc_value = fresh_media.get("document") if isinstance(fresh_media, dict) else None
+    doc: dict[str, Any] | None = cast(dict[str, Any], fresh_doc_value) if isinstance(fresh_doc_value, dict) else None
+    if doc is not None and doc.get("id") == document.get("id") and isinstance(doc.get("file_reference"), (bytes, bytearray)):
+        ingest_entities(body)
+        updated = dict(location)
+        updated["file_reference"] = bytes(doc["file_reference"])
+        return updated
+    raise FileReferenceExpiredError(400, "file reference refresh returned no document")
+
+async def download_file(call: _Call, refresh: Callable[[Any, dict[str, Any]], Awaitable[dict[str, Any]]], location: Any, destination: Any, *, offset: int = 0, limit: int = 524288, progress: Any = None, media_source: Any = None) -> int:
+    if limit < 1024 or limit > 524288 or limit % 1024:
+        raise ValueError("limit must be a multiple of 1024 between 1024 and 524288")
+    close_target = False
+    temp_path: Path | None = None
+    if isinstance(destination, (str, os.PathLike)):
+        from tempfile import NamedTemporaryFile
+
+        target = Path(os.fsdecode(cast("str | os.PathLike[str] | os.PathLike[bytes]", destination)))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        handle = NamedTemporaryFile(dir=target.parent, delete=False)
+        temp_path = Path(handle.name)
+        close_target = True
+    else:
+        target = None
+        handle = destination
+    total = 0
+    reference_refresh_attempted = False
+    refresh_source = media_source
+    try:
+        while True:
+            try:
+                response = await call("upload.getFile", location=location, offset=offset + total, limit=limit)
+            except FileReferenceExpiredError:
+                if reference_refresh_attempted or refresh_source is None:
+                    raise
+                reference_refresh_attempted = True
+                location = await refresh(refresh_source, location)
+                continue
+            body: dict[str, Any] = cast(dict[str, Any], response.get("result")) if isinstance(response.get("result"), dict) else response
+            payload = body.get("bytes")
+            if isinstance(payload, str):
+                try:
+                    payload = bytes.fromhex(payload)
+                except ValueError:
+                    payload = None
+            if not isinstance(payload, (bytes, bytearray)):
+                raise RuntimeError("upload.getFile returned no bytes")
+            chunk = bytes(payload)
+            if not chunk:
+                break
+            handle.write(chunk)
+            total += len(chunk)
+            if progress is not None:
+                if inspect.iscoroutinefunction(progress):
+                    await progress(total, 0)
+                else:
+                    progress(total, 0)
+            if len(chunk) < limit:
+                break
+    except BaseException:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+        raise
+    finally:
+        if close_target:
+            handle.close()
+    if temp_path is not None and target is not None:
+        os.chmod(temp_path, 0o600)
+        os.replace(temp_path, target)
+    return total

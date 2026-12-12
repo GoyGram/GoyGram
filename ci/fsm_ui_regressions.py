@@ -236,3 +236,145 @@ class UITransportTests(IsolatedAsyncioTestCase):
                                  {"message_id": 42, "chat_id": -77, "text": "B", "reply_markup": {"inline_keyboard": []}})
             finally:
                 await app.bot.close()
+
+
+class FlowFeatureTests(IsolatedAsyncioTestCase):
+    async def test_bot_async_media_and_reply_input_edit_then_replace(self):
+        from aiohttp import web
+        from aiohttp.test_utils import TestServer
+        from goygram import GoyGram
+        from goygram.ui import Document, Flow, Photo, Screen, TextInput
+
+        requests = []
+
+        async def reply(request):
+            method = request.match_info["method"]
+            data = await request.json()
+            requests.append((method, data))
+            if method in {"answerCallbackQuery", "deleteMessage"}:
+                return web.json_response({"ok": True, "result": True})
+            message_id = 43 if method == "sendMessage" else 42
+            return web.json_response({"ok": True, "result": {"message_id": message_id, "chat": {"id": -77}}})
+
+        async def finish(data):
+            return "Hello " + data["name"]
+
+        api = web.Application()
+        api.router.add_post("/bot123:test/{method}", reply)
+        async with TestServer(api) as server:
+            app = GoyGram(bot_token="123:test", bot_base=str(server.make_url("/")).rstrip("/"), bot_trust_env=False,
+                          bot_offset_path="/dev/null", offline_schema=True)
+            try:
+                screens = {
+                    "intro": Screen("Photo", links={"Next": "document"}, media=Photo("photo_id")),
+                    "document": Screen("Reply with a name", media=Document("document_id"),
+                                       input=TextInput("name", "done")),
+                    "done": Screen(finish),
+                }
+                store = Store()
+                flow = Flow(app, "name", screens, storage=store)
+                self.assertEqual(await flow.show(-77, 3, "intro"), 42)
+                token = requests[0][1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+                self.assertTrue(await flow.dispatch(Event(app, "bot", token)))
+                self.assertEqual(requests[1], ("editMessageMedia", {"chat_id": -77, "message_id": 42,
+                    "media": {"type": "document", "media": "document_id", "caption": "Reply with a name"},
+                    "reply_markup": {"inline_keyboard": []}}))
+                self.assertFalse(await flow.dispatch(Event(app, "bot", token)))
+                flow = Flow(app, "name", screens, storage=store).bind()
+                for uid, reply_to in ((4, 42), (3, 41), (3, 42)):
+                    message = {"message_id": 100 + uid + reply_to, "text": "Sam", "chat": {"id": -77},
+                               "from": {"id": uid}, "reply_to_message": {"message_id": reply_to}}
+                    await app.disp.one({"src": "bot", "data": app.bot.norm({"message": message})})
+                self.assertEqual([method for method, _ in requests],
+                                 ["sendPhoto", "editMessageMedia", "sendMessage", "deleteMessage"])
+                self.assertEqual(requests[-2][1]["text"], "Hello Sam")
+                self.assertEqual(requests[-1][1]["message_id"], 42)
+                self.assertEqual((await store.get((-77, 3))).data["message"], 43)
+            finally:
+                await app.bot.close()
+
+    async def test_mt_photo_to_document_uses_same_id_and_text_input(self):
+        from goygram import GoyGram
+        from goygram.ui import Document, Flow, Photo, Screen, TextInput
+
+        app = GoyGram(bot_token="123:test", bot_offset_path="/dev/null", offline_schema=True)
+        app.core.mt = SimpleNamespace(resolve_peer=AsyncMock(return_value=b"peer"))
+        app.core._mt_rpc = rpc = AsyncMock(return_value={"ok": True, "result": {"_": "updateShortSentMessage", "id": 42}})
+        store = Store()
+        async def caption(data):
+            return data.get("name", "Document")
+
+        flow = Flow(app, "mt", {
+            "photo": Screen("Photo", media=Photo("https://example.com/image.jpg"), links={"Next": "doc"}),
+            "doc": Screen(caption, media=Document("https://example.com/example.pdf"), input=TextInput("name")),
+        }, storage=store).bind()
+        self.assertEqual(await flow.show(-77, 3, "photo", via="mt"), 42)
+        args = rpc.await_args
+        self.assertEqual(args.args, ("messages.sendMedia",))
+        self.assertEqual(args.kwargs["media"]["_"], "inputMediaPhotoExternal")
+        token = args.kwargs["reply_markup"]["rows"][0]["buttons"][0]["type"]["data"].decode()
+        self.assertTrue(await flow.dispatch(Event(app, "mt", token)))
+        self.assertEqual(rpc.await_args.kwargs["media"]["_"], "inputMediaDocumentExternal")
+        self.assertTrue(await flow.dispatch(Obj("mt", {"kind": "msg", "text": "Name", "chat_id": -77, "from_id": 3,
+                                                       "msg_id": 43, "reply_to": {"reply_to_msg_id": 42}}, app)))
+        self.assertEqual(rpc.await_args.args, ("messages.editMessage",))
+        self.assertEqual(rpc.await_args.kwargs["id"], 42)
+        self.assertEqual(rpc.await_args.kwargs["message"], "Name")
+
+    async def test_replacement_is_removed_if_storage_write_fails(self):
+        from goygram.ui import Flow, Photo, Screen
+
+        class FailWrite(Store):
+            broken = False
+
+            async def set(self, key, value):
+                if self.broken:
+                    raise OSError("could not commit")
+                await super().set(key, value)
+
+        app = SimpleNamespace(via=lambda *args: "bot", bot_req=AsyncMock(return_value={"message_id": 42}),
+                              send_msg=AsyncMock(return_value={"message_id": 43}), delete_msg=AsyncMock())
+        store = FailWrite()
+        flow = Flow(app, "rollback", {"photo": Screen("Photo", media=Photo("file_id")), "text": Screen("Text")},
+                    storage=store)
+        self.assertEqual(await flow.show(-77, 3, "photo"), 42)
+        store.broken = True
+        with self.assertRaisesRegex(OSError, "could not commit"):
+            await flow.show(-77, 3, "text")
+        app.delete_msg.assert_awaited_once_with(-77, 43, via="bot")
+        self.assertEqual((await store.get((-77, 3))).data["message"], 42)
+
+    async def test_two_flows_and_fsm_share_sqlite_without_crossing_records(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from goygram.storage import SQLiteStorage
+        from goygram.ui import Flow, Screen
+
+        app = SimpleNamespace(via=lambda *args: "bot", send_msg=AsyncMock(side_effect=[
+            {"message_id": 42}, {"message_id": 43}, {"message_id": 44},
+        ]), edit_msg=AsyncMock())
+        screen = {"home": Screen("Home")}
+        with TemporaryDirectory() as directory:
+            storage = SQLiteStorage(Path(directory) / "shared.db")
+            try:
+                engine = FSMEngine(storage=storage)
+                await engine.aset(-77, 3, Mode.MENU, {"value": "fsm"})
+                alpha = Flow(app, "alpha", screen, storage=storage)
+                beta = Flow(app, "beta", screen, storage=storage)
+                self.assertEqual(await alpha.show(-77, 3, "home", data={"value": "alpha"}), 42)
+                self.assertEqual(await beta.show(-77, 3, "home", data={"value": "beta"}), 43)
+                self.assertEqual(await engine.aget_data(-77, 3), {"value": "fsm"})
+                rebuilt = Flow(app, "alpha", screen, storage=storage)
+                self.assertEqual(await rebuilt.show(-77, 3, "home"), 42)
+                self.assertEqual((await rebuilt.storage.get((-77, 3))).data["data"], {"value": "alpha"})
+                self.assertEqual((await beta.storage.get((-77, 3))).data["data"], {"value": "beta"})
+                legacy = {"transport": "bot", "stack": ["home"], "data": {"value": "legacy"},
+                          "revision": "k1u0MgIG7D8dHqMA", "message": 77, "text": "Home", "actions": []}
+                await storage.set((-77, 4), StateItem("gg:alpha:", legacy, time() + 500))
+                self.assertEqual(await beta.show(-77, 4, "home"), 44)
+                self.assertEqual(await alpha.show(-77, 4, "home"), 77)
+                self.assertEqual((await alpha.storage.get((-77, 4))).data["data"], {"value": "legacy"})
+                self.assertIsNone(await storage.get((-77, 4)))
+            finally:
+                await storage.close()

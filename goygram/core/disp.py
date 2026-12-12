@@ -4,9 +4,9 @@ from __future__ import annotations
 import asyncio
 import inspect
 import time as _time
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from goygram.core._hooks import HookList as HookList
 from goygram.logging import get_logger
@@ -32,6 +32,13 @@ class _Dispatch(Protocol):
 
 class _ScopedFSM(Protocol):
     def event_scope(self, raw: dict[str, Any]) -> AbstractContextManager[None]: ...
+
+
+_SEEN_TTL = 300.0
+_SEEN_MAX_ENTRIES = 32768
+_SEEN_PRUNE_LIMIT = 32
+_SEEN_SWEEP_INTERVAL = 15.0
+type _LaneKey = int | str | tuple[str, int | str] | None
 
 
 _EVENT_HOOKS: dict[object, str] = {
@@ -64,7 +71,7 @@ class Disp:
         self.bus = bus
         self.stop_ev = asyncio.Event()
         self.log = get_logger("goygram.disp")
-        self._seen: dict[tuple[object, ...], float] = {}
+        self._seen: OrderedDict[tuple[object, ...], float] = OrderedDict()
         self._seen_sweep = 0.0
         if workers > 1:
             self._workers = workers
@@ -117,13 +124,21 @@ class Disp:
         if key is None:
             return False
         now = _time.monotonic()
-        if now - self._seen_sweep > 300.0:
-            for k in [k for k, ts in self._seen.items() if now - ts > 300.0]:
-                del self._seen[k]
-            self._seen_sweep = now
-        if key in self._seen:
-            return True
-        self._seen[key] = now
+        seen = self._seen
+        if now >= self._seen_sweep:
+            for _ in range(_SEEN_PRUNE_LIMIT):
+                if not seen or seen[next(iter(seen))] >= now:
+                    self._seen_sweep = now + _SEEN_SWEEP_INTERVAL
+                    break
+                seen.popitem(last=False)
+        expires = seen.get(key)
+        if expires is not None:
+            if expires >= now:
+                return True
+            del seen[key]
+        seen[key] = now + _SEEN_TTL
+        if len(seen) > _SEEN_MAX_ENTRIES:
+            seen.popitem(last=False)
         return False
 
     async def close(self) -> None:
@@ -276,8 +291,8 @@ class Disp:
 
     async def _consume_parallel(self) -> None:
         pending = asyncio.BoundedSemaphore(self._max_pending)
-        ready: asyncio.Queue[int | str | None] = asyncio.Queue()
-        lanes: dict[int | str | None, deque[dict[str, Any]]] = {}
+        ready: asyncio.Queue[_LaneKey] = asyncio.Queue()
+        lanes: dict[_LaneKey, deque[dict[str, Any]]] = {}
 
         async def submit() -> None:
             while not self.stop_ev.is_set():
@@ -336,16 +351,71 @@ class Disp:
             pool.done.set()
 
 
-def _chat_key(pkt: dict[str, Any]) -> int | str | None:
+def _chat_key(pkt: dict[str, Any]) -> _LaneKey:
     data: dict[str, Any] | None = pkt.get("data")
     if not isinstance(data, dict):
         return None
     chat = data.get("chat_id")
     if isinstance(chat, int):
         return chat
-    if isinstance(chat, str):
+    if isinstance(chat, str) and chat:
         try:
             return int(chat)
         except ValueError:
             return chat
+    kind = data.get("kind")
+    update_type = data.get("update_type")
+    if kind == "inline" or update_type in ("chosen_inline_result", "updateBotInlineSend"):
+        actor = data.get("from_id")
+        try:
+            if isinstance(actor, (int, str)):
+                return ("inline", int(actor))
+        except ValueError:
+            pass
+    if kind == "poll" or update_type in ("poll_answer", "updateMessagePoll", "updateMessagePollVote"):
+        poll = data.get("poll_id")
+        if poll is None:
+            raw = data.get("raw_update") or data.get("raw")
+            if isinstance(raw, dict):
+                raw = cast(dict[str, Any], raw)
+                if update_type == "poll_answer":
+                    answer = raw.get("poll_answer")
+                    raw = cast(dict[str, Any], answer) if isinstance(answer, dict) else {}
+                poll = raw.get("poll_id")
+        if isinstance(poll, (str, int)) and poll != "":
+            return ("poll", str(poll))
+    if kind == "cb":
+        message = data.get("inline_message_id")
+        if message is None and update_type == "updateInlineBotCallbackQuery":
+            message = data.get("msg_id")
+        inline_id = _inline_message_key(message)
+        if inline_id:
+            return ("inline-callback", inline_id)
     return None
+
+
+def _inline_message_key(value: object) -> str | None:
+    if isinstance(value, str):
+        return value.rstrip("=")
+    if not isinstance(value, dict):
+        return None
+    fields = cast(dict[str, object], value)
+    constructor = fields.get("_")
+    if constructor == "inputBotInlineMessageID":
+        fmt = "<iqq"
+        names = ("dc_id", "id", "access_hash")
+    elif constructor == "inputBotInlineMessageID64":
+        fmt = "<iqiq"
+        names = ("dc_id", "owner_id", "id", "access_hash")
+    else:
+        return None
+    from base64 import urlsafe_b64encode
+    from struct import error, pack
+
+    parts = tuple(fields.get(name) for name in names)
+    if not all(type(part) is int for part in parts):
+        return None
+    try:
+        return urlsafe_b64encode(pack(fmt, *parts)).decode("ascii").rstrip("=")
+    except error:
+        return None

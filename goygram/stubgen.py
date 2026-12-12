@@ -227,14 +227,19 @@ def _aliases(raw: str) -> list[str]:
 
 def _core_pyi(client_py: Path) -> list[str]:
     import ast
-    source = client_py.read_text(encoding="utf-8")
-    tree = ast.parse(source)
-    rows = source.splitlines()
     lines: list[str] = []
     seen: set[str] = set()
-    classes = [node for node in tree.body if isinstance(node, ast.ClassDef) and node.name in {"AppCore", "GoyGram"}]
-    classes.sort(key=lambda node: node.name != "GoyGram")
-    for node in classes:
+    classes: list[tuple[ast.ClassDef, list[str]]] = []
+    for path, names in ((client_py, {"AppCore", "GoyGram"}), (client_py.with_name("_client_media.py"), {"ClientMedia"})):
+        if not path.is_file():
+            continue
+        source = path.read_text(encoding="utf-8")
+        rows = source.splitlines()
+        for node in ast.parse(source).body:
+            if isinstance(node, ast.ClassDef) and node.name in names:
+                classes.append((node, rows))
+    classes.sort(key=lambda entry: entry[0].name != "GoyGram")
+    for node, rows in classes:
         for item in node.body:
             if not isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue

@@ -1,16 +1,18 @@
 # CopyLeft 2026 github.com/sepiol026-wq | telegram:@goymods. Licensed under AGPLv3.
 from __future__ import annotations
-import asyncio, hashlib, inspect, io, json, os, secrets, struct, time, logging
+import asyncio, json, os, secrets, struct, time, logging
 from contextlib import suppress
 from hashlib import sha1
 from pathlib import Path
 from collections.abc import Sequence
 from typing import Any, Literal, Protocol, TYPE_CHECKING, TypedDict, cast
-from goygram.errors import ChannelNotFoundError, ConnectionClosedError, FileReferenceExpiredError, FloodWaitError, GoyGramError, RPCError
+from goygram.errors import ChannelNotFoundError, ConnectionClosedError, FileReferenceExpiredError as FileReferenceExpiredError, FloodWaitError, GoyGramError, RPCError
 from goygram.api.types import mtname
 from goygram.core.bus import Bus
 from goygram.protocol.srp import compute_password_check
 from goygram.transports._mtproto_auth import TELEGRAM_RSA_KEYS as TELEGRAM_RSA_KEYS, AuthCrypto, exchange_auth_key
+from goygram.transports import _mtproto_files
+from goygram.transports._mtproto_tl_fallback import parse_user_obj as _parse_user_obj, tl_bytes_at as _tl_bytes_at
 from goygram.transports.upload import read_upload_part, validate_upload_part_size
 import re as _re
 
@@ -106,136 +108,6 @@ def _require_rx() -> _Rx:
         raise RuntimeError('rx (goygram.ext) is not available')
     return cast(_Rx, rx)
 
-def _tl_bytes_at(b:bytes, p:int)->tuple[bytes,int]:
-    n0 = b[p]
-    p += 1
-    if n0 == 254:
-        n = int.from_bytes(b[p:p+3], "little")
-        p += 3
-        head = 4
-    else:
-        n = n0
-        head = 1
-    d = b[p:p+n]
-    p += n
-    pad = (4 - ((head + n) % 4)) % 4
-    p += pad
-    return d, p
-
-
-def _skip_tl_object(b:bytes, p:int)->int:
-    if p + 4 > len(b):
-        return len(b)
-    cid = int.from_bytes(b[p:p+4], "little")
-    p += 4
-    if cid == 0x1cb5c415:
-        if p + 4 > len(b):
-            return len(b)
-        cnt = int.from_bytes(b[p:p+4], "little", signed=True)
-        p += 4
-        for _ in range(max(cnt, 0)):
-            p = _skip_tl_object(b, p)
-        return p
-    if cid in {0x997275b5, 0xbc799737}:
-        return p
-    if cid == 0x2144ca19:
-        p += 4
-        _, p = _tl_bytes_at(b, p)
-        return p
-    if cid in {0x31774388, 0xd3bc4b7a, 0x44747e9a}:
-        flags = int.from_bytes(b[p:p+4], "little", signed=True); p += 4
-        p += 8
-        _, p = _tl_bytes_at(b, p)
-        _, p = _tl_bytes_at(b, p)
-        if flags & (1 << 1):
-            _, p = _tl_bytes_at(b, p)
-        if flags & (1 << 4):
-            _, p = _tl_bytes_at(b, p)
-        _, p = _tl_bytes_at(b, p)
-        if flags & (1 << 0):
-            p += 4
-        _, p = _tl_bytes_at(b, p)
-        _, p = _tl_bytes_at(b, p)
-        _, p = _tl_bytes_at(b, p)
-        p += 4
-        if flags & (1 << 2):
-            p += 4
-        if flags & (1 << 3):
-            p += 4
-        if flags & (1 << 5):
-            p += 4
-        if flags & (1 << 6):
-            p += 4
-        return p
-    return len(b)
-
-
-def _parse_user_obj(b:bytes)->dict[str,Any]|None:
-    if len(b) < 12:
-        return None
-    cid = int.from_bytes(b[:4], "little")
-
-    if cid in {0x020b1422, 0xb1b8cc83, 0x8f97c628, 0x5c0d0a2a, 0xd8576e2a, 0x7fe4ab4, 0x2e13f2c3, 0xebe8e785, 0x31774388, 0xd3bc4b7a}:
-        return _parse_user_obj_v4(b, cid)
-    log.warning("Unsupported user constructor 0x%08x, raw_length=%s", cid, len(b))
-    return None
-
-
-def _parse_user_obj_v4(b:bytes, cid:int)->dict[str,Any]|None:
-    def _try_parse(with_flags2:bool)->dict[str,Any]|None:
-        try:
-            p = 4
-            if with_flags2:
-                flags = int.from_bytes(b[p:p+4], "little", signed=True); p += 4
-                _flags2 = int.from_bytes(b[p:p+4], "little", signed=True); p += 4
-            else:
-                flags = int.from_bytes(b[p:p+4], "little", signed=True); p += 4
-            user_id = int.from_bytes(b[p:p+8], "little", signed=False); p += 8
-            if user_id == 0 or user_id > 10**12:
-                return None
-            access_hash = None
-            if flags & (1 << 0):
-                access_hash = int.from_bytes(b[p:p+8], "little", signed=True); p += 8
-            first_name = None
-            if flags & (1 << 1):
-                raw, p = _tl_bytes_at(b, p)
-                first_name = raw.decode("utf-8", errors="ignore")
-            last_name = None
-            if flags & (1 << 2):
-                raw, p = _tl_bytes_at(b, p)
-                last_name = raw.decode("utf-8", errors="ignore")
-            username = None
-            if flags & (1 << 3) or flags & (1 << 6):
-                raw, p = _tl_bytes_at(b, p)
-                username = raw.decode("utf-8", errors="ignore")
-            phone = None
-            if flags & (1 << 4):
-                raw, p = _tl_bytes_at(b, p)
-                phone = raw.decode("utf-8", errors="ignore")
-            out: dict[str, Any] = {"id": user_id}
-            if access_hash is not None:
-                out["access_hash"] = access_hash
-            if first_name:
-                out["first_name"] = first_name
-            if last_name:
-                out["last_name"] = last_name
-            if username:
-                out["username"] = username
-            if phone:
-                out["phone"] = phone
-            return out
-        except Exception:
-            return None
-    try:
-        result = _try_parse(True)
-        if result is None:
-            result = _try_parse(False)
-        if result is None:
-            log.warning("User parse: both modes failed for cid=0x%08x, raw_length=%s", cid, len(b))
-        return result
-    except Exception:
-        log.warning("User parse exception for cid=0x%08x, raw_length=%s", cid, len(b))
-        return None
 
 class ProxyCfg:
     def __init__(self, scheme:str, host:str, port:int, user:str|None=None, pwd:str|None=None)->None:
@@ -1810,207 +1682,22 @@ class MTNet:
             self._annotate_short_sent(item, chat_id, message_text)
 
     async def upload_file(self, source: Any, *, file_name: str | None = None, part_size: int = 524288, progress: Any = None, concurrency: int = 4) -> dict[str, Any]:
-        validate_upload_part_size(part_size)
-        if not 1 <= concurrency <= 16:
-            raise ValueError("concurrency must be between 1 and 16")
-        close_source = False
-        if isinstance(source, (str, os.PathLike)):
-            path = Path(os.fsdecode(cast("str | os.PathLike[str] | os.PathLike[bytes]", source)))
-            handle = path.open("rb")
-            file_name = file_name or path.name
-            close_source = True
-        elif isinstance(source, (bytes, bytearray, memoryview)):
-            handle = io.BytesIO(bytes(cast(Sequence[int], source)))
-            close_source = True
-        else:
-            handle = source
-        file_name = file_name or "file"
-        file_id = secrets.randbits(63)
-        parts = 0
-        sent = 0
-        total_read = 0
-        total_size: int | None = None
-        md5 = hashlib.new("md5")
-        pending: set[asyncio.Task[int]] = set()
-        completed: asyncio.Queue[asyncio.Task[int]] = asyncio.Queue()
-        big = False
-
-        async def upload_part(index: int, chunk: bytes, count: int | None) -> int:
-            if big:
-                result = await self.call("upload.saveBigFilePart", file_id=file_id, file_part=index, file_total_parts=count, bytes=chunk)
-            else:
-                result = await self.call("upload.saveFilePart", file_id=file_id, file_part=index, bytes=chunk)
-            if result.get("ok") is False or result.get("result") is False or result.get("result") == {"_": "boolFalse"}:
-                method = "upload.saveBigFilePart" if big else "upload.saveFilePart"
-                raise RuntimeError(f"{method} failed")
-            return len(chunk)
-
-        async def report_progress(size: int) -> None:
-            nonlocal sent
-            sent += size
-            if progress is not None and size:
-                result = progress(sent, total_size or sent)
-                if inspect.isawaitable(result):
-                    await result
-
-        async def collect_ready() -> None:
-            task = await completed.get()
-            while True:
-                pending.remove(task)
-                await report_progress(task.result())
-                if completed.empty():
-                    return
-                task = completed.get_nowait()
-
-        try:
-            if getattr(handle, "seekable", lambda: False)():
-                current = handle.tell()
-                try:
-                    total_size = int(handle.seek(0, os.SEEK_END) - current)
-                finally:
-                    handle.seek(current)
-            if total_size is not None and total_size <= 0:
-                raise ValueError("cannot upload an empty file")
-            big = total_size is None or total_size > 10 * 1024 * 1024
-            known_parts = (total_size + part_size - 1) // part_size if total_size is not None else None
-            while True:
-                if len(pending) >= concurrency:
-                    await collect_ready()
-                chunk = read_upload_part(handle, part_size)
-                if not chunk and not parts:
-                    raise ValueError("cannot upload an empty file")
-                total_read += len(chunk)
-                if not big:
-                    md5.update(chunk)
-                if total_size is None and len(chunk) < part_size:
-                    while pending:
-                        await collect_ready()
-                    count = parts + bool(chunk)
-                    total_size = total_read
-                    await report_progress(await upload_part(parts, chunk, count))
-                    parts = count
-                    break
-                if total_size is not None:
-                    if total_read > total_size or (len(chunk) < part_size and total_read != total_size):
-                        raise ValueError("upload source size changed while reading")
-                    if not chunk:
-                        break
-                count = known_parts if known_parts is not None else -1
-                if concurrency == 1:
-                    await report_progress(await upload_part(parts, chunk, count))
-                else:
-                    task = asyncio.create_task(upload_part(parts, chunk, count))
-                    pending.add(task)
-                    task.add_done_callback(completed.put_nowait)
-                parts += 1
-            while pending:
-                await collect_ready()
-        finally:
-            if pending:
-                for task in pending:
-                    task.cancel()
-                await asyncio.gather(*pending, return_exceptions=True)
-            if close_source:
-                handle.close()
-        return {"id": file_id, "parts": parts, "name": file_name, "md5": md5.hexdigest() if not big else "", "big": big}
+        return await _mtproto_files.upload_file(
+            self.call, read_upload_part, validate_upload_part_size, source,
+            file_name=file_name, part_size=part_size, progress=progress, concurrency=concurrency,
+        )
 
     async def refresh_file_reference(self, source: Any, location: dict[str, Any]) -> dict[str, Any]:
-        document: dict[str, Any] | None = None
-        if isinstance(source, dict):
-            source = cast(dict[str, Any], source)
-            document = source.get("document") if isinstance(source.get("document"), dict) else source
-            if document is not None and document.get("_") != "document":
-                media: dict[str, Any] | None = source.get("media")
-                document = media.get("document") if isinstance(media, dict) else None
-        if not isinstance(document, dict) or not isinstance(document.get("id"), int):
-            raise FileReferenceExpiredError(400, "file reference expired and source is unknown")
-        src_value: dict[str, Any] = cast(dict[str, Any], source) if isinstance(source, dict) else {}
-        origin_value = src_value.get("message")
-        origin: dict[str, Any] | None = cast(dict[str, Any], origin_value) if isinstance(origin_value, dict) else None
-        if origin is None or origin.get("msg_id") is None:
-            raise FileReferenceExpiredError(400, "file reference refresh requires the message origin")
-        peer = await self.resolve_peer(origin.get("peer"))
-        decoded = _require_rx().deserialize_constructor(peer)
-        ids: list[dict[str, Any]] = [{"_": "inputMessageID", "id": int(origin["msg_id"])}]
-        if isinstance(decoded, dict) and decoded.get("_") == "inputPeerChannel":
-            result = await self.call("channels.getMessages", channel={**decoded, "_": "inputChannel"}, id=ids)
-        else:
-            result = await self.call("messages.getMessages", id=ids)
-        body: dict[str, Any] = cast(dict[str, Any], result.get("result")) if isinstance(result.get("result"), dict) else result
-        messages: list[dict[str, Any] | None] | None = body.get("messages")
-        fresh: dict[str, Any] | None = messages[0] if isinstance(messages, list) and messages else None
-        fresh_media_value = fresh.get("media") if isinstance(fresh, dict) else None
-        fresh_media: dict[str, Any] | None = cast(dict[str, Any], fresh_media_value) if isinstance(fresh_media_value, dict) else None
-        fresh_doc_value = fresh_media.get("document") if isinstance(fresh_media, dict) else None
-        doc: dict[str, Any] | None = cast(dict[str, Any], fresh_doc_value) if isinstance(fresh_doc_value, dict) else None
-        if doc is not None and doc.get("id") == document.get("id") and isinstance(doc.get("file_reference"), (bytes, bytearray)):
-            self._ingest_entities(body)
-            updated = dict(location)
-            updated["file_reference"] = bytes(doc["file_reference"])
-            return updated
-        raise FileReferenceExpiredError(400, "file reference refresh returned no document")
+        return await _mtproto_files.refresh_file_reference(
+            self.call, self.resolve_peer, self._ingest_entities,
+            lambda peer: _require_rx().deserialize_constructor(peer), source, location,
+        )
 
     async def download_file(self, location: Any, destination: Any, *, offset: int = 0, limit: int = 524288, progress: Any = None, media_source: Any = None) -> int:
-        if limit < 1024 or limit > 524288 or limit % 1024:
-            raise ValueError("limit must be a multiple of 1024 between 1024 and 524288")
-        close_target = False
-        temp_path: Path | None = None
-        if isinstance(destination, (str, os.PathLike)):
-            from tempfile import NamedTemporaryFile
-
-            target = Path(os.fsdecode(cast("str | os.PathLike[str] | os.PathLike[bytes]", destination)))
-            target.parent.mkdir(parents=True, exist_ok=True)
-            handle = NamedTemporaryFile(dir=target.parent, delete=False)
-            temp_path = Path(handle.name)
-            close_target = True
-        else:
-            target = None
-            handle = destination
-        total = 0
-        reference_refresh_attempted = False
-        refresh_source = media_source
-        try:
-            while True:
-                try:
-                    response = await self.call("upload.getFile", location=location, offset=offset + total, limit=limit)
-                except FileReferenceExpiredError:
-                    if reference_refresh_attempted or refresh_source is None:
-                        raise
-                    reference_refresh_attempted = True
-                    location = await self.refresh_file_reference(refresh_source, location)
-                    continue
-                body: dict[str, Any] = cast(dict[str, Any], response.get("result")) if isinstance(response.get("result"), dict) else response
-                payload = body.get("bytes")
-                if isinstance(payload, str):
-                    try:
-                        payload = bytes.fromhex(payload)
-                    except ValueError:
-                        payload = None
-                if not isinstance(payload, (bytes, bytearray)):
-                    raise RuntimeError("upload.getFile returned no bytes")
-                chunk = bytes(payload)
-                if not chunk:
-                    break
-                handle.write(chunk)
-                total += len(chunk)
-                if progress is not None:
-                    if inspect.iscoroutinefunction(progress):
-                        await progress(total, 0)
-                    else:
-                        progress(total, 0)
-                if len(chunk) < limit:
-                    break
-        except BaseException:
-            if temp_path is not None:
-                temp_path.unlink(missing_ok=True)
-            raise
-        finally:
-            if close_target:
-                handle.close()
-        if temp_path is not None and target is not None:
-            os.chmod(temp_path, 0o600)
-            os.replace(temp_path, target)
-        return total
+        return await _mtproto_files.download_file(
+            self.call, self.refresh_file_reference, location, destination,
+            offset=offset, limit=limit, progress=progress, media_source=media_source,
+        )
 
     async def send_container(self, calls: list[tuple[str, dict[str, Any]]]) -> int:
         if not 1 <= len(calls) <= 1024:

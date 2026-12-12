@@ -2,7 +2,7 @@
 from __future__ import annotations
 from functools import lru_cache
 from collections.abc import Sequence
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 _ATOM = {type(None), bool, int, float, str, bytes, bytearray, memoryview}
 
@@ -41,40 +41,22 @@ def dump(v: object) -> Any:
     return v
 
 
-class User:
-    __slots__ = ('id', 'is_bot', 'first_name', 'username')
-    def __init__(self, id: int, is_bot: bool, first_name: str, username: str|None = None) -> None:
-        self.id = id
-        self.is_bot = is_bot
-        self.first_name = first_name
-        self.username = username
+_LEGACY = {"User", "Chat", "Message"}
+__all__ = ["dump", "User", "Chat", "Message"]
 
-    def to_dict(self) -> dict[str, Any]:
-        return {"id": self.id, "is_bot": self.is_bot, "first_name": self.first_name, "username": self.username}
+if TYPE_CHECKING:
+    from goygram.api._legacy_types import Chat as Chat, Message as Message, User as User
 
 
-class Chat:
-    __slots__ = ('id', 'type', 'title', 'username')
-    def __init__(self, id: int, type: str, title: str|None = None, username: str|None = None) -> None:
-        self.id = id
-        self.type = type
-        self.title = title
-        self.username = username
+def __getattr__(name: str) -> Any:
+    if name not in _LEGACY:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    from goygram.api import _legacy_types
 
-    def to_dict(self) -> dict[str, Any]:
-        return {"id": self.id, "type": self.type, "title": self.title, "username": self.username}
+    value = getattr(_legacy_types, name)
+    globals()[name] = value
+    return value
 
 
-class Message:
-    __slots__ = ('message_id', 'date', 'chat', 'text')
-    def __init__(self, message_id: int, date: int, chat: Chat, text: str|None = None) -> None:
-        self.message_id = message_id
-        self.date = date
-        self.chat = chat
-        self.text = text
-
-    def to_dict(self) -> dict[str, Any]:
-        return {"message_id": self.message_id, "date": self.date, "chat": dump(self.chat), "text": self.text}
-
-
-__all__ = ['dump', 'User', 'Chat', 'Message']
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | _LEGACY)
