@@ -24,6 +24,8 @@
     &middot;
     <a href="https://github.com/GoyGram/GoyGram/blob/main/CHANGELOG.md">Changelog</a>
     &middot;
+    <a href="https://t.me/goygram_lib">Telegram channel</a>
+    &middot;
     <a href="https://github.com/GoyGram/GoyGram/issues">Report bug</a>
     &middot;
     <a href="https://github.com/GoyGram/GoyGram/issues">Request feature</a>
@@ -42,7 +44,7 @@
 [![License: AGPL v3][license-shield]][license-url]
 [![Strict CI][strict-shield]][strict-url]
 [![Publish][pub-shield]][pub-url]
-[![Telegram][telegram-shield]][telegram-url]
+[![Telegram channel][telegram-shield]][telegram-url]
 [![Platforms][mtproto-shield]][mtproto-url]
 [![OpSec][opsec-shield]][opsec-url]
 [![Docs][docs-shield]][docs-url]
@@ -254,8 +256,8 @@ Questions and bug reports go to [GitHub issues](https://github.com/GoyGram/GoyGr
 [strict-url]: https://github.com/GoyGram/GoyGram/actions
 [pub-shield]: https://img.shields.io/github/actions/workflow/status/GoyGram/GoyGram/pub.yml?style=for-the-badge&label=publish
 [pub-url]: https://github.com/GoyGram/GoyGram/actions
-[telegram-shield]: https://img.shields.io/badge/Telegram-MTProto_%7C_BotAPI-2CA5E0.svg?style=for-the-badge&logo=telegram
-[telegram-url]: https://telegram.org
+[telegram-shield]: https://img.shields.io/badge/Telegram-Channel-2CA5E0.svg?style=for-the-badge&logo=telegram
+[telegram-url]: https://t.me/goygram_lib
 [mtproto-shield]: https://img.shields.io/badge/Platforms-Linux_%7C_macOS_%7C_Windows_%7C_Android-4B4B4B.svg?style=for-the-badge&logo=linux&logoColor=white
 [mtproto-url]: https://pypi.org/project/goygram/
 [opsec-shield]: https://img.shields.io/badge/OpSec-Vault_Encrypted-black.svg?style=for-the-badge
