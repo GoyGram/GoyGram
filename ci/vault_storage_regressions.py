@@ -81,6 +81,8 @@ def verify_machine_warning():
         warning.reset_mock()
         assert Session.load(p).data == {"proof":1}
         warning.assert_called_once()
+        assert Session.load(p).data == {"proof":1}
+        warning.assert_called_once()
         text, name = warning.call_args.args
         assert name == p.name and "machine-derived key" in text and "fixture-hidden-machine" not in text
 

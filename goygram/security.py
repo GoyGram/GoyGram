@@ -15,6 +15,7 @@ import tempfile
 from contextlib import suppress
 from functools import lru_cache, partial
 from pathlib import Path
+from threading import Lock
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Protocol, TextIO, TypeVar, cast
 
@@ -215,6 +216,19 @@ def _write_vault(path: Path, payload: dict[str, Any], session_name: str) -> None
         raise
 
 
+_warned_vaults: set[Path] = set()
+_vault_warning_lock = Lock()
+
+
+def _first_machine_warning(path: Path) -> bool:
+    key = path.resolve()
+    with _vault_warning_lock:
+        if key in _warned_vaults:
+            return False
+        _warned_vaults.add(key)
+        return True
+
+
 def _read_vault(path: Path, session_name: str, *, warn_machine: bool = True) -> dict[str, Any] | None:
     raw = path.read_bytes()
     if not raw:
@@ -226,7 +240,7 @@ def _read_vault(path: Path, session_name: str, *, warn_machine: bool = True) -> 
         data = json.loads(plain.decode())
     except Exception as e:
         raise ValueError(f"Cannot decrypt vault {path.name}") from e
-    if warn_machine and machine_derived and isinstance(data, dict):
+    if warn_machine and machine_derived and isinstance(data, dict) and _first_machine_warning(path):
         log.warning("Vault %s opened with a machine-derived key. Anyone with the vault and this host's machine ID can decrypt it. Re-encrypt it with an explicitly configured GOYGRAM_VAULT_KEY.", path.name)
     return cast(dict[str, Any] | None, data)
 
