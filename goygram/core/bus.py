@@ -14,4 +14,3 @@ class Bus:
 
     async def fetch(self) -> dict[str, Any]:
         return await self.q.get()
-

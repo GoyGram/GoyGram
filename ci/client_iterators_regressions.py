@@ -59,7 +59,7 @@ class ClientIteratorsRegressions(unittest.IsolatedAsyncioTestCase):
             ("_SearchIter", app.iter_search, (12, "q")),
             ("_DialogIter", app.iter_dialogs, ()),
         ):
-            with self.subTest(symbol=symbol), patch(f"goygram.client.{symbol}") as factory:
+            with self.subTest(symbol=symbol), patch(f"goygram._client_core.{symbol}") as factory:
                 self.assertIs(method(*args), factory.return_value)
                 self.assertIs(factory.call_args.args[0], app)
 

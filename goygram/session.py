@@ -6,12 +6,12 @@ import json
 from pathlib import Path
 from typing import Any
 
-from goygram.security import (
-    _decrypt_vault_data,
-    _encrypt_vault_data,
-    _extract_auth_blob,
-    _read_vault,
-    _write_vault,
+from goygram._security.vault import (
+    decrypt_vault_data as _decrypt_vault_data,
+    encrypt_vault_data as _encrypt_vault_data,
+    extract_auth_blob as _extract_auth_blob,
+    read_vault as _read_vault,
+    write_vault as _write_vault,
 )
 
 STRING_PREFIX = "goygram_v2:"
@@ -109,7 +109,7 @@ class Session:
 
     @classmethod
     def from_string(cls, value: str, name: str | None = None, *, persist: bool | None = None) -> "Session":
-        token = value[len(STRING_PREFIX):] if value.startswith(STRING_PREFIX) else value
+        token = value[len(STRING_PREFIX) :] if value.startswith(STRING_PREFIX) else value
         raw = base64.urlsafe_b64decode(_b64pad(token))
         session_name = name if name is not None else "default"
         plain = _decrypt_vault_data(raw, session_name)

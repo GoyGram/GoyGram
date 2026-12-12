@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import struct
+from collections.abc import Callable
 from typing import Any
 
 from goygram.protocol.tl_core import VECTOR_ID, Reader
@@ -102,4 +104,150 @@ def parse_user_obj_v4(b: bytes, cid: int) -> dict[str, Any] | None:
             except ValueError:
                 continue
     log.warning("User parse failed for cid=0x%08x, raw_length=%s", cid, len(b))
+    return None
+
+
+def parse_phone_code_hash(result: bytes) -> str | None:
+    try:
+        reader = Reader(result)
+        cid = reader.u32()
+        if cid == 0xF8827EBF:
+            _ = reader.tl_bytes()
+            return reader.tl_string()
+        if cid == 0xD7CEF980:
+            _ = reader.tl_bytes()
+            return reader.tl_string()
+        if cid != 0x5E002502:
+            return None
+        flags = reader.u32()
+        sent_code_type = reader.u32()
+
+        if sent_code_type in {0x3DBB5986, 0xC000BBA2, 0x5353E5A7}:
+            _ = reader.i32()
+        elif sent_code_type == 0xAB03C6D9:
+            _ = reader.tl_string()
+        elif sent_code_type == 0x82006484:
+            _ = reader.tl_bytes()
+            _ = reader.i32()
+        elif sent_code_type == 0xF450F59B:
+            type_flags = reader.u32()
+            if type_flags & (1 << 0) or type_flags & (1 << 1):
+                pass
+            _ = reader.tl_string()
+            _ = reader.i32()
+            if type_flags & (1 << 3):
+                _ = reader.i32()
+            if type_flags & (1 << 4):
+                _ = reader.i32()
+        elif sent_code_type == 0xA5491DEA:
+            _ = reader.u32()
+        elif sent_code_type == 0xD9565C39:
+            _ = reader.tl_string()
+            _ = reader.i32()
+        elif sent_code_type == 0x9FD736:
+            type_flags = reader.u32()
+            if type_flags & (1 << 0):
+                _ = reader.tl_bytes()
+            if type_flags & (1 << 2):
+                _ = reader.i64()
+                _ = reader.tl_bytes()
+            if type_flags & (1 << 1):
+                _ = reader.tl_string()
+                _ = reader.i32()
+            _ = reader.i32()
+        elif sent_code_type in {0xA416AC81, 0xB37794AF}:
+            type_flags = reader.u32()
+            if type_flags & 1:
+                _ = reader.tl_string()
+        else:
+            return None
+        if flags & (1 << 1):
+            _ = reader.u32()
+        if flags & (1 << 2):
+            _ = reader.i32()
+        return reader.tl_string()
+    except (IndexError, struct.error, UnicodeError, ValueError):
+        return None
+
+
+def parse_auth_result(result: bytes, auth_key: bytes | None) -> dict[str, Any] | None:
+    reader = Reader(result)
+    try:
+        cid = reader.u32()
+        if cid not in (0x44747E9A, 0x2EA2C0D4):
+            return None
+        flags = reader.u32()
+        if cid == 0x44747E9A:
+            if flags & 1:
+                reader.u32()
+            return {"ok": True, "auth_key": auth_key or b""}
+        if flags & (1 << 1):
+            reader.i32()
+        if flags & 1:
+            reader.i32()
+        if flags & (1 << 2):
+            reader.tl_bytes()
+        user = parse_user_obj(result[reader.p :])
+        if user is None:
+            return None
+        return {"ok": True, "auth_key": auth_key or b"", "user": user}
+    except ValueError:
+        return None
+
+
+def parse_account_password(result: bytes) -> dict[str, Any] | None:
+    reader = Reader(result)
+    try:
+        if reader.u32() != 0x957B50FB:
+            return None
+        flags = reader.u32()
+        out: dict[str, Any] = {
+            "ok": True,
+            "has_recovery": bool(flags & 1),
+            "has_secure_values": bool(flags & (1 << 1)),
+            "has_password": bool(flags & (1 << 2)),
+        }
+        if flags & (1 << 2):
+            algo_cid = reader.u32()
+            if algo_cid != 0x3A912D4A:
+                return {
+                    "ok": False,
+                    "error": f"UNSUPPORTED_PASSWORD_ALGO_{algo_cid:x}",
+                    "error_message": f"UNSUPPORTED_PASSWORD_ALGO_{algo_cid:x}",
+                }
+            salt1 = reader.tl_bytes()
+            salt2 = reader.tl_bytes()
+            g = reader.i32()
+            prime = reader.tl_bytes()
+            out["current_algo"] = {"salt1": salt1, "salt2": salt2, "g": g, "p": prime}
+            out["srp_B"] = reader.tl_bytes()
+            out["srp_id"] = reader.i64()
+        if flags & (1 << 3):
+            out["hint"] = reader.tl_bytes().decode("utf-8", errors="ignore")
+        return out
+    except ValueError:
+        return None
+
+
+def parse_login_token(result: bytes, parse_auth: Callable[[bytes], dict[str, Any] | None]) -> dict[str, Any] | None:
+    reader = Reader(result)
+    try:
+        cid = reader.u32()
+        if cid == 0x629F1980:
+            expires = reader.i32()
+            return {"ok": True, "type": "loginToken", "expires": expires, "token": reader.tl_bytes()}
+        if cid == 0x068E9916:
+            dc_id = reader.i32()
+            return {"ok": True, "type": "loginTokenMigrateTo", "dc_id": dc_id, "token": reader.tl_bytes()}
+        if cid == 0x390D5C5E:
+            if len(result) - reader.p < 4:
+                return None
+            auth_bytes = result[reader.p :]
+            parsed = parse_auth(auth_bytes)
+            if parsed:
+                parsed["type"] = "loginTokenSuccess"
+                return parsed
+            return {"ok": True, "type": "loginTokenSuccess", "raw": auth_bytes.hex()}
+    except ValueError:
+        return None
     return None

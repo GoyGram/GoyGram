@@ -43,8 +43,9 @@ class _Lease:
                 return
             except TimeoutError:
                 deadline = time.time() + _LEASE_SECONDS
-                updated = StateItem(self.pending.state, {**self.pending.data, "_deadline": deadline},
-                                    max(self.pending.expiry, deadline))
+                updated = StateItem(
+                    self.pending.state, {**self.pending.data, "_deadline": deadline}, max(self.pending.expiry, deadline)
+                )
                 if not await cas(key, self.pending, updated):
                     raise _FlowBusy("screen update lease was lost")
                 self.pending = updated
@@ -98,16 +99,14 @@ class Select:
 
     def buttons(self, data: Mapping[str, Any], depth: int) -> list[_Button]:
         current = data.get(self.key)
-        return [(f"✓ {label}" if value == current else label, ("set", self.key, value))
-                for label, value in self.options.items()]
+        return [
+            (f"✓ {label}" if value == current else label, ("set", self.key, value))
+            for label, value in self.options.items()
+        ]
 
 
 class _Namespace(Protocol):
     def __call__(self, name: str, /) -> AsyncStorage: ...
-
-
-class _SQLiteNamespace(Protocol):
-    def __call__(self, name: str, /, *, legacy_state: str) -> AsyncStorage: ...
 
 
 _Source = str | bytes | Path | dict[str, Any]
@@ -142,29 +141,31 @@ class Screen:
 
 class Flow:
     def __init__(
-        self, app: GoyGram, name: str, screens: Mapping[str, Screen], *,
-        storage: AsyncStorage, ttl: float = 3600.0,
+        self,
+        app: GoyGram,
+        name: str,
+        screens: Mapping[str, Screen],
+        *,
+        storage: AsyncStorage,
+        ttl: float = 3600.0,
     ) -> None:
         if not 1 <= len(name) <= 24 or not name.isascii() or not name.replace("-", "").replace("_", "").isalnum():
             raise ValueError("flow name must be 1–24 letters, digits, hyphens or underscores")
         if not screens or any(target not in screens for screen in screens.values() for target in screen.links.values()):
             raise ValueError("each flow link must target a registered screen")
-        if any(screen.input is not None and screen.input.next_screen is not None
-               and screen.input.next_screen not in screens for screen in screens.values()):
+        if any(
+            screen.input is not None
+            and screen.input.next_screen is not None
+            and screen.input.next_screen not in screens
+            for screen in screens.values()
+        ):
             raise ValueError("each text input must target a registered screen")
         if ttl <= 0:
             raise ValueError("flow TTL must be positive")
         self.app = app
         self._prefix = f"gg:{name}:"
         namespace = getattr(storage, "namespace", None)
-        if callable(namespace):
-            from goygram.storage import SQLiteStorage
-            if isinstance(storage, SQLiteStorage):
-                self.storage = cast(_SQLiteNamespace, namespace)(f"flow:{name}", legacy_state=self._prefix)
-            else:
-                self.storage = cast(_Namespace, namespace)(f"flow:{name}")
-        else:
-            self.storage = storage
+        self.storage = cast(_Namespace, namespace)(f"flow:{name}") if callable(namespace) else storage
         cas = getattr(self.storage, "compare_and_swap", None)
         self._cas = cast(_CAS, cas) if callable(cas) else None
         self.screens = dict(screens)
@@ -184,6 +185,7 @@ class Flow:
     async def _handle(self, event: Obj) -> None:
         if await self.dispatch(event):
             from goygram.errors import StopPropagation
+
             raise StopPropagation
 
     def _lock(self, key: StateKey) -> asyncio.Lock:
@@ -240,15 +242,18 @@ class Flow:
         value = screen.text(data.copy()) if callable(screen.text) else screen.text
         return (await value if isawaitable(value) else value), keyboard, actions
 
-    async def _edit(
-        self, chat_id: int, message_id: int, text: str, transport: str, keyboard: KbdBuilder
-    ) -> None:
+    async def _edit(self, chat_id: int, message_id: int, text: str, transport: str, keyboard: KbdBuilder) -> None:
         result: object = await self.app.edit_msg(chat_id, message_id, text, via=transport, kbd=keyboard)
         if transport == "mt":
             _mt_result(result)
 
     async def _send(
-        self, key: StateKey, text: str, transport: str, keyboard: KbdBuilder, media: Photo | Document | None,
+        self,
+        key: StateKey,
+        text: str,
+        transport: str,
+        keyboard: KbdBuilder,
+        media: Photo | Document | None,
     ) -> int:
         if media is None:
             result: object = await self.app.send_msg(key[0], text, via=transport, kbd=keyboard)
@@ -257,9 +262,13 @@ class Flow:
             if transport == "bot":
                 source = await _bot_media(media)
                 request = cast(Callable[..., Awaitable[object]], self.app.bot_req)
-                result = await request("sendPhoto" if kind == "photo" else "sendDocument",
-                                       chat_id=key[0], caption=text, reply_markup=keyboard.build(),
-                                       **{kind: source})
+                result = await request(
+                    "sendPhoto" if kind == "photo" else "sendDocument",
+                    chat_id=key[0],
+                    caption=text,
+                    reply_markup=keyboard.build(),
+                    **{kind: source},
+                )
             else:
                 source = await self._mt_media(media)
                 result = await self.app.send_media(key[0], source, kind, text, via=transport, kbd=keyboard)
@@ -271,38 +280,51 @@ class Flow:
         if isinstance(source, dict):
             return source
         if isinstance(source, str) and source.startswith(("https://", "http://")):
-            return {"_": "inputMediaPhotoExternal" if kind == "photo" else "inputMediaDocumentExternal",
-                    "url": source}
+            return {"_": "inputMediaPhotoExternal" if kind == "photo" else "inputMediaDocumentExternal", "url": source}
         transport = self.app.core.mt
         if transport is None:
             raise RuntimeError("mt net is not configured")
-        uploaded = cast(dict[str, Any], await transport.upload_file(source, file_name=media.file_name))
+        uploaded = await transport.upload_file(source, file_name=media.file_name)
         file = {key: uploaded[key] for key in ("id", "parts", "name")}
         file["_"] = "inputFileBig" if uploaded.get("big") else "inputFile"
         if not uploaded.get("big"):
             file["md5_checksum"] = uploaded.get("md5", "")
         if kind == "photo":
             return {"_": "inputMediaUploadedPhoto", "file": file}
-        return {"_": "inputMediaUploadedDocument", "file": file, "mime_type": guess_type(str(uploaded["name"]))[0] or "application/octet-stream",
-                "attributes": [{"_": "documentAttributeFilename", "file_name": uploaded["name"]}]}
+        return {
+            "_": "inputMediaUploadedDocument",
+            "file": file,
+            "mime_type": guess_type(str(uploaded["name"]))[0] or "application/octet-stream",
+            "attributes": [{"_": "documentAttributeFilename", "file_name": uploaded["name"]}],
+        }
 
     async def _edit_media(
-        self, chat_id: int, message_id: int, text: str, transport: str, keyboard: KbdBuilder,
+        self,
+        chat_id: int,
+        message_id: int,
+        text: str,
+        transport: str,
+        keyboard: KbdBuilder,
         media: Photo | Document,
     ) -> None:
         if transport == "bot":
             source = await _bot_media(media)
-            await self.app.bot_req("editMessageMedia", chat_id=chat_id, message_id=message_id,
-                                   media={"type": _kind(media), "media": source, "caption": text},
-                                   reply_markup=keyboard.build())
+            await self.app.bot_req(
+                "editMessageMedia",
+                chat_id=chat_id,
+                message_id=message_id,
+                media={"type": _kind(media), "media": source, "caption": text},
+                reply_markup=keyboard.build(),
+            )
         else:
             transport_obj = self.app.core.mt
             if transport_obj is None:
                 raise RuntimeError("mt net is not configured")
             peer = await transport_obj.resolve_peer(chat_id)
             media_tl = await self._mt_media(media)
-            result: object = await self.app.mt_req("messages.editMessage", peer=peer, id=message_id,
-                                                   message=text, media=media_tl, kbd=keyboard)
+            result: object = await self.app.mt_req(
+                "messages.editMessage", peer=peer, id=message_id, message=text, media=media_tl, kbd=keyboard
+            )
             _mt_result(result)
 
     async def _remove(self, chat_id: int, message_id: int, transport: str) -> None:
@@ -312,10 +334,15 @@ class Flow:
                 _mt_result(result)
         except Exception:
             from goygram.logging import get_logger
+
             get_logger("goygram.ui").warning("Could not remove the replaced screen message %s", message_id)
 
     async def _apply(
-        self, key: StateKey, window: _Data, physical: StateItem | None, previous: StateItem | None,
+        self,
+        key: StateKey,
+        window: _Data,
+        physical: StateItem | None,
+        previous: StateItem | None,
     ) -> int:
         text, keyboard, actions = await self._render(window)
         stack = cast(list[str], window["stack"])
@@ -331,8 +358,11 @@ class Flow:
         if cas is not None:
             deadline = time.time() + _LEASE_SECONDS
             undo = {"data": previous.data, "expiry": previous.expiry} if previous is not None else None
-            pending = StateItem(self._prefix, {"_claim": window["revision"], "_deadline": deadline, "_previous": undo},
-                                max(deadline, previous.expiry if previous is not None else deadline))
+            pending = StateItem(
+                self._prefix,
+                {"_claim": window["revision"], "_deadline": deadline, "_previous": undo},
+                max(deadline, previous.expiry if previous is not None else deadline),
+            )
             acquisition = asyncio.ensure_future(cas(key, physical, pending))
             try:
                 acquired = await asyncio.shield(acquisition)
@@ -355,9 +385,13 @@ class Flow:
                     await self._edit_media(key[0], message_id, text, transport, keyboard, media)
                 elif actions or current is not None and (current["actions"] or text != current.get("text")):
                     await self._edit(key[0], message_id, text, transport, keyboard)
-            window.update(message=message_id, text=text, actions=actions,
-                          media=_kind(media) if media is not None else None,
-                          input=[screen.input.key, screen.input.next_screen] if screen.input is not None else None)
+            window.update(
+                message=message_id,
+                text=text,
+                actions=actions,
+                media=_kind(media) if media is not None else None,
+                input=[screen.input.key, screen.input.next_screen] if screen.input is not None else None,
+            )
             item = StateItem(self._prefix, window, time.time() + self.ttl)
             if lease is not None and heartbeat is not None and cas is not None:
                 lease.stop.set()
@@ -384,17 +418,27 @@ class Flow:
         return message_id
 
     async def _rollback(
-        self, cas: _CAS, key: StateKey, pending: StateItem, previous: StateItem | None,
+        self,
+        cas: _CAS,
+        key: StateKey,
+        pending: StateItem,
+        previous: StateItem | None,
     ) -> None:
         try:
             await cas(key, pending, previous)
         except Exception:
             from goygram.logging import get_logger
+
             get_logger("goygram.ui").warning("Could not release the screen update lease", exc_info=True)
 
     async def show(
-        self, chat_id: int, user_id: int, screen: str,
-        *, data: Mapping[str, Any] | None = None, via: str | None = None,
+        self,
+        chat_id: int,
+        user_id: int,
+        screen: str,
+        *,
+        data: Mapping[str, Any] | None = None,
+        via: str | None = None,
     ) -> int:
         if screen not in self.screens:
             raise KeyError(screen)
@@ -414,14 +458,25 @@ class Flow:
                 if not stack or stack[-1] != screen:
                     stack = _recent_history([*stack, screen])
                 merged = {**current["data"], **(data or {})}
-            window: _Data = {"transport": transport, "stack": stack, "data": merged,
-                             "revision": secrets.token_urlsafe(12),
-                             "input_msg_id": current.get("input_msg_id", 0) if current is not None else 0}
+            window: _Data = {
+                "transport": transport,
+                "stack": stack,
+                "data": merged,
+                "revision": secrets.token_urlsafe(12),
+                "input_msg_id": current.get("input_msg_id", 0) if current is not None else 0,
+            }
             return await self._apply(key, window, physical, previous)
 
     async def _dispatch_text(self, event: Obj) -> bool:
-        if (not self._has_input or event.is_me or not event.text.strip() or event.reply_to_msg_id is None
-                or event.chat_id is None or event.from_id is None or event.msg_id is None):
+        if (
+            not self._has_input
+            or event.is_me
+            or not event.text.strip()
+            or event.reply_to_msg_id is None
+            or event.chat_id is None
+            or event.from_id is None
+            or event.msg_id is None
+        ):
             return False
         try:
             key = (int(event.chat_id), int(event.from_id))
@@ -447,8 +502,13 @@ class Flow:
                 stack = _recent_history([*stack, target])
             if stack[-1] not in self.screens:
                 return False
-            window = {**current, "stack": stack, "data": {**current["data"], name: event.text},
-                      "revision": secrets.token_urlsafe(12), "input_msg_id": event_message}
+            window = {
+                **current,
+                "stack": stack,
+                "data": {**current["data"], name: event.text},
+                "revision": secrets.token_urlsafe(12),
+                "input_msg_id": event_message,
+            }
             try:
                 await self._apply(key, window, physical, previous)
             except _FlowBusy:
@@ -461,7 +521,7 @@ class Flow:
         payload: object = event.data
         if event.kind != "cb" or not isinstance(payload, str) or not payload.startswith(self._prefix):
             return False
-        revision, colon, index = payload[len(self._prefix):].partition(":")
+        revision, colon, index = payload[len(self._prefix) :].partition(":")
         if not colon or len(revision) != 16 or not index.isascii() or not index.isdecimal() or len(index) > 6:
             return False
         if event.chat_id is None or event.from_id is None or event.msg_id is None:
@@ -517,7 +577,7 @@ class Flow:
 
 
 def _recent_history(stack: list[str]) -> list[str]:
-    return stack if len(stack) <= _HISTORY_LIMIT else [stack[0], *stack[-(_HISTORY_LIMIT - 1):]]
+    return stack if len(stack) <= _HISTORY_LIMIT else [stack[0], *stack[-(_HISTORY_LIMIT - 1) :]]
 
 
 def _kind(media: Photo | Document) -> Literal["photo", "document"]:

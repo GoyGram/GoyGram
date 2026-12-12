@@ -14,7 +14,7 @@ from types import TracebackType
 from typing import Any, NamedTuple, cast
 from weakref import WeakValueDictionary, finalize
 
-from goygram.core.fsm import StateItem, StateKey
+from goygram.core.fsm import AsyncStorage, StateItem, StateKey
 
 __all__ = ["SQLiteStorage"]
 
@@ -27,12 +27,6 @@ _NAMESPACED_TABLE = """CREATE TABLE IF NOT EXISTS states_namespaced (
     data TEXT NOT NULL, expiry REAL NOT NULL, PRIMARY KEY (namespace, chat_id, user_id)
 ) WITHOUT ROWID"""
 _BATCH = 1000
-_LEGACY_FIND = "SELECT state, data, expiry FROM states WHERE chat_id = ? AND user_id = ? AND state = ? AND expiry > ?"
-_LEGACY_COPY = """INSERT INTO states_namespaced (namespace, chat_id, user_id, state, data, expiry)
-    SELECT ?, chat_id, user_id, state, data, expiry FROM states
-    WHERE chat_id = ? AND user_id = ? AND state = ? AND expiry > ?
-    ON CONFLICT(namespace, chat_id, user_id) DO NOTHING"""
-_LEGACY_DELETE = "DELETE FROM states WHERE chat_id = ? AND user_id = ? AND state = ?"
 _PRUNE_DEFAULT = """DELETE FROM states WHERE (chat_id, user_id) IN (
     SELECT chat_id, user_id FROM states WHERE expiry <= ? ORDER BY expiry LIMIT ?)"""
 _PRUNE_NAMED = """DELETE FROM states_namespaced WHERE (namespace, chat_id, user_id) IN (
@@ -135,7 +129,9 @@ def _secure_sidecars(path: Path) -> None:
 
 
 def _same_data(left: str, right: str) -> bool:
-    return left == right or json.dumps(json.loads(left), sort_keys=True) == json.dumps(json.loads(right), sort_keys=True)
+    return left == right or json.dumps(json.loads(left), sort_keys=True) == json.dumps(
+        json.loads(right), sort_keys=True
+    )
 
 
 class _Database:
@@ -225,7 +221,7 @@ class _Database:
             await asyncio.to_thread(self._close)
 
 
-class SQLiteStorage:
+class SQLiteStorage(AsyncStorage):
     def __init__(self, path: str | os.PathLike[str], *, timeout: float = 5.0, cleanup_interval: float = 300.0) -> None:
         if not 0 < cleanup_interval < float("inf"):
             raise ValueError("cleanup_interval must be finite and positive")
@@ -234,9 +230,8 @@ class SQLiteStorage:
         self._db = _Database(self.path, timeout, cleanup_interval)
         self._scope: tuple[str, ...] = ()
         self._queries = _DEFAULT
-        self._legacy_state: str | None = None
 
-    def namespace(self, name: str, *, legacy_state: str | None = None) -> SQLiteStorage:
+    def namespace(self, name: str) -> SQLiteStorage:
         if not name or "\0" in name:
             raise ValueError("SQLite namespace must not be empty or contain a null character")
         view = SQLiteStorage.__new__(SQLiteStorage)
@@ -245,7 +240,6 @@ class SQLiteStorage:
         view._db = self._db
         view._scope = (name,)
         view._queries = _NAMED
-        view._legacy_state = legacy_state
         return view
 
     async def close(self) -> None:
@@ -256,40 +250,21 @@ class SQLiteStorage:
         return self
 
     async def __aexit__(
-        self, exc_type: type[BaseException] | None, exc: BaseException | None, traceback: TracebackType | None,
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
     ) -> None:
         await self.close()
 
     def _find(self, conn: sqlite3.Connection, key: StateKey, now: float) -> tuple[str, str, float] | None:
-        return cast("tuple[str, str, float] | None", conn.execute(self._queries.find, (*self._scope, *key, now)).fetchone())
-
-    def _current(self, conn: sqlite3.Connection, key: StateKey, now: float) -> tuple[str, str, float] | None:
-        row = self._find(conn, key, now)
-        marker = self._legacy_state
-        if row is None and marker is not None:
-            return cast("tuple[str, str, float] | None", conn.execute(_LEGACY_FIND, (*key, marker, now)).fetchone())
-        return row
-
-    def _migrate(self, conn: sqlite3.Connection, key: StateKey, now: float) -> bool:
-        marker = self._legacy_state
-        if marker is None or conn.execute(_LEGACY_FIND, (*key, marker, now)).fetchone() is None:
-            return False
-        with conn:
-            inserted = conn.execute(_LEGACY_COPY, (*self._scope, *key, marker, now)).rowcount
-            if inserted:
-                conn.execute(_LEGACY_DELETE, (*key, marker))
-        return True
-
-    def _remove_legacy(self, conn: sqlite3.Connection, key: StateKey) -> None:
-        if self._legacy_state is not None:
-            conn.execute(_LEGACY_DELETE, (*key, self._legacy_state))
+        return cast(
+            "tuple[str, str, float] | None", conn.execute(self._queries.find, (*self._scope, *key, now)).fetchone()
+        )
 
     async def get(self, key: StateKey) -> StateItem | None:
         def query(conn: sqlite3.Connection) -> StateItem | None:
-            now = time.time()
-            row = self._find(conn, key, now)
-            if row is None and self._migrate(conn, key, now):
-                row = self._find(conn, key, now)
+            row = self._find(conn, key, time.time())
             if row is None:
                 return None
             state, data, expiry = row
@@ -303,7 +278,6 @@ class SQLiteStorage:
         def query(conn: sqlite3.Connection) -> None:
             with conn:
                 conn.execute(self._queries.write, (*self._scope, *key, state, _encode(data), expiry))
-                self._remove_legacy(conn, key)
 
         await self._db.run(query)
 
@@ -314,10 +288,9 @@ class SQLiteStorage:
             with conn:
                 conn.execute("BEGIN IMMEDIATE")
                 now = time.time()
-                row = self._current(conn, key, now)
+                row = self._find(conn, key, now)
                 merged = {**json.loads(row[1]), **data} if row is not None else data
                 conn.execute(self._queries.write, (*self._scope, *key, state, _encode(merged), now + ttl))
-                self._remove_legacy(conn, key)
 
         await self._db.run(query)
 
@@ -325,8 +298,6 @@ class SQLiteStorage:
         data = data.copy()
 
         def query(conn: sqlite3.Connection) -> dict[str, Any] | None:
-            if self._legacy_state is not None:
-                self._migrate(conn, key, time.time())
             with conn:
                 conn.execute("BEGIN IMMEDIATE")
                 row = self._find(conn, key, time.time())
@@ -342,12 +313,14 @@ class SQLiteStorage:
         def query(conn: sqlite3.Connection) -> None:
             with conn:
                 conn.execute(self._queries.delete, (*self._scope, *key))
-                self._remove_legacy(conn, key)
 
         await self._db.run(query)
 
     async def compare_and_swap(
-        self, key: StateKey, expected: StateItem | None, replacement: StateItem | None,
+        self,
+        key: StateKey,
+        expected: StateItem | None,
+        replacement: StateItem | None,
     ) -> bool:
         before = (expected.state, expected.data.copy(), expected.expiry) if expected is not None else None
         after = (replacement.state, replacement.data.copy(), replacement.expiry) if replacement is not None else None
@@ -358,7 +331,7 @@ class SQLiteStorage:
             with conn:
                 conn.execute("BEGIN IMMEDIATE")
                 now = time.time()
-                row = self._current(conn, key, now)
+                row = self._find(conn, key, now)
                 if before is None:
                     if row is not None:
                         return False
@@ -368,7 +341,6 @@ class SQLiteStorage:
                     conn.execute(self._queries.delete, (*self._scope, *key))
                 else:
                     conn.execute(self._queries.write, (*self._scope, *key, after[0], after_data, after[2]))
-                self._remove_legacy(conn, key)
             return True
 
         return await self._db.run(query)

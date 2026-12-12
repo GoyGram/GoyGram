@@ -27,7 +27,7 @@ class PollModerationTests(unittest.IsolatedAsyncioTestCase):
         self.app.mt = SimpleNamespace(resolve_peer=AsyncMock(return_value=b"peer"))
         self.app.mt_req = AsyncMock(return_value={"ok": True})
         self.app.via = lambda *_: "mt"
-        self.app._typed_peer = AsyncMock(return_value=_USER)
+        self.app.typed_peer = AsyncMock(return_value=_USER)
 
     async def test_vote_indexes_resolve_real_opaque_option_ids(self):
         for peer in (_CHAT, _CHANNEL):
@@ -71,9 +71,9 @@ class PollModerationTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(ext, "deserialize_constructor", return_value=_CHAT):
             for action in (self.app.ban_member, self.app.kick_member):
                 self.app.mt_req.reset_mock()
-                self.app._typed_peer.reset_mock()
+                self.app.typed_peer.reset_mock()
                 await action(-73, 47)
-                self.app._typed_peer.assert_awaited_once_with(47, "user")
+                self.app.typed_peer.assert_awaited_once_with(47, "user")
                 self.app.mt_req.assert_awaited_once_with("messages.deleteChatUser", chat_id=73, user_id=_USER)
 
     async def test_basic_group_timed_ban_unban_restriction_dont_mutate(self):
@@ -85,7 +85,7 @@ class PollModerationTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(NotImplementedError, "basic group"):
                     await method(-73, 47, **kwargs)
         self.app.mt_req.assert_not_called()
-        self.app._typed_peer.assert_not_called()
+        self.app.typed_peer.assert_not_called()
 
     async def test_channel_ban_and_restriction_keep_channel_rights(self):
         with patch.object(ext, "deserialize_constructor", return_value=_CHANNEL):

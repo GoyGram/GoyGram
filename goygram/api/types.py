@@ -2,7 +2,7 @@
 from __future__ import annotations
 from functools import lru_cache
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, cast
 
 _ATOM = {type(None), bool, int, float, str, bytes, bytearray, memoryview}
 
@@ -41,22 +41,4 @@ def dump(v: object) -> Any:
     return v
 
 
-_LEGACY = {"User", "Chat", "Message"}
-__all__ = ["dump", "User", "Chat", "Message"]
-
-if TYPE_CHECKING:
-    from goygram.api._legacy_types import Chat as Chat, Message as Message, User as User
-
-
-def __getattr__(name: str) -> Any:
-    if name not in _LEGACY:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    from goygram.api import _legacy_types
-
-    value = getattr(_legacy_types, name)
-    globals()[name] = value
-    return value
-
-
-def __dir__() -> list[str]:
-    return sorted(set(globals()) | _LEGACY)
+__all__ = ["camel", "dump", "mtname"]

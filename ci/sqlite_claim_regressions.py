@@ -1,9 +1,7 @@
 import asyncio
 import os
-import sqlite3
 import stat
 import sys
-from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import time
@@ -66,35 +64,6 @@ asyncio.run(main())
                 for child, (_, stderr) in zip(workers, results):
                     self.assertEqual(child.returncode, 0, stderr.decode())
                 self.assertEqual(sorted(stdout.strip() for stdout, _ in results), [b"0", b"1"])
-
-    async def test_claim_rolls_back_when_legacy_removal_fails(self):
-        with TemporaryDirectory() as path:
-            file = Path(path) / "state.db"
-            async with SQLiteStorage(file) as owner:
-                key = (1, 2)
-                expiry = time() + 60
-                initial = StateItem("gg:menu:", {"revision": "old"}, expiry)
-                pending = StateItem("gg:menu:", {"revision": "old", "pending": True}, expiry)
-                view = owner.namespace("flow:menu", legacy_state="gg:menu:")
-                await owner.set(key, initial)
-                self.assertFalse(await view.compare_and_swap(key, None, pending))
-                self.assertEqual((await owner.get(key)).data, initial.data)
-
-                with closing(sqlite3.connect(file)) as conn, conn:
-                    conn.execute("""
-                        CREATE TRIGGER deny_legacy_delete BEFORE DELETE ON states
-                        BEGIN SELECT RAISE(ABORT, 'deny test'); END
-                    """)
-                with self.assertRaisesRegex(sqlite3.IntegrityError, "deny test"):
-                    await view.compare_and_swap(key, initial, pending)
-                self.assertEqual((await owner.get(key)).data, initial.data)
-                with closing(sqlite3.connect(file)) as conn, conn:
-                    self.assertEqual(conn.execute("SELECT count(*) FROM states_namespaced").fetchone(), (0,))
-                    conn.execute("DROP TRIGGER deny_legacy_delete")
-
-                self.assertTrue(await view.compare_and_swap(key, initial, pending))
-                self.assertEqual((await view.get(key)).data, pending.data)
-                self.assertIsNone(await owner.get(key))
 
     @skipUnless(os.name == "posix", "Unix filesystem permissions")
     async def test_private_owned_db_in_new_directory_and_no_parent_chmod(self):

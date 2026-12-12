@@ -4,7 +4,6 @@ from __future__ import annotations
 import re
 
 
-
 class GoyGramError(Exception):
     pass
 
@@ -55,7 +54,6 @@ class ProxyError(TransportError):
 
 
 class RPCError(GoyGramError):
-
     def __init__(self, code: int, message: str) -> None:
         super().__init__(code, message)
         self.code = code
@@ -68,10 +66,8 @@ class RPCError(GoyGramError):
         return f"{type(self).__name__}(code={self.code}, message={self.message!r})"
 
 
-
 class SeeOtherError(RPCError):
     pass
-
 
 
 class BadRequestError(RPCError):
@@ -79,7 +75,6 @@ class BadRequestError(RPCError):
 
 
 class FloodWaitError(BadRequestError):
-
     def __init__(self, code: int, message: str, seconds: int) -> None:
         super().__init__(code, message)
         self.seconds = seconds
@@ -188,7 +183,6 @@ class ImageProcessFailedError(BadRequestError):
     pass
 
 
-
 class UnauthorizedError(RPCError):
     pass
 
@@ -215,7 +209,6 @@ class PhoneNumberInvalidError(UnauthorizedError):
 
 class PhoneCodeHashEmptyError(UnauthorizedError):
     pass
-
 
 
 class ForbiddenError(RPCError):
@@ -258,7 +251,6 @@ class ChannelPrivateError(ForbiddenError):
     pass
 
 
-
 class NotFoundError(RPCError):
     pass
 
@@ -283,7 +275,6 @@ class FileNotFoundError(NotFoundError):
     pass
 
 
-
 class NotAcceptableError(RPCError):
     pass
 
@@ -302,7 +293,6 @@ class ChannelIdInvalidError(NotAcceptableError):
 
 class FilerefUpgradeNeededError(NotAcceptableError):
     pass
-
 
 
 class InternalServerError(RPCError):
@@ -335,7 +325,6 @@ class CodecError(GoyGramError):
 
 class RustExtError(GoyGramError):
     pass
-
 
 
 _ERROR_TYPES: dict[str, type[RPCError]] = {

@@ -35,11 +35,17 @@ async def upload_file(
     if isinstance(source, (str, os.PathLike)):
         path = Path(os.fsdecode(cast("str | os.PathLike[str] | os.PathLike[bytes]", source)))
         async with open_input_path(path) as handle:
-            return await _upload_from_handle(call, read_upload_part, handle, file_name or path.name, part_size, progress, concurrency)
+            return await _upload_from_handle(
+                call, read_upload_part, handle, file_name or path.name, part_size, progress, concurrency
+            )
     if isinstance(source, (bytes, bytearray, memoryview)):
         with io.BytesIO(bytes(cast(Sequence[int], source))) as handle:
-            return await _upload_from_handle(call, read_upload_part, handle, file_name or "file", part_size, progress, concurrency)
-    return await _upload_from_handle(call, read_upload_part, source, file_name or "file", part_size, progress, concurrency)
+            return await _upload_from_handle(
+                call, read_upload_part, handle, file_name or "file", part_size, progress, concurrency
+            )
+    return await _upload_from_handle(
+        call, read_upload_part, source, file_name or "file", part_size, progress, concurrency
+    )
 
 
 def remaining_size(handle: Any) -> int | None:
@@ -52,7 +58,15 @@ def remaining_size(handle: Any) -> int | None:
         handle.seek(current)
 
 
-async def _upload_from_handle(call: _Call, read_upload_part: Callable[[Any, int], bytes], handle: Any, file_name: str, part_size: int, progress: Any, concurrency: int) -> dict[str, Any]:
+async def _upload_from_handle(
+    call: _Call,
+    read_upload_part: Callable[[Any, int], bytes],
+    handle: Any,
+    file_name: str,
+    part_size: int,
+    progress: Any,
+    concurrency: int,
+) -> dict[str, Any]:
     in_memory = type(handle) is io.BytesIO
     file_id = secrets.randbits(63)
     parts = 0
@@ -66,7 +80,9 @@ async def _upload_from_handle(call: _Call, read_upload_part: Callable[[Any, int]
 
     async def upload_part(index: int, chunk: bytes, count: int | None) -> int:
         if big:
-            result = await call("upload.saveBigFilePart", file_id=file_id, file_part=index, file_total_parts=count, bytes=chunk)
+            result = await call(
+                "upload.saveBigFilePart", file_id=file_id, file_part=index, file_total_parts=count, bytes=chunk
+            )
         else:
             result = await call("upload.saveFilePart", file_id=file_id, file_part=index, bytes=chunk)
         if result.get("ok") is False or result.get("result") is False or result.get("result") == {"_": "boolFalse"}:
@@ -100,7 +116,11 @@ async def _upload_from_handle(call: _Call, read_upload_part: Callable[[Any, int]
         while True:
             if len(pending) >= concurrency:
                 await collect_ready()
-            chunk = read_upload_part(handle, part_size) if in_memory else await disk_call(read_upload_part, handle, part_size)
+            chunk = (
+                read_upload_part(handle, part_size)
+                if in_memory
+                else await disk_call(read_upload_part, handle, part_size)
+            )
             if not chunk and not parts:
                 raise ValueError("cannot upload an empty file")
             total_read += len(chunk)
@@ -136,6 +156,7 @@ async def _upload_from_handle(call: _Call, read_upload_part: Callable[[Any, int]
             await asyncio.gather(*pending, return_exceptions=True)
     return {"id": file_id, "parts": parts, "name": file_name, "md5": md5.hexdigest() if not big else "", "big": big}
 
+
 async def refresh_file_reference(
     call: _Call,
     resolve_peer: Callable[[Any], Awaitable[bytes]],
@@ -165,19 +186,28 @@ async def refresh_file_reference(
         result = await call("channels.getMessages", channel={**decoded, "_": "inputChannel"}, id=ids)
     else:
         result = await call("messages.getMessages", id=ids)
-    body: dict[str, Any] = cast(dict[str, Any], result.get("result")) if isinstance(result.get("result"), dict) else result
+    body: dict[str, Any] = (
+        cast(dict[str, Any], result.get("result")) if isinstance(result.get("result"), dict) else result
+    )
     messages: list[dict[str, Any] | None] | None = body.get("messages")
     fresh: dict[str, Any] | None = messages[0] if isinstance(messages, list) and messages else None
     fresh_media_value = fresh.get("media") if isinstance(fresh, dict) else None
-    fresh_media: dict[str, Any] | None = cast(dict[str, Any], fresh_media_value) if isinstance(fresh_media_value, dict) else None
+    fresh_media: dict[str, Any] | None = (
+        cast(dict[str, Any], fresh_media_value) if isinstance(fresh_media_value, dict) else None
+    )
     fresh_doc_value = fresh_media.get("document") if isinstance(fresh_media, dict) else None
     doc: dict[str, Any] | None = cast(dict[str, Any], fresh_doc_value) if isinstance(fresh_doc_value, dict) else None
-    if doc is not None and doc.get("id") == document.get("id") and isinstance(doc.get("file_reference"), (bytes, bytearray)):
+    if (
+        doc is not None
+        and doc.get("id") == document.get("id")
+        and isinstance(doc.get("file_reference"), (bytes, bytearray))
+    ):
         ingest_entities(body)
         updated = dict(location)
         updated["file_reference"] = bytes(doc["file_reference"])
         return updated
     raise FileReferenceExpiredError(400, "file reference refresh returned no document")
+
 
 _DOWNLOAD_BOUNDARY = 1024 * 1024
 
@@ -196,7 +226,9 @@ def download_range(offset: int, limit: int) -> tuple[int, bool]:
 
 
 def download_bytes(response: dict[str, Any]) -> bytes:
-    body: dict[str, Any] = cast(dict[str, Any], response.get("result")) if isinstance(response.get("result"), dict) else response
+    body: dict[str, Any] = (
+        cast(dict[str, Any], response.get("result")) if isinstance(response.get("result"), dict) else response
+    )
     if body.get("_") == "upload.fileCdnRedirect":
         raise RuntimeError("upload.getFile returned an unexpected CDN redirect; CDN was not advertised")
     payload = body.get("bytes")
@@ -210,7 +242,17 @@ def download_bytes(response: dict[str, Any]) -> bytes:
     return bytes(payload)
 
 
-async def download_file(call: _Call, refresh: Callable[[Any, dict[str, Any]], Awaitable[dict[str, Any]]], location: Any, destination: Any, *, offset: int = 0, limit: int = 524288, progress: Any = None, media_source: Any = None) -> int:
+async def download_file(
+    call: _Call,
+    refresh: Callable[[Any, dict[str, Any]], Awaitable[dict[str, Any]]],
+    location: Any,
+    destination: Any,
+    *,
+    offset: int = 0,
+    limit: int = 524288,
+    progress: Any = None,
+    media_source: Any = None,
+) -> int:
     validate_download_limit(limit)
     download_range(offset, limit)
     total = 0

@@ -36,14 +36,35 @@ _MIME_GUESS = {
 }
 
 _MIME_EXT = {
-    ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif",
-    ".mp4": "video/mp4", ".mkv": "video/x-matroska", ".webm": "video/webm", ".mov": "video/quicktime",
-    ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".opus": "audio/opus", ".wav": "audio/wav", ".flac": "audio/flac",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".gif": "image/gif",
+    ".mp4": "video/mp4",
+    ".mkv": "video/x-matroska",
+    ".webm": "video/webm",
+    ".mov": "video/quicktime",
+    ".mp3": "audio/mpeg",
+    ".ogg": "audio/ogg",
+    ".opus": "audio/opus",
+    ".wav": "audio/wav",
+    ".flac": "audio/flac",
     ".m4a": "audio/mp4",
-    ".pdf": "application/pdf", ".zip": "application/zip", ".tar": "application/x-tar", ".gz": "application/gzip",
-    ".txt": "text/plain", ".md": "text/markdown", ".json": "application/json", ".xml": "application/xml",
-    ".py": "text/x-python", ".js": "text/javascript", ".html": "text/html", ".css": "text/css",
-    ".apk": "application/vnd.android.package-archive", ".so": "application/x-sharedlib",
+    ".pdf": "application/pdf",
+    ".zip": "application/zip",
+    ".tar": "application/x-tar",
+    ".gz": "application/gzip",
+    ".txt": "text/plain",
+    ".md": "text/markdown",
+    ".json": "application/json",
+    ".xml": "application/xml",
+    ".py": "text/x-python",
+    ".js": "text/javascript",
+    ".html": "text/html",
+    ".css": "text/css",
+    ".apk": "application/vnd.android.package-archive",
+    ".so": "application/x-sharedlib",
 }
 
 
@@ -76,7 +97,14 @@ def guess_mime(source: Any, kind: str) -> str:
 
 
 _BOT_FILE_MEDIA = ("document", "video", "audio", "voice", "sticker", "animation", "video_note")
-_BOT_MESSAGE_FIELDS = ("message", "edited_message", "channel_post", "edited_channel_post", "business_message", "edited_business_message")
+_BOT_MESSAGE_FIELDS = (
+    "message",
+    "edited_message",
+    "channel_post",
+    "edited_channel_post",
+    "business_message",
+    "edited_business_message",
+)
 
 
 def _media_dict(value: object) -> dict[str, Any] | None:
@@ -140,15 +168,28 @@ async def _bot_file(source: Any, filename: str | None = None) -> Any:
     if not explicit and not await asyncio.to_thread(path.is_file):
         return source
     from goygram.transports._botapi_files import PathUpload
+
     return PathUpload(path, filename or path.name)
 
 
-async def _album_media(call: Callable[..., Awaitable[dict[str, Any]]], peer: Any, media: dict[str, Any]) -> dict[str, Any]:
+async def _album_media(
+    call: Callable[..., Awaitable[dict[str, Any]]], peer: Any, media: dict[str, Any]
+) -> dict[str, Any]:
     kind = media.get("_")
     if kind in ("inputMediaUploadedPhoto", "inputMediaPhotoExternal"):
-        field, ctor, input_ctor, optional = "photo", "inputMediaPhoto", "inputPhoto", ("spoiler", "ttl_seconds", "live_photo", "video")
+        field, ctor, input_ctor, optional = (
+            "photo",
+            "inputMediaPhoto",
+            "inputPhoto",
+            ("spoiler", "ttl_seconds", "live_photo", "video"),
+        )
     elif kind in ("inputMediaUploadedDocument", "inputMediaDocumentExternal"):
-        field, ctor, input_ctor, optional = "document", "inputMediaDocument", "inputDocument", ("spoiler", "ttl_seconds", "video_cover", "video_timestamp")
+        field, ctor, input_ctor, optional = (
+            "document",
+            "inputMediaDocument",
+            "inputDocument",
+            ("spoiler", "ttl_seconds", "video_cover", "video_timestamp"),
+        )
     else:
         return media
     result = await call("messages.uploadMedia", peer=peer, media=media)
@@ -157,13 +198,23 @@ async def _album_media(call: Callable[..., Awaitable[dict[str, Any]]], peer: Any
         raise RuntimeError(f"messages.uploadMedia did not return a {field}")
     record = cast(dict[str, object], obj)
     ref = record.get("file_reference")
-    if not isinstance(record.get("id"), int) or not isinstance(record.get("access_hash"), int) or not isinstance(ref, (bytes, bytearray, memoryview)):
+    if (
+        not isinstance(record.get("id"), int)
+        or not isinstance(record.get("access_hash"), int)
+        or not isinstance(ref, (bytes, bytearray, memoryview))
+    ):
         raise RuntimeError(f"messages.uploadMedia returned an invalid {field} reference")
     return {
         "_": ctor,
-        "id": {"_": input_ctor, "id": record["id"], "access_hash": record["access_hash"], "file_reference": bytes(cast(Buffer, ref))},
+        "id": {
+            "_": input_ctor,
+            "id": record["id"],
+            "access_hash": record["access_hash"],
+            "file_reference": bytes(cast(Buffer, ref)),
+        },
         **{key: media[key] for key in optional if key in media},
     }
+
 
 class ClientMedia:
     if TYPE_CHECKING:
@@ -200,7 +251,13 @@ class ClientMedia:
                     ref = bytes.fromhex(ref)
                 except ValueError:
                     ref = ref.encode("utf-8")
-            return {"_": "inputDocumentFileLocation", "id": doc["id"], "access_hash": doc["access_hash"], "file_reference": bytes(ref), "thumb_size": ""}
+            return {
+                "_": "inputDocumentFileLocation",
+                "id": doc["id"],
+                "access_hash": doc["access_hash"],
+                "file_reference": bytes(ref),
+                "thumb_size": "",
+            }
         if isinstance(photo, dict) and isinstance(photo.get("id"), int) and isinstance(photo.get("access_hash"), int):
             ref = photo.get("file_reference", b"")
             if isinstance(ref, str):
@@ -208,15 +265,28 @@ class ClientMedia:
                     ref = bytes.fromhex(ref)
                 except ValueError:
                     ref = ref.encode("utf-8")
-            return {"_": "inputPhotoFileLocation", "id": photo["id"], "access_hash": photo["access_hash"], "file_reference": bytes(ref), "thumb_size": photo.get("largest_size", "")}
+            return {
+                "_": "inputPhotoFileLocation",
+                "id": photo["id"],
+                "access_hash": photo["access_hash"],
+                "file_reference": bytes(ref),
+                "thumb_size": photo.get("largest_size", ""),
+            }
         return None
 
-    async def download_media(self, source: Any, destination: str, *, via: str | None = None, progress: Any = None) -> Any:
+    async def download_media(
+        self, source: Any, destination: str, *, via: str | None = None, progress: Any = None
+    ) -> Any:
         src_kind: object = None
         raw: dict[str, Any] | None
         media: object
         origin: dict[str, Any] | None = None
-        if isinstance(source, tuple) and len(cast(tuple[object, ...], source)) == 2 and isinstance(source[0], (int, str)) and isinstance(source[1], int):
+        if (
+            isinstance(source, tuple)
+            and len(cast(tuple[object, ...], source)) == 2
+            and isinstance(source[0], (int, str))
+            and isinstance(source[1], int)
+        ):
             origin = {"peer": source[0], "msg_id": int(source[1])}
             source = await self.get_msg(source[0], source[1], via=via)
         if isinstance(source, dict):
@@ -254,7 +324,9 @@ class ClientMedia:
         details = _media_dict(media)
         media_source: object = {**details, "message": origin} if origin is not None and details is not None else media
         if progress is not None:
-            doc = _media_dict(details.get("document") or details.get("photo") or details) if details is not None else None
+            doc = (
+                _media_dict(details.get("document") or details.get("photo") or details) if details is not None else None
+            )
             size: object = doc.get("size") if doc is not None else None
             wrap_total = size if isinstance(size, int) else 0
 
@@ -275,36 +347,119 @@ class ClientMedia:
         if self.mt is None:
             raise RuntimeError("mt net is not configured")
         from goygram.transports.charged import charged_upload
+
         return await charged_upload(self.mt, source, **kw)
 
     async def charged_download(self, location: Any, destination: Any, **kw: Any) -> int:
         if self.mt is None:
             raise RuntimeError("mt net is not configured")
         from goygram.transports.charged import charged_download
+
         return await charged_download(self.mt, location, destination, **kw)
 
-    async def send_photo(self, chat_id: int | str, photo: Any, caption: str | None = None, *, via: str | None = None, reply_to: int | None = None, kbd: Any | None = None, **kw: Any) -> Any:
+    async def send_photo(
+        self,
+        chat_id: int | str,
+        photo: Any,
+        caption: str | None = None,
+        *,
+        via: str | None = None,
+        reply_to: int | None = None,
+        kbd: Any | None = None,
+        **kw: Any,
+    ) -> Any:
         return await self.send_media(chat_id, photo, "photo", caption, via=via, reply_to=reply_to, kbd=kbd, **kw)
 
-    async def send_doc(self, chat_id: int | str, doc: Any, caption: str | None = None, *, via: str | None = None, reply_to: int | None = None, kbd: Any | None = None, **kw: Any) -> Any:
+    async def send_doc(
+        self,
+        chat_id: int | str,
+        doc: Any,
+        caption: str | None = None,
+        *,
+        via: str | None = None,
+        reply_to: int | None = None,
+        kbd: Any | None = None,
+        **kw: Any,
+    ) -> Any:
         return await self.send_media(chat_id, doc, "document", caption, via=via, reply_to=reply_to, kbd=kbd, **kw)
 
-    async def send_audio(self, chat_id: int | str, audio: Any, caption: str | None = None, *, via: str | None = None, reply_to: int | None = None, kbd: Any | None = None, **kw: Any) -> Any:
+    async def send_audio(
+        self,
+        chat_id: int | str,
+        audio: Any,
+        caption: str | None = None,
+        *,
+        via: str | None = None,
+        reply_to: int | None = None,
+        kbd: Any | None = None,
+        **kw: Any,
+    ) -> Any:
         return await self.send_media(chat_id, audio, "audio", caption, via=via, reply_to=reply_to, kbd=kbd, **kw)
 
-    async def send_video(self, chat_id: int | str, video: Any, caption: str | None = None, *, via: str | None = None, reply_to: int | None = None, kbd: Any | None = None, **kw: Any) -> Any:
+    async def send_video(
+        self,
+        chat_id: int | str,
+        video: Any,
+        caption: str | None = None,
+        *,
+        via: str | None = None,
+        reply_to: int | None = None,
+        kbd: Any | None = None,
+        **kw: Any,
+    ) -> Any:
         return await self.send_media(chat_id, video, "video", caption, via=via, reply_to=reply_to, kbd=kbd, **kw)
 
-    async def send_voice(self, chat_id: int | str, voice: Any, caption: str | None = None, *, via: str | None = None, reply_to: int | None = None, kbd: Any | None = None, **kw: Any) -> Any:
+    async def send_voice(
+        self,
+        chat_id: int | str,
+        voice: Any,
+        caption: str | None = None,
+        *,
+        via: str | None = None,
+        reply_to: int | None = None,
+        kbd: Any | None = None,
+        **kw: Any,
+    ) -> Any:
         return await self.send_media(chat_id, voice, "voice", caption, via=via, reply_to=reply_to, kbd=kbd, **kw)
 
-    async def send_sticker(self, chat_id: int | str, sticker: Any, *, via: str | None = None, reply_to: int | None = None, kbd: Any | None = None, **kw: Any) -> Any:
+    async def send_sticker(
+        self,
+        chat_id: int | str,
+        sticker: Any,
+        *,
+        via: str | None = None,
+        reply_to: int | None = None,
+        kbd: Any | None = None,
+        **kw: Any,
+    ) -> Any:
         return await self.send_media(chat_id, sticker, "sticker", None, via=via, reply_to=reply_to, kbd=kbd, **kw)
 
-    async def send_animation(self, chat_id: int | str, anim: Any, caption: str | None = None, *, via: str | None = None, reply_to: int | None = None, kbd: Any | None = None, **kw: Any) -> Any:
+    async def send_animation(
+        self,
+        chat_id: int | str,
+        anim: Any,
+        caption: str | None = None,
+        *,
+        via: str | None = None,
+        reply_to: int | None = None,
+        kbd: Any | None = None,
+        **kw: Any,
+    ) -> Any:
         return await self.send_media(chat_id, anim, "animation", caption, via=via, reply_to=reply_to, kbd=kbd, **kw)
 
-    async def send_media(self, chat_id: int | str, source: Any, kind: str, caption: str | None = None, *, via: str | None = None, reply_to: int | None = None, kbd: Any | None = None, file_name: str | None = None, **kw: Any) -> Any:
+    async def send_media(
+        self,
+        chat_id: int | str,
+        source: Any,
+        kind: str,
+        caption: str | None = None,
+        *,
+        via: str | None = None,
+        reply_to: int | None = None,
+        kbd: Any | None = None,
+        file_name: str | None = None,
+        **kw: Any,
+    ) -> Any:
         transport = self.via(chat_id, via)
         target = self.raw_chat(chat_id)
         if transport == "bot":
@@ -323,6 +478,7 @@ class ClientMedia:
         if self.mt is None:
             raise RuntimeError("mt net is not configured")
         from goygram.types.kbd import kbd_to_tl
+
         peer = await self.mt.resolve_peer(target)
         if not isinstance(source, dict) or "_" not in source:
             up = await self.mt.upload_file(source, file_name=file_name)
@@ -334,7 +490,9 @@ class ClientMedia:
                     "_": "inputMediaUploadedDocument",
                     "file": file_obj,
                     "mime_type": "image/webp",
-                    "attributes": [{"_": "documentAttributeSticker", "alt": "", "stickerset": {"_": "inputStickerSetEmpty"}}],
+                    "attributes": [
+                        {"_": "documentAttributeSticker", "alt": "", "stickerset": {"_": "inputStickerSetEmpty"}}
+                    ],
                 }
             else:
                 attrs: list[dict[str, Any]] = [{"_": "documentAttributeFilename", "file_name": up["name"]}]
@@ -342,15 +500,29 @@ class ClientMedia:
                 dur = None
                 if p is not None and kind in {"audio", "voice", "video"}:
                     from goygram.sugar import media_duration
+
                     dur = await asyncio.to_thread(media_duration, str(p))
                 if kind in {"audio", "voice"}:
                     if kind == "voice":
                         attrs.append({"_": "documentAttributeAudio", "voice": True, "duration": dur or 0})
                     else:
-                        attrs.append({"_": "documentAttributeAudio", "voice": False, "duration": dur or 0, "title": Path(p).stem if p else up["name"], "performer": ""})
+                        attrs.append(
+                            {
+                                "_": "documentAttributeAudio",
+                                "voice": False,
+                                "duration": dur or 0,
+                                "title": Path(p).stem if p else up["name"],
+                                "performer": "",
+                            }
+                        )
                 elif kind == "video" and dur:
                     attrs.append({"_": "documentAttributeVideo", "duration": dur, "w": 0, "h": 0})
-                media = {"_": "inputMediaUploadedDocument", "file": file_obj, "mime_type": guess_mime(source, kind), "attributes": attrs}
+                media = {
+                    "_": "inputMediaUploadedDocument",
+                    "file": file_obj,
+                    "mime_type": guess_mime(source, kind),
+                    "attributes": attrs,
+                }
             media_raw = media
         else:
             media_raw = cast(dict[str, Any], source)
@@ -370,9 +542,13 @@ class ClientMedia:
             tl_kbd = kbd_to_tl(kbd)
             if tl_kbd is not None:
                 data["reply_markup"] = tl_kbd
-        return await self.mt_req("messages.sendMedia", peer=peer, media=media_raw, random_id=secrets.randbits(63), **data)
+        return await self.mt_req(
+            "messages.sendMedia", peer=peer, media=media_raw, random_id=secrets.randbits(63), **data
+        )
 
-    async def send_media_group(self, chat_id: int | str, media: list[Any], *, via: str | None = None, reply_to: int | None = None, **kw: Any) -> Any:
+    async def send_media_group(
+        self, chat_id: int | str, media: list[Any], *, via: str | None = None, reply_to: int | None = None, **kw: Any
+    ) -> Any:
         transport = self.via(chat_id, via)
         target = self.raw_chat(chat_id)
         data = dict(kw)
@@ -405,6 +581,7 @@ class ClientMedia:
         peer = await self.mt.resolve_peer(target)
         singles: list[dict[str, Any]] = []
         from goygram.sugar import html_to_entities, md_to_entities
+
         for item in group:
             kind, source = str(item.get("type", "photo")), item["media"]
             caption = str(item.get("caption") or "")
@@ -422,9 +599,19 @@ class ClientMedia:
                 if kind == "photo":
                     im = {"_": "inputMediaUploadedPhoto", "file": file}
                 else:
-                    im = {"_": "inputMediaUploadedDocument", "file": file, "mime_type": guess_mime(source, kind), "attributes": [{"_": "documentAttributeFilename", "file_name": info["name"]}]}
+                    im = {
+                        "_": "inputMediaUploadedDocument",
+                        "file": file,
+                        "mime_type": guess_mime(source, kind),
+                        "attributes": [{"_": "documentAttributeFilename", "file_name": info["name"]}],
+                    }
             im = await _album_media(self.mt_req, peer, im)
-            single: dict[str, Any] = {"_": "inputSingleMedia", "media": im, "random_id": secrets.randbits(63), "message": caption}
+            single: dict[str, Any] = {
+                "_": "inputSingleMedia",
+                "media": im,
+                "random_id": secrets.randbits(63),
+                "message": caption,
+            }
             if entities is not None:
                 single["entities"] = entities
             singles.append(single)

@@ -216,7 +216,9 @@ class Rich:
         st = f' style="{_attr(style)}"' if style else ""
         return self.add(f'<tg-button type="web_app"{st} url="{_attr(url)}">{_text(s)}</tg-button>')
 
-    def btn_login(self, s: str, url: str, *, forward_text: str | None = None, write_access: bool = False, style: str | None = None) -> "Rich":
+    def btn_login(
+        self, s: str, url: str, *, forward_text: str | None = None, write_access: bool = False, style: str | None = None
+    ) -> "Rich":
         st = f' style="{_attr(style)}"' if style else ""
         ft = f' forward-text="{_attr(forward_text)}"' if forward_text else ""
         wa = " request-write-access" if write_access else ""
@@ -227,7 +229,17 @@ class Rich:
         t = "switch_inline_query_current_chat" if current else "switch_inline_query"
         return self.add(f'<tg-button type="{_attr(t)}"{st} query="{_attr(query)}">{_text(s)}</tg-button>')
 
-    def btn_inline_chosen(self, s: str, query: str, *, allow_user: bool = False, allow_bot: bool = False, allow_group: bool = False, allow_channel: bool = False, style: str | None = None) -> "Rich":
+    def btn_inline_chosen(
+        self,
+        s: str,
+        query: str,
+        *,
+        allow_user: bool = False,
+        allow_bot: bool = False,
+        allow_group: bool = False,
+        allow_channel: bool = False,
+        style: str | None = None,
+    ) -> "Rich":
         st = f' style="{_attr(style)}"' if style else ""
         flags = ""
         if allow_user:
@@ -238,7 +250,9 @@ class Rich:
             flags += " allow-group-chats"
         if allow_channel:
             flags += " allow-channel-chats"
-        return self.add(f'<tg-button type="switch_inline_query_chosen_chat"{st} query="{_attr(query)}"{flags}>{_text(s)}</tg-button>')
+        return self.add(
+            f'<tg-button type="switch_inline_query_chosen_chat"{st} query="{_attr(query)}"{flags}>{_text(s)}</tg-button>'
+        )
 
     def btn_copy(self, s: str, text: str) -> "Rich":
         return self.add(f'<tg-button type="copy_text" text="{_attr(text)}">{_text(s)}</tg-button>')

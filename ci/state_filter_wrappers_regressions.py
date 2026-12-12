@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase, TestCase, mock
 
 from goygram import GoyGram, filters
+from goygram.filters import _rate
 from goygram.types.obj import Obj
 from goygram.storage import SQLiteStorage
 
@@ -23,16 +24,30 @@ class SyncWrappers(TestCase):
 
         for wrapped, expected, calls in (
             (filters.once(predicate), [False, True, False, False], ["no", "yes"]),
-            (filters.limit(2, predicate), [False, True, True, False], ["no", "yes", "yes"]),
-            (filters.every_n(2, predicate), [False, False, True, False], ["no", "yes", "yes", "yes"]),
+            (
+                filters.limit(2, predicate),
+                [False, True, True, False],
+                ["no", "yes", "yes"],
+            ),
+            (
+                filters.every_n(2, predicate),
+                [False, False, True, False],
+                ["no", "yes", "yes", "yes"],
+            ),
         ):
             seen.clear()
             self.assertFalse(wrapped.requires_async)
-            self.assertEqual([wrapped(event(text=t)) for t in ("no", "yes", "yes", "yes")], expected)
+            self.assertEqual(
+                [wrapped(event(text=t)) for t in ("no", "yes", "yes", "yes")], expected
+            )
             self.assertEqual(seen, calls)
 
     def test_rate_maps_fail_closed_at_cap_and_age_in_bounded_steps(self):
-        with mock.patch.object(filters, "_MAX_RATE_KEYS", 4, create=True), mock.patch.object(filters, "_RATE_PRUNE_LIMIT", 2, create=True), mock.patch.object(filters._time, "monotonic", return_value=50) as clock:
+        with (
+            mock.patch.object(_rate, "_MAX_RATE_KEYS", 4),
+            mock.patch.object(_rate, "_RATE_PRUNE_LIMIT", 2),
+            mock.patch.object(_rate._time, "monotonic", return_value=50) as clock,
+        ):
             slow = filters.cooldown(10)
             pace = filters.throttled(2, 10)
             for wrapper, name in ((slow, "_last"), (pace, "_win")):
@@ -46,7 +61,9 @@ class SyncWrappers(TestCase):
                 self.assertTrue(wrapper(event(chat_id=7)))
                 self.assertEqual(len(calls), 2)
                 clock.return_value = 50
-            self.assertTrue(all(isinstance(bucket[1], deque) for bucket in pace._win.values()))
+            self.assertTrue(
+                all(isinstance(bucket[1], deque) for bucket in pace._win.values())
+            )
 
     def test_failed_inner_does_not_allocate_throttle_buckets(self):
         gate = filters.throttled(3, 10, filters.none_filter)
@@ -57,7 +74,9 @@ class SyncWrappers(TestCase):
 class AsyncWrappers(IsolatedAsyncioTestCase):
     async def test_state_wrappers_use_real_async_storage(self):
         with TemporaryDirectory() as path:
-            app = GoyGram("fixture:token", fsm_storage=SQLiteStorage(Path(path) / "g.db"))
+            app = GoyGram(
+                "fixture:token", fsm_storage=SQLiteStorage(Path(path) / "g.db")
+            )
             state = filters.state("ready")
             variants = [
                 (filters.once(state), [True, False, False]),
@@ -72,20 +91,30 @@ class AsyncWrappers(IsolatedAsyncioTestCase):
                 self.assertFalse(await wrapper.matches(event(app.core, data=0)))
             await app.fsm.aset(1, 2, "ready")
             for wrapper, expected in variants:
-                self.assertEqual([await wrapper.matches(event(app.core, data=0)) for _ in expected], expected)
+                self.assertEqual(
+                    [await wrapper.matches(event(app.core, data=0)) for _ in expected],
+                    expected,
+                )
 
     async def test_real_dispatch_keeps_wrapper_order_and_falsy_data(self):
         with TemporaryDirectory() as path:
-            app = GoyGram("fixture:token", fsm_storage=SQLiteStorage(Path(path) / "g.db"))
+            app = GoyGram(
+                "fixture:token", fsm_storage=SQLiteStorage(Path(path) / "g.db")
+            )
             await app.fsm.aset(1, 2, "ready")
             seen = []
 
-            @app.on_msg(filt=filters.limit(2, filters.state("ready")) & filters.filter_data(data=0, text=""))
+            @app.on_msg(
+                filt=filters.limit(2, filters.state("ready"))
+                & filters.filter_data(data=0, text="")
+            )
             async def record(item):
                 seen.append(item.msg_id)
 
             for msg_id, data in enumerate((0, 0, 1, 0), 10):
-                await app.core.disp.one({"src": "bot", "data": event(data=data, msg_id=msg_id, text="").raw})
+                await app.core.disp.one(
+                    {"src": "bot", "data": event(data=data, msg_id=msg_id, text="").raw}
+                )
             self.assertEqual(seen, [10, 11])
 
     async def test_concurrent_successful_checks_cannot_exceed_gates(self):
@@ -124,7 +153,11 @@ class AsyncWrappers(IsolatedAsyncioTestCase):
             seen.append(item.data)
             return True
 
-        wrapper = filters.filter_data(text="", data=filters.Filter(lambda _: False, _async_fn=check), reply_to_msg_id=None)
+        wrapper = filters.filter_data(
+            text="",
+            data=filters.Filter(lambda _: False, _async_fn=check),
+            reply_to_msg_id=None,
+        )
         self.assertFalse(await wrapper.matches(event(text="skip", data=0)))
         self.assertTrue(await wrapper.matches(event(text="", data=False)))
         self.assertTrue(await wrapper.matches(event(text="", data="")))

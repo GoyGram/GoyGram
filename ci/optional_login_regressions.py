@@ -8,7 +8,8 @@ from unittest.mock import AsyncMock, patch
 
 from aiohttp import web
 
-from goygram import GoyGram, security
+from goygram import GoyGram
+from goygram._security import login_qr
 
 
 def without_optional_import(name, *args, **kwargs):
@@ -26,9 +27,9 @@ class OptionalLoginRegressions(unittest.IsolatedAsyncioTestCase):
         mt = SimpleNamespace(qr_update_ev=asyncio.Event())
         replies = [{"ok": True, "type": "loginToken", "token": b"fixture", "expires": 0}, {"ok": False}]
         with patch("builtins.__import__", side_effect=without_optional_import), patch.object(
-            security, "_mt_req_with_migrate", new=AsyncMock(side_effect=replies)
+            login_qr, "mt_req_with_migrate", new=AsyncMock(side_effect=replies)
         ), redirect_stdout(output):
-            self.assertIsNone(await security._mt_qr_auth_flow(SimpleNamespace(mt=mt), None, "sample", 1, "hash"))
+            self.assertIsNone(await login_qr.mt_qr_auth_flow(SimpleNamespace(mt=mt), None, "sample", 1, "hash"))
         self.assertIn("tg://login?token=Zml4dHVyZQ", output.getvalue())
         self.assertIn("goygram[login]", output.getvalue())
 

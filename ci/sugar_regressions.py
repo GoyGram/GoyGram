@@ -127,3 +127,21 @@ class MediaProbeDispatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(threads, [loop_thread])
         attrs = sender.mt_req.call_args.kwargs["media"]["attributes"]
         self.assertEqual(attrs[-1]["duration"], 7)
+
+
+class SugarCompatibilityTests(unittest.TestCase):
+    def test_facade_keeps_public_helpers_and_native_parser_override(self):
+        from goygram import sugar
+        from goygram._sugar_formatting import human_size
+        from goygram._sugar_html import html, parse_entities_html
+        from goygram._sugar_markdown import md_escape
+        from goygram._sugar_media_probe import media_duration
+
+        for helper in (human_size, parse_entities_html, md_escape, media_duration):
+            self.assertIs(getattr(sugar, helper.__name__), helper)
+        self.assertIs(sugar.html, html)
+        self.assertTrue(all(hasattr(sugar, name) for name in sugar.__all__))
+
+        marker = ("native sentinel", [])
+        with patch("goygram.sugar._native_html_parser", return_value=lambda *args: marker):
+            self.assertIs(sugar.html_to_entities("<b>hello</b>"), marker)

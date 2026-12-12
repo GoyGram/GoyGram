@@ -39,30 +39,19 @@ class FSMAtomicTests(IsolatedAsyncioTestCase):
         self.assertEqual(len(snapshots), 2)
         self.assertEqual(snapshots[-1], [])
 
-    async def test_optional_compare_and_swap_retries_against_current_state(self):
-        class CASStorage:
-            def __init__(self):
-                self.item = StateItem("old", {"first": 1}, time.time() + 60)
-                self.attempts = 0
+    async def test_explicit_merge_is_the_only_state_write(self):
+        from unittest.mock import AsyncMock
 
-            async def get(self, key):
-                return self.item
+        class MergeStore:
+            merge_state = AsyncMock()
+            get = AsyncMock(side_effect=AssertionError("must write via merge_state"))
+            set = AsyncMock(side_effect=AssertionError("must write via merge_state"))
+            compare_and_swap = AsyncMock(side_effect=AssertionError("must write via merge_state"))
 
-            async def set(self, key, item):
-                raise AssertionError("CAS must be used")
-
-            async def compare_and_swap(self, key, expected, replacement):
-                self.attempts += 1
-                if self.attempts == 1:
-                    self.item = StateItem("concurrent", {"first": 1, "other": 2}, time.time() + 60)
-                if self.item is not expected:
-                    return False
-                self.item = replacement
-                return True
-
-        storage = CASStorage()
-        engine = FSMEngine(storage=storage)
-        await engine.aset(1, 2, "new", {"mine": 3})
-        self.assertEqual(storage.attempts, 2)
-        self.assertEqual(await engine.aget(1, 2), "new")
-        self.assertEqual(await engine.aget_data(1, 2), {"first": 1, "other": 2, "mine": 3})
+        storage = MergeStore()
+        engine = FSMEngine(storage=storage, ttl=75)
+        await engine.aset("1", "2", "new", {"added": 2})
+        storage.merge_state.assert_awaited_once_with((1, 2), "new", {"added": 2}, 75)
+        storage.get.assert_not_awaited()
+        storage.set.assert_not_awaited()
+        storage.compare_and_swap.assert_not_awaited()

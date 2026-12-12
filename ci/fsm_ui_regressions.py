@@ -22,6 +22,11 @@ class Store:
         self.calls.append(("set", key))
         self.items[key] = value
 
+    async def merge_state(self, key, state, data, ttl):
+        previous = self.items.get(key)
+        merged = {**(previous.data if previous is not None and previous.expiry > time() else {}), **data}
+        self.items[key] = StateItem(state, merged, time() + ttl)
+
     async def update_data(self, key, data):
         self.calls.append(("update_data", key))
         value = self.items.get(key)
@@ -352,7 +357,7 @@ class FlowFeatureTests(IsolatedAsyncioTestCase):
         from goygram.ui import Flow, Screen
 
         app = SimpleNamespace(via=lambda *args: "bot", send_msg=AsyncMock(side_effect=[
-            {"message_id": 42}, {"message_id": 43}, {"message_id": 44},
+            {"message_id": 42}, {"message_id": 43},
         ]), edit_msg=AsyncMock())
         screen = {"home": Screen("Home")}
         with TemporaryDirectory() as directory:
@@ -369,13 +374,6 @@ class FlowFeatureTests(IsolatedAsyncioTestCase):
                 self.assertEqual(await rebuilt.show(-77, 3, "home"), 42)
                 self.assertEqual((await rebuilt.storage.get((-77, 3))).data["data"], {"value": "alpha"})
                 self.assertEqual((await beta.storage.get((-77, 3))).data["data"], {"value": "beta"})
-                legacy = {"transport": "bot", "stack": ["home"], "data": {"value": "legacy"},
-                          "revision": "k1u0MgIG7D8dHqMA", "message": 77, "text": "Home", "actions": []}
-                await storage.set((-77, 4), StateItem("gg:alpha:", legacy, time() + 500))
-                self.assertEqual(await beta.show(-77, 4, "home"), 44)
-                self.assertEqual(await alpha.show(-77, 4, "home"), 77)
-                self.assertEqual((await alpha.storage.get((-77, 4))).data["data"], {"value": "legacy"})
-                self.assertIsNone(await storage.get((-77, 4)))
             finally:
                 await storage.close()
 

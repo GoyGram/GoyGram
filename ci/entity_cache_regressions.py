@@ -12,7 +12,7 @@ class EntityCacheRegressions(unittest.IsolatedAsyncioTestCase):
         self.app.mt = SimpleNamespace(resolve_peer=AsyncMock(return_value=b"peer"))
         self.app.bot_req = AsyncMock()
         self.app.mt_req = AsyncMock()
-        self.app._typed_peer = AsyncMock(return_value={"_": "inputUser", "user_id": 7, "access_hash": 1})
+        self.app.typed_peer = AsyncMock(return_value={"_": "inputUser", "user_id": 7, "access_hash": 1})
 
     async def test_chat_cache_keeps_bot_and_mtproto_pairs_separate(self):
         bot = {"id": 7, "title": "Bot view"}
@@ -50,14 +50,14 @@ class EntityCacheRegressions(unittest.IsolatedAsyncioTestCase):
         from goygram._entity_cache import EntityCache
 
         now = 100.0
-        self.app._chats = EntityCache(capacity=2, ttl=10)
+        self.app.chat_cache = EntityCache(capacity=2, ttl=10)
         self.app.bot_req.side_effect = lambda method, chat_id: {"id": chat_id}
         with patch("goygram._entity_cache.monotonic", side_effect=lambda: now):
             await self.app.get_chat(1)
             await self.app.get_chat(2)
             await self.app.get_chat(1)
             await self.app.get_chat(3)
-            self.assertEqual(len(self.app._chats), 2)
+            self.assertEqual(len(self.app.chat_cache), 2)
             await self.app.get_chat(1)
             self.assertEqual([c.kwargs["chat_id"] for c in self.app.bot_req.await_args_list], [1, 2, 3])
             now = 107.0

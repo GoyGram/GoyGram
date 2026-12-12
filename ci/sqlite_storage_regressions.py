@@ -72,23 +72,21 @@ class SQLiteStorageTests(IsolatedAsyncioTestCase):
                 await asyncio.gather(*(storage.update_data(key, {str(n): n}) for n in range(40)))
                 self.assertEqual((await storage.get(key)).data, {str(n): n for n in range(40)})
 
-    async def test_legacy_flow_moves_only_its_own_records(self):
+    async def test_named_cas_and_clear_never_touch_base_rows(self):
         with TemporaryDirectory() as path:
             async with SQLiteStorage(Path(path) / "state.db") as storage:
-                left = storage.namespace("flow:left", legacy_state="gg:left:")
-                right = storage.namespace("flow:right", legacy_state="gg:right:")
+                view = storage.namespace("flow:left")
                 key = (1, 2)
                 expires = time() + 60
-                await storage.set(key, StateItem("gg:left:", {"page": 3}, expires))
-                self.assertIsNone(await right.get(key))
-                self.assertEqual((await storage.get(key)).state, "gg:left:")
-                self.assertEqual((await left.get(key)).data, {"page": 3})
-                self.assertIsNone(await storage.get(key))
-
-                await storage.set(key, StateItem("normal", expiry=expires))
-                await left.clear(key)
-                self.assertIsNone(await left.get(key))
-                self.assertEqual((await storage.get(key)).state, "normal")
+                original = StateItem("gg:left:", {"page": 3}, expires)
+                window = StateItem("gg:left:", {"page": 4}, expires)
+                await storage.set(key, original)
+                self.assertIsNone(await view.get(key))
+                self.assertTrue(await view.compare_and_swap(key, None, window))
+                self.assertEqual((await view.get(key)).data, window.data)
+                await view.clear(key)
+                self.assertIsNone(await view.get(key))
+                self.assertEqual((await storage.get(key)).data, original.data)
 
     async def test_manual_expiry_purge_counts_only_requested_namespace(self):
         with TemporaryDirectory() as path:

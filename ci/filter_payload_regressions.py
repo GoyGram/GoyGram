@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from goygram import filters as f
+from goygram.filters import _rate
 from goygram.types.obj import Obj
 
 
@@ -44,7 +45,7 @@ class FilterPayloadRegressions(unittest.TestCase):
 
     def test_rate_cache_does_not_evict_active_protection_when_full(self):
         for limit in (lambda: f.throttled(1, 10), lambda: f.cooldown(10)):
-            with self.subTest(limit=limit), patch.object(f, "_MAX_RATE_KEYS", 2), patch.object(f._time, "monotonic", return_value=0.0) as clock:
+            with self.subTest(limit=limit), patch.object(_rate, "_MAX_RATE_KEYS", 2), patch.object(_rate._time, "monotonic", return_value=0.0) as clock:
                 filt = limit()
                 self.assertTrue(filt(self.event(chat_id=1)))
                 self.assertTrue(filt(self.event(chat_id=2)))
@@ -57,7 +58,7 @@ class FilterPayloadRegressions(unittest.TestCase):
 
     def test_rate_capacity_can_evict_oldest_only_when_opted_in(self):
         for make in (lambda **kw: f.throttled(1, 10, **kw), lambda **kw: f.cooldown(10, **kw)):
-            with self.subTest(make=make), patch.object(f, "_MAX_RATE_KEYS", 2), patch.object(f._time, "monotonic", return_value=0.0):
+            with self.subTest(make=make), patch.object(_rate, "_MAX_RATE_KEYS", 2), patch.object(_rate._time, "monotonic", return_value=0.0):
                 with self.assertRaises(ValueError):
                     make(overflow="random")
                 rate = make(overflow="evict", inner=lambda event: event.chat_id != 4)

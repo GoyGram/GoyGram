@@ -3,8 +3,10 @@ from __future__ import annotations
 from typing import Any
 from goygram.api.types import camel
 
+
 class BotAPI:
     __slots__ = ("net", "__dict__")
+
     def __init__(self, net: Any) -> None:
         self.net = net
 
@@ -15,9 +17,12 @@ class BotAPI:
         if name.startswith("_") or name.startswith("mt_"):
             raise AttributeError(name)
         meth = camel(name)
+
         async def dyn(**kw: Any) -> Any:
             return await self.call(meth, **kw)
+
         self.__dict__[name] = dyn
         return dyn
+
 
 __all__ = ["BotAPI"]

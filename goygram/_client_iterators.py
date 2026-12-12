@@ -1,11 +1,12 @@
 # CopyLeft 2026 github.com/sepiol026-wq | telegram:@goymods. Licensed under AGPLv3.
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from collections import deque
 from typing import Any, TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
-    from goygram.client import AppCore
+    from goygram._client_core import AppCore
 
 __all__ = ["_DialogIter", "_HistoryIter", "_SearchIter"]
 
@@ -15,7 +16,7 @@ def _rows(res: Any, key: str) -> list[dict[str, Any] | None]:
     return cast(list[dict[str, Any] | None], data) if isinstance(data, list) else []
 
 
-class _MessageIter:
+class _MessageIter(ABC):
     __slots__ = ("app", "chat_id", "limit", "batch", "_offset_id", "_left", "_buf", "_done")
 
     def __init__(self, app: AppCore, chat_id: int | str, limit: int, batch: int) -> None:
@@ -31,8 +32,8 @@ class _MessageIter:
     def __aiter__(self) -> _MessageIter:
         return self
 
-    async def _fetch(self) -> Any:
-        raise NotImplementedError
+    @abstractmethod
+    async def _fetch(self) -> Any: ...
 
     async def __anext__(self) -> Any:
         if self.limit and not self._left:
@@ -90,7 +91,9 @@ class _HistoryIter(_MessageIter):
 class _SearchIter(_MessageIter):
     __slots__ = ("query", "from_user")
 
-    def __init__(self, app: AppCore, chat_id: int | str, query: str, limit: int, batch: int, from_user: int | None) -> None:
+    def __init__(
+        self, app: AppCore, chat_id: int | str, query: str, limit: int, batch: int, from_user: int | None
+    ) -> None:
         super().__init__(app, chat_id, limit, batch)
         self.query = query
         self.from_user = from_user
@@ -122,7 +125,19 @@ class _SearchIter(_MessageIter):
 
 
 class _DialogIter:
-    __slots__ = ("app", "limit", "batch", "folder", "_offset_date", "_offset_id", "_offset_peer", "_left", "_buf", "_done", "_seen")
+    __slots__ = (
+        "app",
+        "limit",
+        "batch",
+        "folder",
+        "_offset_date",
+        "_offset_id",
+        "_offset_peer",
+        "_left",
+        "_buf",
+        "_done",
+        "_seen",
+    )
 
     def __init__(self, app: "AppCore", limit: int, batch: int, folder: int) -> None:
         self.app = app

@@ -109,9 +109,20 @@ def kbd_to_tl(kbd: Any) -> dict[str, Any] | None:
         if b.get("switch_inline_query") is not None:
             return {"_": "inlineButtonTypeSwitchInline", "query": str(b["switch_inline_query"])}
         if b.get("switch_inline_query_current_chat") is not None:
-            return {"_": "inlineButtonTypeSwitchInline", "query": str(b["switch_inline_query_current_chat"]), "same_peer": True}
+            return {
+                "_": "inlineButtonTypeSwitchInline",
+                "query": str(b["switch_inline_query_current_chat"]),
+                "same_peer": True,
+            }
         if b.get("copy_text") is not None:
-            return {"_": "inlineButtonTypeCopy", "copy_text": str(cast(dict[str, Any], b["copy_text"]).get("text", "") if isinstance(b["copy_text"], dict) else b["copy_text"])}
+            return {
+                "_": "inlineButtonTypeCopy",
+                "copy_text": str(
+                    cast(dict[str, Any], b["copy_text"]).get("text", "")
+                    if isinstance(b["copy_text"], dict)
+                    else b["copy_text"]
+                ),
+            }
         return {"_": "inlineButtonTypeCallback", "data": as_bytes(b.get("callback_data") or "noop")}
 
     def button_style(b: dict[str, Any]) -> dict[str, Any]:
@@ -160,7 +171,12 @@ def kbd_to_tl(kbd: Any) -> dict[str, Any] | None:
     if kbd.get("remove_keyboard"):
         return {"_": "replyKeyboardHide", "selective": bool(kbd.get("selective"))}
     if kbd.get("force_reply"):
-        return {"_": "replyKeyboardForceReply", "single_use": bool(kbd.get("single_use", kbd.get("one_time_keyboard", True))), "selective": bool(kbd.get("selective")), "placeholder": kbd.get("input_field_placeholder", kbd.get("placeholder"))}
+        return {
+            "_": "replyKeyboardForceReply",
+            "single_use": bool(kbd.get("single_use", kbd.get("one_time_keyboard", True))),
+            "selective": bool(kbd.get("selective")),
+            "placeholder": kbd.get("input_field_placeholder", kbd.get("placeholder")),
+        }
     rows_raw: list[list[object] | tuple[object, ...] | None] | None = kbd.get("inline_keyboard")
     if rows_raw is None:
         rows_raw = kbd.get("keyboard")
@@ -172,7 +188,9 @@ def kbd_to_tl(kbd: Any) -> dict[str, Any] | None:
                 {
                     "_": "keyboardButtonRow",
                     "buttons": [
-                        b if isinstance(b, dict) and cast(dict[str, object], b).get("_") else reply_btn(dict(cast(dict[str, Any], b)) if isinstance(b, dict) else {"text": str(b)})
+                        b
+                        if isinstance(b, dict) and cast(dict[str, object], b).get("_")
+                        else reply_btn(dict(cast(dict[str, Any], b)) if isinstance(b, dict) else {"text": str(b)})
                         for b in row
                     ],
                 }

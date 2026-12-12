@@ -48,8 +48,6 @@ class GzipBudget:
             else:
                 self.remaining = 0
                 raise ValueError("incomplete MTProto gzip envelope")
-            if offset == len(source) or (
-                packed[offset] == 0 and packed.count(0, offset) == len(source) - offset
-            ):
+            if offset == len(source) or (packed[offset] == 0 and packed.count(0, offset) == len(source) - offset):
                 return b"".join(chunks)
         raise ValueError("MTProto gzip member count limit exceeded")

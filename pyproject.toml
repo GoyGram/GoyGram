@@ -37,3 +37,14 @@ manifest-path = "ext_rust/Cargo.toml"
 python-source = "."
 module-name = "goygram.ext"
 bindings = "pyo3"
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+extend-exclude = ["goygram/telegram.py", "goygram/client.pyi", "goygram/transports/_botapi_parameters.py"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+"goygram/protocol/__init__.py" = ["F403"]

@@ -17,12 +17,25 @@ from collections.abc import Sequence
 from typing import Any, cast
 from urllib.parse import unquote
 
+from goygram.transports._botapi_updates import (
+    normalize_poll,
+    normalize_member,
+    normalize_callback,
+    normalize_inline,
+    normalize_chosen_inline_result,
+    normalize_extended,
+)
 from goygram.logging import get_logger
 from goygram.transports._async_files import atomic_output
 from goygram.transports._botapi_files import PathUpload
 from goygram.errors import (
-    BotAPIBadRequestError, BotAPIError, BotAPIForbiddenError, BotAPINotFoundError,
-    BotAPITransportError, BotAPIUnauthorizedError, FloodWaitError,
+    BotAPIBadRequestError,
+    BotAPIError,
+    BotAPIForbiddenError,
+    BotAPINotFoundError,
+    BotAPITransportError,
+    BotAPIUnauthorizedError,
+    FloodWaitError,
 )
 from goygram.api.types import dump
 
@@ -85,20 +98,6 @@ _WEBHOOK_RECENT_LIMIT = 4096
 _WEBHOOK_PENDING_LIMIT = 64
 
 
-def _object_id(value: object) -> object:
-    return cast(dict[str, object], value).get("id") if isinstance(value, dict) else None
-
-
-_EXTENDED_UPDATE_KINDS = {
-    "poll_answer": "poll",
-    "chat_join_request": "member",
-    "pre_checkout_query": "update",
-    "shipping_query": "update",
-    "message_reaction": "update",
-    "message_reaction_count": "update",
-}
-
-
 class BotNet:
     def __init__(
         self,
@@ -145,7 +144,9 @@ class BotNet:
         self._direct_sess: Any | None = None
         self._default_offset_path = offset_path is None
         if offset_path is None:
-            offset_path = Path.home() / ".goygram" / "offsets" / f"{hashlib.sha256(token.encode()).hexdigest()[:24]}.offset"
+            offset_path = (
+                Path.home() / ".goygram" / "offsets" / f"{hashlib.sha256(token.encode()).hexdigest()[:24]}.offset"
+            )
         self.offset_path = Path(offset_path)
         if self._default_offset_path:
             self._default_offset_dirs(create=False)
@@ -198,7 +199,9 @@ class BotNet:
                 raise PermissionError(f"Bot API default offset path is not a real directory: {path}")
             if os.name == "posix":
                 if info.st_uid != os.geteuid() or info.st_mode & 0o022:
-                    raise PermissionError(f"Bot API default offset directory is not exclusively writable by its owner: {path}")
+                    raise PermissionError(
+                        f"Bot API default offset directory is not exclusively writable by its owner: {path}"
+                    )
                 if path == directory and create and info.st_mode & 0o077:
                     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
                     try:
@@ -447,7 +450,11 @@ class BotNet:
                 return payload["result"]
             if status == 429 or (status < 400 and payload is not None and payload.get("error_code") == 429):
                 parameters: object = payload.get("parameters") if payload is not None else None
-                retry: object = cast("dict[object, object]", parameters).get("retry_after", 1) if isinstance(parameters, dict) else 1
+                retry: object = (
+                    cast("dict[object, object]", parameters).get("retry_after", 1)
+                    if isinstance(parameters, dict)
+                    else 1
+                )
                 try:
                     retry_after = max(1, int(retry)) if isinstance(retry, (int, str)) else 1
                 except ValueError:
@@ -459,7 +466,9 @@ class BotNet:
             raise self._api_error(m, status, payload)
         raise BotAPITransportError(self._redact(m), 0, failure)
 
-    async def download_file(self, file_id: str, destination: str | Path | None = None, *, progress: Any = None) -> bytes | Path:
+    async def download_file(
+        self, file_id: str, destination: str | Path | None = None, *, progress: Any = None
+    ) -> bytes | Path:
         info: dict[str, object] | None = await self.req("getFile", {"file_id": file_id})
         if not isinstance(info, dict) or not isinstance(info.get("file_path"), str):
             raise BotAPIError("getFile", 200, "Bot API getFile returned no file_path", 200)
@@ -515,7 +524,8 @@ class BotNet:
 
         def attach(value: Any) -> Any:
             if isinstance(value, (bytes, bytearray, memoryview, PathUpload)) or (
-                isinstance(value, tuple) and len(cast(tuple[object, ...], value)) >= 2
+                isinstance(value, tuple)
+                and len(cast(tuple[object, ...], value)) >= 2
                 and isinstance(value[1], (bytes, bytearray, memoryview))
             ):
                 name = "file" + str(len(attachments))
@@ -538,7 +548,11 @@ class BotNet:
     def has_file(self, v: Any) -> bool:
         if isinstance(v, (bytes, bytearray, memoryview, PathUpload)):
             return True
-        if isinstance(v, tuple) and len(cast(tuple[object, ...], v)) >= 2 and isinstance(v[1], (bytes, bytearray, memoryview)):
+        if (
+            isinstance(v, tuple)
+            and len(cast(tuple[object, ...], v)) >= 2
+            and isinstance(v[1], (bytes, bytearray, memoryview))
+        ):
             return True
         if isinstance(v, list):
             return any(self.has_file(x) for x in cast(Sequence[object], v))
@@ -556,7 +570,11 @@ class BotNet:
         if fn is not None:
             self.add_form(form, k, fn(v))
             return
-        if isinstance(v, tuple) and len(cast(tuple[object, ...], v)) >= 2 and isinstance(v[1], (bytes, bytearray, memoryview)):
+        if (
+            isinstance(v, tuple)
+            and len(cast(tuple[object, ...], v)) >= 2
+            and isinstance(v[1], (bytes, bytearray, memoryview))
+        ):
             parts = cast(tuple[object, ...], v)
             name = str(parts[0])
             data = bytes(cast(Sequence[int], v[1]))
@@ -564,7 +582,9 @@ class BotNet:
             form.add_field(k, data, filename=name, content_type=ct)
             return
         if isinstance(v, (bytes, bytearray, memoryview)):
-            form.add_field(k, bytes(cast(Sequence[int], v)), filename=f"{k}.bin", content_type="application/octet-stream")
+            form.add_field(
+                k, bytes(cast(Sequence[int], v)), filename=f"{k}.bin", content_type="application/octet-stream"
+            )
             return
         if isinstance(v, (dict, list)):
             form.add_field(k, json.dumps(v, ensure_ascii=False))
@@ -575,135 +595,43 @@ class BotNet:
         form.add_field(k, str(cast(object, v)))
 
     def norm(self, upd: dict[str, Any]) -> dict[str, Any] | None:
-        poll: dict[str, object] | None = upd.get("poll")
+        update = upd
+        poll: dict[str, Any] | None = update.get("poll")
         if isinstance(poll, dict):
-            return {
-                "kind": "poll",
-                "src": "bot",
-                "upd_id": upd.get("update_id"),
-                "poll_id": poll.get("id"),
-                "question": poll.get("question", ""),
-                "is_closed": bool(poll.get("is_closed", False)),
-                "raw": upd,
-            }
-        mem: dict[str, Any] | None = upd.get("chat_member") or upd.get("my_chat_member")
-        if isinstance(mem, dict):
-            chat: dict[str, object] = mem.get("chat") or {}
-            usr: dict[str, object] = mem.get("from") or {}
-            old: dict[str, Any] = mem.get("old_chat_member") or {}
-            new: dict[str, Any] = mem.get("new_chat_member") or {}
-            target: dict[str, object] = new.get("user") or old.get("user") or {}
-            return {
-                "kind": "member",
-                "src": "bot",
-                "update_type": "chat_member" if "chat_member" in upd else "my_chat_member",
-                "upd_id": upd.get("update_id"),
-                "chat_id": chat.get("id"),
-                "from_id": usr.get("id"),
-                "user_id": target.get("id"),
-                "old_status": old.get("status"),
-                "new_status": new.get("status"),
-                "raw": upd,
-            }
-        cb: dict[str, Any] | None = upd.get("callback_query")
-        if isinstance(cb, dict):
-            msg: dict[str, Any] = cb.get("message") or {}
-            chat = msg.get("chat") or {}
-            usr = cb.get("from") or {}
-            return {
-                "kind": "cb",
-                "src": "bot",
-                "update_type": "callback_query",
-                "upd_id": upd.get("update_id"),
-                "query_id": cb.get("id"),
-                "msg_id": msg.get("message_id"),
-                "chat_id": chat.get("id"),
-                "from_id": usr.get("id"),
-                "inline_message_id": cb.get("inline_message_id"),
-                "data": cb.get("data", ""),
-                "text": (msg.get("text") or msg.get("caption") or ""),
-                "raw": upd,
-            }
-        inline: dict[str, Any] | None = upd.get("inline_query")
+            return normalize_poll(update, poll)
+        member: dict[str, Any] | None = update.get("chat_member") or update.get("my_chat_member")
+        if isinstance(member, dict):
+            return normalize_member(update, member)
+        callback: dict[str, Any] | None = update.get("callback_query")
+        if isinstance(callback, dict):
+            return normalize_callback(update, callback)
+        inline: dict[str, Any] | None = update.get("inline_query")
         if isinstance(inline, dict):
-            usr = inline.get("from") or {}
-            return {
-                "kind": "inline",
-                "src": "bot",
-                "update_type": "inline_query",
-                "upd_id": upd.get("update_id"),
-                "query_id": inline.get("id"),
-                "from_id": usr.get("id"),
-                "query": inline.get("query", ""),
-                "offset": inline.get("offset", ""),
-                "chat_type": inline.get("chat_type"),
-                "location": inline.get("location"),
-                "raw": upd,
-            }
-        chosen: dict[str, Any] | None = upd.get("chosen_inline_result")
+            return normalize_inline(update, inline)
+        chosen: dict[str, Any] | None = update.get("chosen_inline_result")
         if isinstance(chosen, dict):
-            usr = chosen.get("from") or {}
-            return {
-                "kind": "update",
-                "src": "bot",
-                "update_type": "chosen_inline_result",
-                "upd_id": upd.get("update_id"),
-                "result_id": chosen.get("result_id"),
-                "from_id": usr.get("id"),
-                "query": chosen.get("query", ""),
-                "inline_message_id": chosen.get("inline_message_id"),
-                "raw": upd,
-            }
+            return normalize_chosen_inline_result(update, chosen)
         for message_key in ("message", "edited_message", "channel_post", "edited_channel_post"):
-            if not isinstance(upd.get(message_key), dict):
+            if not isinstance(update.get(message_key), dict):
                 continue
-            msg = upd[message_key]
-            chat = msg.get("chat") or {}
-            usr = msg.get("from") or {}
-            txt = msg.get("text")
-            if txt is None:
-                txt = msg.get("caption") or ""
+            message = update[message_key]
+            chat: dict[str, Any] = message.get("chat") or {}
+            sender: dict[str, Any] = message.get("from") or {}
+            text = message.get("text")
+            if text is None:
+                text = message.get("caption") or ""
             return {
                 "kind": "edit" if message_key.startswith("edited_") else "msg",
                 "src": "bot",
                 "update_type": message_key,
-                "upd_id": upd.get("update_id"),
-                "msg_id": msg.get("message_id"),
+                "upd_id": update.get("update_id"),
+                "msg_id": message.get("message_id"),
                 "chat_id": chat.get("id"),
-                "from_id": usr.get("id"),
-                "text": txt,
-                "raw": upd,
+                "from_id": sender.get("id"),
+                "text": text,
+                "raw": update,
             }
-        update_type = next((key for key in upd if key != "update_id"), "unknown")
-        event: dict[str, Any] = {
-            "kind": "update",
-            "src": "bot",
-            "upd_id": upd.get("update_id"),
-            "update_type": update_type,
-            "raw": upd,
-        }
-        kind = _EXTENDED_UPDATE_KINDS.get(update_type)
-        if kind is None:
-            return event
-        payload: dict[str, Any] | None = upd.get(update_type)
-        if not isinstance(payload, dict) or not payload:
-            return event
-        event["kind"] = kind
-        event["raw_update"] = payload
-        if update_type == "poll_answer":
-            voter = _object_id(payload.get("user"))
-            event.update(poll_id=payload.get("poll_id"), from_id=voter, user_id=voter,
-                         voter_chat_id=_object_id(payload.get("voter_chat")), option_ids=payload.get("option_ids"))
-        elif update_type == "chat_join_request":
-            requester = _object_id(payload.get("from"))
-            event.update(chat_id=_object_id(payload.get("chat")), from_id=requester, user_id=requester)
-        elif update_type in ("pre_checkout_query", "shipping_query"):
-            event.update(query_id=payload.get("id"), from_id=_object_id(payload.get("from")))
-        else:
-            event.update(chat_id=_object_id(payload.get("chat")), msg_id=payload.get("message_id"),
-                         reactions=payload.get("new_reaction" if update_type == "message_reaction" else "reactions"),
-                         from_id=_object_id(payload.get("user")), actor_chat_id=_object_id(payload.get("actor_chat")))
-        return event
+        return normalize_extended(update)
 
     async def send_msg(
         self,

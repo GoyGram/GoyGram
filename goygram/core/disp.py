@@ -26,6 +26,7 @@ InlineFn = Fn
 Next = Callable[[], Awaitable[None]]
 Middleware = Callable[[Obj, Next], Awaitable[None]]
 
+
 class _Dispatch(Protocol):
     def __call__(self, pkt: dict[str, Any], *, _admitted_evt: Obj | None = None) -> CoroutineType[Any, Any, None]: ...
 
@@ -136,6 +137,7 @@ class Disp:
                 return
             with fsm.event_scope(data):
                 await dispatch(pkt, _admitted_evt=_admitted_evt)
+
         return scoped
 
     def middleware[M: Middleware](self, fn: M, /) -> M:
@@ -205,13 +207,17 @@ class Disp:
         handlers = getattr(self.app, "_error_handlers", None) or ()
         if handlers:
             try:
-                evt = data if isinstance(data, Obj) else Obj("sys", data if isinstance(data, dict) else {"kind": "unknown"}, self.app)
+                evt = (
+                    data
+                    if isinstance(data, Obj)
+                    else Obj("sys", data if isinstance(data, dict) else {"kind": "unknown"}, self.app)
+                )
             except Exception:
                 evt = None
             for fn in handlers:
                 try:
                     out = fn(evt, e)
-                    if asyncio.iscoroutine(out) or inspect.iscoroutinefunction(fn):
+                    if inspect.isawaitable(out):
                         await out
                 except Exception as nested:
                     self.log.error("Error handler failure: %r", nested)
@@ -229,7 +235,12 @@ class Disp:
                 await process(pkt)
                 return
             if duplicate(data):
-                self.log.debug("Duplicate update dropped (kind=%s chat=%s msg=%s)", data.get("kind"), data.get("chat_id"), data.get("msg_id"))
+                self.log.debug(
+                    "Duplicate update dropped (kind=%s chat=%s msg=%s)",
+                    data.get("kind"),
+                    data.get("chat_id"),
+                    data.get("msg_id"),
+                )
                 return
 
             evt = Obj(pkt.get("src", "sys"), data, self.app)
@@ -279,7 +290,12 @@ class Disp:
             self.log.warning("Disp error event: %s", data.get("text", ""))
             return
         if _admitted_evt is None and self._is_duplicate(data):
-            self.log.debug("Duplicate update dropped (kind=%s chat=%s msg=%s)", data.get("kind"), data.get("chat_id"), data.get("msg_id"))
+            self.log.debug(
+                "Duplicate update dropped (kind=%s chat=%s msg=%s)",
+                data.get("kind"),
+                data.get("chat_id"),
+                data.get("msg_id"),
+            )
             return
         evt = _admitted_evt
         update_hooks: list[Fn] = self.app.update_hook
@@ -336,7 +352,6 @@ class Disp:
                 raise
             except Exception as e:
                 await self._report_error(e, None)
-
 
     async def _consume_parallel(self) -> None:
         pending = asyncio.BoundedSemaphore(self._max_pending)

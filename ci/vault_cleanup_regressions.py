@@ -7,6 +7,8 @@ from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import patch
 
 from goygram import security
+from goygram._security import vault as vault_storage
+from goygram.session import Session
 
 
 class VaultCleanupTests(TestCase):
@@ -14,14 +16,14 @@ class VaultCleanupTests(TestCase):
         for error in (KeyboardInterrupt, SystemExit):
             with self.subTest(error=error), TemporaryDirectory() as path:
                 vault = Path(path) / "fixture.vault"
-                vault.write_bytes(b"original")
+                vault.write_bytes(b"GGV3original")
                 with (
-                    patch.object(security, "_encrypt_vault_data", return_value=b"new encrypted bytes"),
-                    patch.object(security.os, "replace", side_effect=error),
+                    patch.object(vault_storage, "encrypt_vault_data", return_value=b"new encrypted bytes"),
+                    patch.object(vault_storage.os, "replace", side_effect=error),
                     self.assertRaises(error),
                 ):
                     security._write_vault(vault, {"secret": "stub"}, "fixture")
-                self.assertEqual(vault.read_bytes(), b"original")
+                self.assertEqual(vault.read_bytes(), b"GGV3original")
                 self.assertEqual(list(vault.parent.iterdir()), [vault])
 
     def test_wipe_uses_no_write_larger_than_64k(self):
@@ -58,8 +60,8 @@ class VaultCleanupTests(TestCase):
                 snapshots.append(session.read_bytes())
                 real_fsync(fd)
 
-            with patch.object(security.os, "fdopen", side_effect=lambda *a, **kw: Tracked(real_fdopen(*a, **kw))), patch.object(security.os, "fsync", side_effect=sync):
-                security._zeroize_and_remove(session)
+            with patch.object(vault_storage.os, "fdopen", side_effect=lambda *a, **kw: Tracked(real_fdopen(*a, **kw))), patch.object(vault_storage.os, "fsync", side_effect=sync):
+                vault_storage.zeroize_and_remove(session)
             self.assertFalse(session.exists())
             self.assertEqual(snapshots, [bytes(len(original))])
             self.assertGreater(len(writes), 3)
@@ -75,16 +77,16 @@ class VaultCleanupTests(TestCase):
             except OSError:
                 self.skipTest("symbolic links unavailable")
             with self.assertRaises(PermissionError):
-                security._zeroize_and_remove(link)
+                vault_storage.zeroize_and_remove(link)
             self.assertEqual(target.read_bytes(), b"untouched")
 
     def test_open_interruption_closes_file_descriptor(self):
         with TemporaryDirectory() as path:
             vault = Path(path) / "fixture.vault"
-            vault.write_bytes(b"original")
+            vault.write_bytes(b"GGV3original")
             with (
-                patch.object(security, "_encrypt_vault_data", return_value=b"mock encrypted"),
-                patch.object(security.os, "fdopen", side_effect=KeyboardInterrupt) as opening,
+                patch.object(vault_storage, "encrypt_vault_data", return_value=b"mock encrypted"),
+                patch.object(vault_storage.os, "fdopen", side_effect=KeyboardInterrupt) as opening,
                 self.assertRaises(KeyboardInterrupt),
             ):
                 security._write_vault(vault, {}, "fixture")
@@ -92,6 +94,20 @@ class VaultCleanupTests(TestCase):
             with self.assertRaises(OSError):
                 os.fstat(fd)
             self.assertEqual(list(vault.parent.iterdir()), [vault])
+
+
+class RetiredVaultFormatsTests(IsolatedAsyncioTestCase):
+    async def test_old_vault_is_rejected_without_overwriting_or_reauthenticating(self):
+        with TemporaryDirectory() as tmp:
+            vault = Path(tmp) / "fixture.vault"
+            old = b"GGV2" + bytes(60)
+            vault.write_bytes(old)
+            session = Session(path=vault, data={"fixture": 1})
+            with self.assertRaisesRegex(vault_storage.UnsupportedVaultFormat, "only GGV3"):
+                await security.bootstrap_session(session=session)
+            with self.assertRaisesRegex(vault_storage.UnsupportedVaultFormat, "only GGV3"):
+                session.save()
+            self.assertEqual(vault.read_bytes(), old)
 
 
 class VaultMigrationTests(IsolatedAsyncioTestCase):

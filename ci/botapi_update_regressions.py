@@ -110,3 +110,13 @@ class BotUpdateRegressions(IsolatedAsyncioTestCase):
         self.assertEqual(count.get("reactions"), counts)
         self.assertTrue(filters.reaction(count))
         self.app.hook[0].assert_not_called()
+
+    def test_normalization_keeps_priority_and_raw_envelope(self):
+        inline = {"id": "inline-query", "from": USER, "query": "", "offset": ""}
+        chosen = {"result_id": "chosen", "from": USER, "inline_message_id": "inline-id"}
+        envelope = {"update_id": 7, "chosen_inline_result": chosen, "inline_query": inline}
+        normalized = self.bot.norm(upd=envelope)
+        self.assertIs(normalized["raw"], envelope)
+        self.assertEqual((normalized["kind"], normalized["query_id"], normalized["query"]), ("inline", "inline-query", ""))
+        plain = self.bot.norm({"update_id": 8, "chosen_inline_result": chosen})
+        self.assertEqual((plain["kind"], plain["result_id"], plain["inline_message_id"]), ("update", "chosen", "inline-id"))

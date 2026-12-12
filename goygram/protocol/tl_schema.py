@@ -20,7 +20,13 @@ def _parse_field_type(raw: str) -> dict[str, Any]:
         inner = _parse_field_type(m.group(1))
         if inner.get("is_vector"):
             inner["type"] = "Vector"
-        return {"type": "Vector", "is_vector": True, "vector_bare": raw.startswith("vector<"), "vector_inner": inner["type"].lstrip("%"), "vector_inner_is_vector": inner.get("is_vector", False)}
+        return {
+            "type": "Vector",
+            "is_vector": True,
+            "vector_bare": raw.startswith("vector<"),
+            "vector_inner": inner["type"].lstrip("%"),
+            "vector_inner_is_vector": inner.get("is_vector", False),
+        }
 
     m = FLAG_RE.match(raw)
     if m:
@@ -139,7 +145,9 @@ def parse_api_json(raw: str) -> dict[str, Any]:
                     has_flags = True
                 fields.append(field)
             result[target][name] = {"cid": cid, "fields": fields, "has_flags": has_flags}
-    log.info("Parsed %d methods + %d constructors from official JSON", len(result["methods"]), len(result["constructors"]))
+    log.info(
+        "Parsed %d methods + %d constructors from official JSON", len(result["methods"]), len(result["constructors"])
+    )
     return result
 
 

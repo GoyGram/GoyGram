@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Awaitable, Callable, Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, Protocol, cast
@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 
 class StateItem:
-    __slots__ = ('state', 'data', 'expiry')
+    __slots__ = ("state", "data", "expiry")
 
     def __init__(self, state: str, data: dict[str, Any] | None = None, expiry: float = 0.0) -> None:
         self.state = state
@@ -33,6 +33,13 @@ class AsyncStorage(Protocol):
     async def update_data(self, key: StateKey, data: dict[str, Any]) -> dict[str, Any] | None: ...
 
     async def clear(self, key: StateKey) -> None: ...
+
+    async def merge_state(self, key: StateKey, state: str, data: dict[str, Any], ttl: float) -> None: ...
+
+
+async def _live_item(storage: AsyncStorage, key: StateKey) -> StateItem | None:
+    item = await storage.get(key)
+    return item if item is not None and item.expiry > time.time() else None
 
 
 class _StateEpoch:
@@ -78,14 +85,6 @@ class FSMEngine:
             raise ValueError("AsyncStorage cannot be combined with snapshot persistence")
         self._states: dict[StateKey, StateItem] = {}
         self._storage = storage
-        merge = getattr(storage, "merge_state", None)
-        cas = getattr(storage, "compare_and_swap", None)
-        self._merge_state = cast(
-            Callable[[StateKey, str, dict[str, Any], float], Awaitable[None]], merge
-        ) if callable(merge) else None
-        self._cas_state = cast(
-            Callable[[StateKey, StateItem | None, StateItem | None], Awaitable[bool]], cas
-        ) if callable(cas) else None
         self._event_epochs: WeakValueDictionary[StateKey, _StateEpoch] | None = (
             WeakValueDictionary() if storage is not None else None
         )
@@ -153,7 +152,14 @@ class FSMEngine:
         if self._on_change is not None:
             self._on_change(snap)
 
-    def set(self, chat_id: int | str, user_id: int | str, state: str, data: dict[str, Any] | None = None, ttl: float | None = None) -> None:
+    def set(
+        self,
+        chat_id: int | str,
+        user_id: int | str,
+        state: str,
+        data: dict[str, Any] | None = None,
+        ttl: float | None = None,
+    ) -> None:
         self._require_memory()
         key = (int(chat_id), int(user_id))
         existing = self._states.get(key)
@@ -168,29 +174,23 @@ class FSMEngine:
             self._states[key] = StateItem(str(state), dict(data) if data is not None else {}, exp)
         self._changed()
 
-    def get(self, chat_id: int | str, user_id: int | str) -> str | None:
-        self._require_memory()
-        key = (int(chat_id), int(user_id))
+    def _get_item(self, key: StateKey) -> StateItem | None:
         item = self._states.get(key)
-        if item is None:
-            return None
-        if time.time() > item.expiry:
+        if item is not None and time.time() > item.expiry:
             del self._states[key]
             self._changed()
             return None
-        return item.state
+        return item
+
+    def get(self, chat_id: int | str, user_id: int | str) -> str | None:
+        self._require_memory()
+        item = self._get_item((int(chat_id), int(user_id)))
+        return item.state if item is not None else None
 
     def get_data(self, chat_id: int | str, user_id: int | str) -> dict[str, Any] | None:
         self._require_memory()
-        key = (int(chat_id), int(user_id))
-        item = self._states.get(key)
-        if item is None:
-            return None
-        if time.time() > item.expiry:
-            del self._states[key]
-            self._changed()
-            return None
-        return item.data.copy()
+        item = self._get_item((int(chat_id), int(user_id)))
+        return item.data.copy() if item is not None else None
 
     def clear(self, chat_id: int | str, user_id: int | str) -> None:
         self._require_memory()
@@ -201,8 +201,7 @@ class FSMEngine:
         storage = self._storage
         if storage is None:
             return self._states.get(key)
-        item = await storage.get(key)
-        return item if item is not None and item.expiry > time.time() else None
+        return await _live_item(storage, key)
 
     @contextmanager
     def event_scope(self, raw: dict[str, Any]) -> Generator[None]:
@@ -265,8 +264,12 @@ class FSMEngine:
             return read.current()
 
     async def aset(
-        self, chat_id: int | str, user_id: int | str, state: str,
-        data: dict[str, Any] | None = None, ttl: float | None = None,
+        self,
+        chat_id: int | str,
+        user_id: int | str,
+        state: str,
+        data: dict[str, Any] | None = None,
+        ttl: float | None = None,
     ) -> None:
         storage = self._storage
         if storage is None:
@@ -274,22 +277,7 @@ class FSMEngine:
             return
         key = (int(chat_id), int(user_id))
         duration = ttl if ttl is not None else self._ttl
-        new_state = str(state)
-        patch = dict(data) if data is not None else {}
-        if self._merge_state is not None:
-            await self._merge_state(key, new_state, patch, duration)
-        else:
-            cas = self._cas_state
-            while True:
-                item = await self._load_item(key)
-                merged = {**(item.data if item is not None else {}), **patch}
-                replacement = StateItem(new_state, merged, time.time() + duration)
-                if cas is None:
-                    await storage.set(key, replacement)
-                    break
-                if await cas(key, item, replacement):
-                    break
-                await asyncio.sleep(0)
+        await storage.merge_state(key, str(state), dict(data) if data is not None else {}, duration)
         self._invalidate_event_state(key)
 
     async def aget(self, chat_id: int | str, user_id: int | str) -> str | None:
@@ -304,17 +292,15 @@ class FSMEngine:
         item = await self._load_item((int(chat_id), int(user_id)))
         return item.data.copy() if item is not None else None
 
-    async def aupdate_data(
-        self, chat_id: int | str, user_id: int | str, data: dict[str, Any]
-    ) -> dict[str, Any] | None:
+    async def aupdate_data(self, chat_id: int | str, user_id: int | str, data: dict[str, Any]) -> dict[str, Any] | None:
         storage = self._storage
         key = (int(chat_id), int(user_id))
         if storage is not None:
             updated = await storage.update_data(key, data)
             return updated.copy() if updated is not None else None
-        if self.get(*key) is None:
+        item = self._get_item(key)
+        if item is None:
             return None
-        item = self._states[key]
         item.data.update(data)
         self._changed()
         return item.data.copy()

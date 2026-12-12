@@ -44,7 +44,7 @@ class ClientRegressions(unittest.IsolatedAsyncioTestCase):
         from goygram.types.obj import Obj
 
         app = AppCore.__new__(AppCore)
-        app._conv = {}
+        app.conversation_waiters = {}
 
         async def send(chat_id, text, **kw):
             await app._conv_dispatch(Obj("mt", {"kind":"msg","chat_id":chat_id,"from_id":7,"text":text,"is_me":True}, app))
@@ -53,7 +53,7 @@ class ClientRegressions(unittest.IsolatedAsyncioTestCase):
         result = await app.ask(1, "question", timeout=0.05)
         self.assertIsNotNone(result)
         self.assertEqual(result.text, "answer")
-        self.assertFalse(app._conv)
+        self.assertFalse(app.conversation_waiters)
 
     async def test_polling_conflict_does_not_delete_the_webhook(self):
         import os
@@ -94,19 +94,19 @@ class ClientRegressions(unittest.IsolatedAsyncioTestCase):
         app = AppCore.__new__(AppCore)
         app.mt = object()
         app.api_id = app.api_hash = None
-        app._typed_peer = AsyncMock(return_value={"_":"inputUser","user_id":71,"access_hash":92})
+        app.typed_peer = AsyncMock(return_value={"_":"inputUser","user_id":71,"access_hash":92})
         app._mt_rpc = AsyncMock(return_value={"ok":True})
         entity = {"_":"inputMessageEntityMentionName","user_id":71,"offset":0,"length":4}
         await app.mt_req("messages.sendMessage", message="user", entities=[entity])
         self.assertEqual(entity["user_id"], 71)
         self.assertEqual(app._mt_rpc.await_args.kwargs["entities"][0]["user_id"], {"_":"inputUser","user_id":71,"access_hash":92})
-        app._typed_peer.assert_awaited_once_with(71, "user")
+        app.typed_peer.assert_awaited_once_with(71, "user")
 
     async def test_unresolved_numeric_mention_keeps_plain_message_text(self):
         app = AppCore.__new__(AppCore)
         app.mt = object()
         app.api_id = app.api_hash = None
-        app._typed_peer = AsyncMock(side_effect=ValueError("access hash unavailable"))
+        app.typed_peer = AsyncMock(side_effect=ValueError("access hash unavailable"))
         app._mt_rpc = AsyncMock(return_value={"ok":True})
         await app.mt_req("messages.sendMessage", message='<a href="tg://user?id=71">user</a>', parse_mode="html")
         self.assertEqual(app._mt_rpc.await_args.kwargs["message"], "user")

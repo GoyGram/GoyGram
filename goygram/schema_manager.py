@@ -13,13 +13,9 @@ from typing import NamedTuple, Protocol
 
 log = logging.getLogger("goygram.schema_manager")
 
-SCHEMA_URL = (
-    "https://raw.githubusercontent.com/telegramdesktop/tdesktop/dev/"
-    "Telegram/SourceFiles/mtproto/scheme/api.tl"
-)
+SCHEMA_URL = "https://raw.githubusercontent.com/telegramdesktop/tdesktop/dev/Telegram/SourceFiles/mtproto/scheme/api.tl"
 MTPROTO_SCHEMA_URL = (
-    "https://raw.githubusercontent.com/telegramdesktop/tdesktop/dev/"
-    "Telegram/SourceFiles/mtproto/scheme/mtproto.tl"
+    "https://raw.githubusercontent.com/telegramdesktop/tdesktop/dev/Telegram/SourceFiles/mtproto/scheme/mtproto.tl"
 )
 CURRENT_LAYER_FLOOR = 229
 REFRESH_INTERVAL = 6 * 3600
@@ -37,21 +33,49 @@ _managed_extension: SchemaExtension | None = None
 
 _API_CONTRACT = {
     ("functions", "invokeWithLayer"): ("X", "layer:int query:!X", True),
-    ("functions", "initConnection"): ("X", "api_id:int device_model:string system_version:string app_version:string system_lang_code:string lang_pack:string lang_code:string query:!X", True),
+    ("functions", "initConnection"): (
+        "X",
+        "api_id:int device_model:string system_version:string app_version:string system_lang_code:string lang_pack:string lang_code:string query:!X",
+        True,
+    ),
     ("functions", "help.getConfig"): ("Config", "", True),
-    ("functions", "auth.importBotAuthorization"): ("auth.Authorization", "flags:int api_id:int api_hash:string bot_auth_token:string", True),
+    ("functions", "auth.importBotAuthorization"): (
+        "auth.Authorization",
+        "flags:int api_id:int api_hash:string bot_auth_token:string",
+        True,
+    ),
     ("functions", "users.getUsers"): ("Vector<User>", "id:Vector<InputUser>", True),
     ("functions", "contacts.resolveUsername"): ("contacts.ResolvedPeer", "username:string", True),
     ("functions", "updates.getState"): ("updates.State", "", True),
     ("functions", "updates.getDifference"): ("updates.Difference", "pts:int date:int qts:int", True),
-    ("functions", "messages.sendMessage"): ("Updates", "peer:InputPeer message:string random_id:long reply_to:?InputReplyTo entities:?Vector<MessageEntity> schedule_date:?int", True),
-    ("functions", "messages.sendMedia"): ("Updates", "peer:InputPeer media:InputMedia message:string random_id:long reply_to:?InputReplyTo entities:?Vector<MessageEntity> schedule_date:?int", True),
+    ("functions", "messages.sendMessage"): (
+        "Updates",
+        "peer:InputPeer message:string random_id:long reply_to:?InputReplyTo entities:?Vector<MessageEntity> schedule_date:?int",
+        True,
+    ),
+    ("functions", "messages.sendMedia"): (
+        "Updates",
+        "peer:InputPeer media:InputMedia message:string random_id:long reply_to:?InputReplyTo entities:?Vector<MessageEntity> schedule_date:?int",
+        True,
+    ),
     ("functions", "messages.sendMultiMedia"): ("Updates", "peer:InputPeer multi_media:Vector<InputSingleMedia>", True),
-    ("functions", "messages.editMessage"): ("Updates", "peer:InputPeer id:int message:?string media:?InputMedia entities:?Vector<MessageEntity>", True),
+    ("functions", "messages.editMessage"): (
+        "Updates",
+        "peer:InputPeer id:int message:?string media:?InputMedia entities:?Vector<MessageEntity>",
+        True,
+    ),
     ("functions", "messages.deleteMessages"): ("messages.AffectedMessages", "id:Vector<int>", True),
-    ("functions", "messages.getHistory"): ("messages.Messages", "peer:InputPeer offset_id:int offset_date:int add_offset:int limit:int max_id:int min_id:int hash:long", True),
+    ("functions", "messages.getHistory"): (
+        "messages.Messages",
+        "peer:InputPeer offset_id:int offset_date:int add_offset:int limit:int max_id:int min_id:int hash:long",
+        True,
+    ),
     ("functions", "upload.saveFilePart"): ("Bool", "file_id:long file_part:int bytes:bytes", True),
-    ("functions", "upload.saveBigFilePart"): ("Bool", "file_id:long file_part:int file_total_parts:int bytes:bytes", True),
+    ("functions", "upload.saveBigFilePart"): (
+        "Bool",
+        "file_id:long file_part:int file_total_parts:int bytes:bytes",
+        True,
+    ),
     ("functions", "upload.getFile"): ("upload.File", "location:InputFileLocation offset:long limit:int", True),
     ("types", "inputPeerSelf"): ("InputPeer", "", True),
     ("types", "inputPeerChat"): ("InputPeer", "chat_id:long", True),
@@ -60,28 +84,68 @@ _API_CONTRACT = {
     ("types", "inputFile"): ("InputFile", "id:long parts:int name:string md5_checksum:string", True),
     ("types", "inputFileBig"): ("InputFile", "id:long parts:int name:string", True),
     ("types", "inputMediaUploadedPhoto"): ("InputMedia", "file:InputFile", True),
-    ("types", "inputMediaUploadedDocument"): ("InputMedia", "file:InputFile mime_type:string attributes:Vector<DocumentAttribute>", True),
+    ("types", "inputMediaUploadedDocument"): (
+        "InputMedia",
+        "file:InputFile mime_type:string attributes:Vector<DocumentAttribute>",
+        True,
+    ),
     ("types", "documentAttributeFilename"): ("DocumentAttribute", "file_name:string", True),
     ("types", "inputSingleMedia"): ("InputSingleMedia", "media:InputMedia random_id:long message:string", True),
     ("types", "inputReplyToMessage"): ("InputReplyTo", "reply_to_msg_id:int", True),
     ("types", "user"): ("User", "id:long access_hash:?long username:?string", False),
     ("types", "message"): ("Message", "id:int peer_id:Peer date:int message:string", False),
-    ("types", "updates"): ("Updates", "updates:Vector<Update> users:Vector<User> chats:Vector<Chat> date:int seq:int", False),
-    ("types", "updatesCombined"): ("Updates", "updates:Vector<Update> users:Vector<User> chats:Vector<Chat> date:int seq_start:int seq:int", False),
+    ("types", "updates"): (
+        "Updates",
+        "updates:Vector<Update> users:Vector<User> chats:Vector<Chat> date:int seq:int",
+        False,
+    ),
+    ("types", "updatesCombined"): (
+        "Updates",
+        "updates:Vector<Update> users:Vector<User> chats:Vector<Chat> date:int seq_start:int seq:int",
+        False,
+    ),
     ("types", "updates.state"): ("updates.State", "pts:int qts:int date:int seq:int", False),
     ("types", "config"): ("Config", "this_dc:int dc_options:Vector<DcOption>", False),
 }
 
 _MTPROTO_CONTRACT = {
     ("functions", "req_pq_multi"): ("ResPQ", "nonce:int128", True),
-    ("functions", "req_DH_params"): ("Server_DH_Params", "nonce:int128 server_nonce:int128 p:string q:string public_key_fingerprint:long encrypted_data:string", True),
-    ("functions", "set_client_DH_params"): ("Set_client_DH_params_answer", "nonce:int128 server_nonce:int128 encrypted_data:string", True),
+    ("functions", "req_DH_params"): (
+        "Server_DH_Params",
+        "nonce:int128 server_nonce:int128 p:string q:string public_key_fingerprint:long encrypted_data:string",
+        True,
+    ),
+    ("functions", "set_client_DH_params"): (
+        "Set_client_DH_params_answer",
+        "nonce:int128 server_nonce:int128 encrypted_data:string",
+        True,
+    ),
     ("functions", "ping"): ("Pong", "ping_id:long", True),
-    ("types", "resPQ"): ("ResPQ", "nonce:int128 server_nonce:int128 pq:string server_public_key_fingerprints:Vector<long>", False),
-    ("types", "server_DH_params_ok"): ("Server_DH_Params", "nonce:int128 server_nonce:int128 encrypted_answer:string", False),
-    ("types", "server_DH_inner_data"): ("Server_DH_inner_data", "nonce:int128 server_nonce:int128 g:int dh_prime:string g_a:string server_time:int", False),
-    ("types", "client_DH_inner_data"): ("Client_DH_Inner_Data", "nonce:int128 server_nonce:int128 retry_id:long g_b:string", True),
-    ("types", "dh_gen_ok"): ("Set_client_DH_params_answer", "nonce:int128 server_nonce:int128 new_nonce_hash1:int128", False),
+    ("types", "resPQ"): (
+        "ResPQ",
+        "nonce:int128 server_nonce:int128 pq:string server_public_key_fingerprints:Vector<long>",
+        False,
+    ),
+    ("types", "server_DH_params_ok"): (
+        "Server_DH_Params",
+        "nonce:int128 server_nonce:int128 encrypted_answer:string",
+        False,
+    ),
+    ("types", "server_DH_inner_data"): (
+        "Server_DH_inner_data",
+        "nonce:int128 server_nonce:int128 g:int dh_prime:string g_a:string server_time:int",
+        False,
+    ),
+    ("types", "client_DH_inner_data"): (
+        "Client_DH_Inner_Data",
+        "nonce:int128 server_nonce:int128 retry_id:long g_b:string",
+        True,
+    ),
+    ("types", "dh_gen_ok"): (
+        "Set_client_DH_params_answer",
+        "nonce:int128 server_nonce:int128 new_nonce_hash1:int128",
+        False,
+    ),
     ("types", "msgs_ack"): ("MsgsAck", "msg_ids:Vector<long>", True),
     ("types", "rpc_error"): ("RpcError", "error_code:int error_message:string", False),
     ("types", "pong"): ("Pong", "msg_id:long ping_id:long", False),
@@ -219,7 +283,9 @@ def _fetch_schema(minimum_layer: int) -> _SchemaCandidate | None:
         return None
     layer = _schema_layer(api)
     if layer is None or not minimum_layer <= layer <= 0xFFFFFFFF:
-        log.warning("Rejected official Telegram schema layer %s (minimum %s); keeping previous schema", layer, minimum_layer)
+        log.warning(
+            "Rejected official Telegram schema layer %s (minimum %s); keeping previous schema", layer, minimum_layer
+        )
         return None
     mtproto, mtproto_etag = _fetch_part(MTPROTO_SCHEMA_URL, CACHE_MTPROTO_PATH, CACHE_MTPROTO_ETAG_PATH)
     if mtproto is None:
@@ -299,7 +365,9 @@ def init_schema(
             if cached is None:
                 if managed_layer >= CURRENT_LAYER_FLOOR:
                     return managed_layer
-                raise RuntimeError("offline_schema=True requires a local Telegram schema cache; initialize once online or provision the cache files")
+                raise RuntimeError(
+                    "offline_schema=True requires a local Telegram schema cache; initialize once online or provision the cache files"
+                )
             api_text, mtproto_text, layer, _ = cached
             active = managed_layer or _active_layer(ext_module)
             if active >= layer:

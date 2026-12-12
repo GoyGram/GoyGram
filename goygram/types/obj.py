@@ -132,6 +132,7 @@ class Obj:
     @property
     def html_text(self) -> str:
         from goygram.sugar import parse_entities_html
+
         return parse_entities_html(self.text, self.entities)
 
     @property
@@ -163,6 +164,7 @@ class Obj:
     @property
     def file_size(self) -> int | None:
         from goygram.filters import media_bytes
+
         try:
             return int(media_bytes(self))
         except (TypeError, ValueError):
@@ -189,6 +191,7 @@ class Obj:
     @property
     def media_type(self) -> str | None:
         from goygram.filters import media_kind
+
         return media_kind(self)
 
     @property
@@ -242,7 +245,13 @@ class Obj:
             if self.src == "bot":
                 chat: dict[str, Any] = r.get("chat") or {}
                 sender: dict[str, Any] = r.get("from") or {}
-                r = {**r, "kind": "msg", "msg_id": r.get("message_id"), "chat_id": chat.get("id", self.chat_id), "from_id": sender.get("id")}
+                r = {
+                    **r,
+                    "kind": "msg",
+                    "msg_id": r.get("message_id"),
+                    "chat_id": chat.get("id", self.chat_id),
+                    "from_id": sender.get("id"),
+                }
             return Obj(self.src, r, self.app)
         return None
 
@@ -300,7 +309,14 @@ class Obj:
             return f"{m}m"
         return f"{s}s"
 
-    async def ask(self, prompt: str | None = None, timeout: float = 60.0, filt: Any = None, user_id: int | None = None, from_me: bool = False) -> "Obj | None":
+    async def ask(
+        self,
+        prompt: str | None = None,
+        timeout: float = 60.0,
+        filt: Any = None,
+        user_id: int | None = None,
+        from_me: bool = False,
+    ) -> "Obj | None":
         if prompt:
             await self.reply(prompt)
         uid = user_id
@@ -332,7 +348,18 @@ class Obj:
         if isinstance(source, dict):
             if key in source:
                 return source[key]
-            for name in ("message", "edited_message", "channel_post", "edited_channel_post", "callback_query", "inline_query", "poll", "poll_answer", "chat_member", "my_chat_member"):
+            for name in (
+                "message",
+                "edited_message",
+                "channel_post",
+                "edited_channel_post",
+                "callback_query",
+                "inline_query",
+                "poll",
+                "poll_answer",
+                "chat_member",
+                "my_chat_member",
+            ):
                 obj: dict[str, Any] | None = source.get(name)
                 if isinstance(obj, dict):
                     if key in obj:
@@ -371,7 +398,15 @@ class Obj:
     async def respond(self, text: str, **kw: Any) -> Any:
         return await self.app.send_msg(self.chat_id, text, via=self.src, **kw)
 
-    async def answer(self, text: str | None = None, alert: bool = False, url: str | None = None, cache_time: int = 0, results: list[dict[str, Any]] | None = None, **kw: Any) -> Any:
+    async def answer(
+        self,
+        text: str | None = None,
+        alert: bool = False,
+        url: str | None = None,
+        cache_time: int = 0,
+        results: list[dict[str, Any]] | None = None,
+        **kw: Any,
+    ) -> Any:
         if self.kind == "inline" and results is not None:
             if self.id is None:
                 return None
@@ -405,6 +440,7 @@ class Obj:
         if text is not None:
             import re
             import html
+
             text = html.unescape(re.sub(r"<[^>]+>", "", re.sub(r"<tg-emoji[^>]*>(.*?)</tg-emoji>", r"\1", str(text))))
         if self.src == "mt" or self.app.bot is None:
             if self.app.mt is None:
@@ -417,7 +453,14 @@ class Obj:
                 url=url,
                 cache_time=int(cache_time),
             )
-        return await self.app.bot_req("answerCallbackQuery", callback_query_id=str(self.id), text=text, show_alert=alert, url=url, cache_time=cache_time)
+        return await self.app.bot_req(
+            "answerCallbackQuery",
+            callback_query_id=str(self.id),
+            text=text,
+            show_alert=alert,
+            url=url,
+            cache_time=cache_time,
+        )
 
     async def edit(self, text: str, kbd: Any | None = None, **kw: Any) -> Any:
         if self.src == "mt" or (self.app is not None and self.app.bot is None):
@@ -427,11 +470,13 @@ class Obj:
             pm = str(data.pop("parse_mode", "")).lower()
             if pm == "html":
                 from goygram.sugar import html_to_entities
+
                 text, ents = html_to_entities(text)
                 if ents:
                     data["entities"] = ents
             elif pm in {"md", "markdown", "markdownv2"}:
                 from goygram.sugar import md_to_entities
+
                 text, ents = md_to_entities(text)
                 if ents:
                     data["entities"] = ents
@@ -439,13 +484,21 @@ class Obj:
                 data["reply_markup"] = kbd
             inline_mid: dict[str, object] | str | bytes | int | None = self.inline_message_id
             if inline_mid is not None:
-                id_field = inline_mid if isinstance(inline_mid, dict) else {"_": "inputBotInlineMessageID", "raw": inline_mid} if isinstance(inline_mid, (str, bytes)) else None
+                id_field = (
+                    inline_mid
+                    if isinstance(inline_mid, dict)
+                    else {"_": "inputBotInlineMessageID", "raw": inline_mid}
+                    if isinstance(inline_mid, (str, bytes))
+                    else None
+                )
                 if id_field is None:
                     return None
                 return await self.app.mt_req("messages.editInlineBotMessage", id=id_field, message=text, **data)
             if self.chat_id is None or self.msg_id is None:
                 return None
-            return await self.app.mt_req("messages.editMessage", peer=self.chat_id, id=int(self.msg_id), message=text, **data)
+            return await self.app.mt_req(
+                "messages.editMessage", peer=self.chat_id, id=int(self.msg_id), message=text, **data
+            )
         if self.app is None or self.app.bot is None:
             raise RuntimeError("bot net is not configured")
         data = dict(kw)
@@ -454,10 +507,16 @@ class Obj:
         if self.chat_id is None or self.msg_id is None:
             if self.inline_message_id is None:
                 return None
-            return await self.app.bot_req("editMessageText", inline_message_id=self.inline_message_id, text=text, **data)
-        return await self.app.bot_req("editMessageText", chat_id=self.chat_id, message_id=int(self.msg_id), text=text, **data)
+            return await self.app.bot_req(
+                "editMessageText", inline_message_id=self.inline_message_id, text=text, **data
+            )
+        return await self.app.bot_req(
+            "editMessageText", chat_id=self.chat_id, message_id=int(self.msg_id), text=text, **data
+        )
 
-    async def reply(self, txt: str, kbd: Any | None = None, topic_id: int | None = None, link_options: Any | None = None, **kw: Any) -> Any:
+    async def reply(
+        self, txt: str, kbd: Any | None = None, topic_id: int | None = None, link_options: Any | None = None, **kw: Any
+    ) -> Any:
         if self.chat_id is None:
             return None
         if self.src == "bot" and self.app.bot is not None:
@@ -484,11 +543,9 @@ class Obj:
                 data["kbd"] = kbd
             if link_options is not None:
                 data["link_options"] = link_options
-            return await self.app.mt_req("messages.sendMessage",
-                peer=peer,
-                message=txt,
-                random_id=secrets.randbits(63),
-                **data)
+            return await self.app.mt_req(
+                "messages.sendMessage", peer=peer, message=txt, random_id=secrets.randbits(63), **data
+            )
         return None
 
     def _kbd(self, data: dict[str, Any], kbd: Any) -> None:
@@ -498,18 +555,35 @@ class Obj:
         if self.chat_id is None or self.msg_id is None:
             return None
         if self.src == "bot":
-            return await self.app.bot_req("forwardMessage", chat_id=chat_id, from_chat_id=self.chat_id, message_id=int(self.msg_id), **kw)
+            return await self.app.bot_req(
+                "forwardMessage", chat_id=chat_id, from_chat_id=self.chat_id, message_id=int(self.msg_id), **kw
+            )
         from_peer = await self.app.mt.resolve_peer(self.chat_id)
         to_peer = await self.app.mt.resolve_peer(self.app.raw_chat(chat_id))
-        return await self.app.mt_req("messages.forwardMessages", from_peer=from_peer, to_peer=to_peer, id=[int(self.msg_id)], random_id=[secrets.randbits(63)], **kw)
+        return await self.app.mt_req(
+            "messages.forwardMessages",
+            from_peer=from_peer,
+            to_peer=to_peer,
+            id=[int(self.msg_id)],
+            random_id=[secrets.randbits(63)],
+            **kw,
+        )
 
     async def pin(self, *, disable_notification: bool = False, **kw: Any) -> Any:
         if self.chat_id is None or self.msg_id is None:
             return None
         if self.src == "bot":
-            return await self.app.bot_req("pinChatMessage", chat_id=self.chat_id, message_id=int(self.msg_id), disable_notification=disable_notification, **kw)
+            return await self.app.bot_req(
+                "pinChatMessage",
+                chat_id=self.chat_id,
+                message_id=int(self.msg_id),
+                disable_notification=disable_notification,
+                **kw,
+            )
         peer = await self.app.mt.resolve_peer(self.chat_id)
-        return await self.app.mt_req("messages.updatePinnedMessage", peer=peer, id=int(self.msg_id), silent=disable_notification, **kw)
+        return await self.app.mt_req(
+            "messages.updatePinnedMessage", peer=peer, id=int(self.msg_id), silent=disable_notification, **kw
+        )
 
     async def unpin(self, **kw: Any) -> Any:
         if self.chat_id is None or self.msg_id is None:
@@ -523,9 +597,13 @@ class Obj:
         if self.chat_id is None or self.msg_id is None:
             return None
         if self.src == "bot":
-            return await self.app.bot_req("setMessageReaction", chat_id=self.chat_id, message_id=int(self.msg_id), reaction=reaction, **kw)
+            return await self.app.bot_req(
+                "setMessageReaction", chat_id=self.chat_id, message_id=int(self.msg_id), reaction=reaction, **kw
+            )
         peer = await self.app.mt.resolve_peer(self.chat_id)
-        return await self.app.mt_req("messages.sendReaction", peer=peer, msg_id=int(self.msg_id), reaction=reaction, **kw)
+        return await self.app.mt_req(
+            "messages.sendReaction", peer=peer, msg_id=int(self.msg_id), reaction=reaction, **kw
+        )
 
     async def download(self, destination: str | None = None) -> Any:
         if self.src != "bot":
@@ -536,7 +614,16 @@ class Obj:
                     await self.app.download_media(self.raw, buffer, via="mt")
                     return buffer.getvalue()
             return await self.app.download_media(self.raw, destination, via="mt")
-        media: dict[str, str] | list[dict[str, str]] | None = self.get("document") or self.get("video") or self.get("audio") or self.get("voice") or self.get("sticker") or self.get("animation") or self.get("video_note") or self.get("photo")
+        media: dict[str, str] | list[dict[str, str]] | None = (
+            self.get("document")
+            or self.get("video")
+            or self.get("audio")
+            or self.get("voice")
+            or self.get("sticker")
+            or self.get("animation")
+            or self.get("video_note")
+            or self.get("photo")
+        )
         if isinstance(media, list):
             media = media[-1] if media else None
         file_id = media.get("file_id") if isinstance(media, dict) else None

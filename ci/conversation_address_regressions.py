@@ -67,7 +67,7 @@ class ConversationAddressRegressions(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(app, "send_msg", side_effect=send):
             self.assertIs(await app.ask("bot:-123", "prompt", user_id="32", timeout=0.2), answer)
-        self.assertFalse(app._conv)
+        self.assertFalse(app.conversation_waiters)
 
     async def test_mt_username_resolution_uses_supported_peer_path(self):
         app = self.app()

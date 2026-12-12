@@ -121,3 +121,24 @@ class DispatchTests(IsolatedAsyncioTestCase):
             wrapped.assert_called_once()
         hook.assert_awaited_once()
         self.assertIs(app._conv_dispatch.await_args.args[0], hook.await_args.args[0])
+
+
+class ErrorAwaitablesTests(IsolatedAsyncioTestCase):
+    async def test_custom_awaitable_error_handler_is_awaited(self):
+        from asyncio import sleep
+
+        error = ValueError("expected")
+        seen = []
+
+        class HandlerResult:
+            def __await__(self):
+                async def finish():
+                    await sleep(0)
+                    seen.append(error)
+
+                return finish().__await__()
+
+        app = SimpleNamespace(_error_handlers=[lambda event, err: HandlerResult()])
+        disp = Disp(app, Bus())
+        await disp._report_error(error, None)
+        self.assertEqual(seen, [error])
