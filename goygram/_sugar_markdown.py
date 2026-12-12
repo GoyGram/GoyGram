@@ -8,10 +8,6 @@ from ._sugar_formatting import finish_entities
 from ._sugar_html import markup_id, is_safe_href
 
 
-def code_block(s: Any, lang: str = "") -> str:
-    return f"```{lang}\n{s}\n```"
-
-
 _MD2 = {
     "__": "messageEntityUnderline",
     "||": "messageEntitySpoiler",

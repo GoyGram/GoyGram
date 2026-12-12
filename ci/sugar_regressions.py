@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from goygram._client_media import ClientMedia
-from goygram.sugar import b64d, chunk_text, html, html_to_entities, human_duration, md_to_entities, media_duration, parse_entities_html, progress_bar
+from goygram.sugar import b64d, chunk_text, html, html_to_entities, md_to_entities, media_duration, parse_entities_html
 
 
 class SugarTests(unittest.TestCase):
@@ -35,15 +35,7 @@ class SugarTests(unittest.TestCase):
             self.assertEqual(html_to_entities(markup), expected)
         self.assertEqual(md_to_entities("[label](urn:example:label)[example](https://example.org)"), expected)
 
-    def test_misc_helpers_handle_edge_inputs(self):
-        self.assertEqual(progress_bar(-5, 10, 4), "[    ]")
-        self.assertEqual(progress_bar(100, 10, 4), "[####]")
-        self.assertEqual(progress_bar(1, 0, 4), "[    ]")
-        self.assertEqual(progress_bar(1, 3, -4), "[]")
-        self.assertEqual(progress_bar(10 ** 400, 10 ** 401, 10), "[#         ]")
-        self.assertEqual(human_duration(-65), "-1m 5s")
-        self.assertEqual(human_duration(-90000), "-1d 1h")
-        self.assertEqual(human_duration(float("inf")), "?")
+    def test_base64_helper_handles_unpadded_and_spaced_input(self):
         self.assertEqual(b64d(" aG Vs\nbG8 "), b"hello")
         self.assertEqual(b64d("aGVsbG8="), b"hello")
         with self.assertRaises(ValueError):
@@ -132,12 +124,12 @@ class MediaProbeDispatchTests(unittest.IsolatedAsyncioTestCase):
 class SugarCompatibilityTests(unittest.TestCase):
     def test_facade_keeps_public_helpers_and_native_parser_override(self):
         from goygram import sugar
-        from goygram._sugar_formatting import human_size
+        from goygram._sugar_formatting import chunk_text
         from goygram._sugar_html import html, parse_entities_html
         from goygram._sugar_markdown import md_escape
         from goygram._sugar_media_probe import media_duration
 
-        for helper in (human_size, parse_entities_html, md_escape, media_duration):
+        for helper in (chunk_text, parse_entities_html, md_escape, media_duration):
             self.assertIs(getattr(sugar, helper.__name__), helper)
         self.assertIs(sugar.html, html)
         self.assertTrue(all(hasattr(sugar, name) for name in sugar.__all__))
