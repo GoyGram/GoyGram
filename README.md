@@ -22,6 +22,8 @@
     &middot;
     <a href="https://pypi.org/project/goygram/">PyPI</a>
     &middot;
+    <a href="https://github.com/GoyGram/GoyGram/blob/main/CHANGELOG.md">Changelog</a>
+    &middot;
     <a href="https://github.com/GoyGram/GoyGram/issues">Report bug</a>
     &middot;
     <a href="https://github.com/GoyGram/GoyGram/issues">Request feature</a>

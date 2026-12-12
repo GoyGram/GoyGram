@@ -185,7 +185,7 @@ jobs:
           NOTES_BASE64: ${{ inputs.notes_base64 }}
         run: |
           set -euo pipefail
-          version="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          version="$(python -c 'import tomllib; print(tomllib.load(open("ext_rust/Cargo.toml", "rb"))["package"]["version"])')"
           tag="v$version"
           endpoint="repos/$GITHUB_REPOSITORY/git"
           notes="$RUNNER_TEMP/goygram-release-notes"

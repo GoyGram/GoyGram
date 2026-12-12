@@ -5,7 +5,7 @@ build-backend = "maturin"
 
 [project]
 name = "goygram"
-version = "1.0.0"
+dynamic = ["version"]
 description = "Goygram: unified Telegram runtime on Python and Rust"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -30,6 +30,7 @@ uvloop = ["uvloop>=0.24,<1; sys_platform == 'linux' and platform_python_implemen
 Homepage = "https://goygram.github.io"
 Documentation = "https://goygram.github.io"
 Repository = "https://github.com/GoyGram/GoyGram"
+Changelog = "https://github.com/GoyGram/GoyGram/blob/main/CHANGELOG.md"
 Issues = "https://github.com/GoyGram/GoyGram/issues"
 
 [tool.maturin]

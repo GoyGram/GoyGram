@@ -8,9 +8,9 @@ from zipfile import ZipFile
 
 directory = Path(sys.argv[1])
 release = len(sys.argv) > 2
-project_file = Path(__file__).resolve().parents[1] / "pyproject.toml"
-with project_file.open("rb") as project_reader:
-    version = tomllib.load(project_reader)["project"]["version"]
+manifest = Path(__file__).resolve().parents[1] / "ext_rust" / "Cargo.toml"
+with manifest.open("rb") as package_reader:
+    version = tomllib.load(package_reader)["package"]["version"]
 if release and sys.argv[2] not in (f"v{version}", "main"):
     raise SystemExit(f"{sys.argv[2]} does not match the package version {version}")
 wheels = sorted(directory.glob("*.whl"))
