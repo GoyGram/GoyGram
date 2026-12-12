@@ -93,19 +93,12 @@ def verify_machine_warning():
         assert Session.load(q).data == {"proof":1}
         warning.assert_not_called()
 
-        salt, nonce, plaintext = bytes([8])*16, bytes([2])*12, b'{"legacy":true}'
-        legacy = Path(tmp)/"legacy.vault"
-        prefix = b"GGV2"+salt+nonce
-        legacy.write_bytes(prefix + ext.aes_gcm_encrypt(raw,nonce,plaintext,b""))
-        assert Session.load(legacy).data == {"legacy":True}
+        old = Path(tmp) / "retired.vault"
+        old.write_bytes(b"GGV2" + bytes(60))
+        wanted_failure(Session.load, old)
         warning.assert_not_called()
-
-        derived = hashlib.pbkdf2_hmac("sha256",b"fixture-hidden-machine",salt,600000,dklen=32)
-        legacy.write_bytes(prefix + ext.aes_gcm_encrypt(derived,nonce,plaintext,b""))
-        assert Session.load(legacy).data == {"legacy":True}
-        warning.assert_called_once()
     vault_storage.pbkdf2_key.cache_clear()
-    print("Startup machine fallback warnings, authenticated legacy classification, and no duplicate new-vault warnings passed")
+    print("Startup machine fallback warnings, rejection of retired formats, and no duplicate new-vault warnings passed")
 
 
 if __name__ == "__main__":

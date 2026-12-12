@@ -5,18 +5,22 @@ on:
     paths:
       - 'ext_rust/**'
       - 'goygram/security.py'
+      - 'goygram/_security/**'
+      - 'goygram/session.py'
       - 'goygram/ext.pyi'
       - 'ci/check-wheels.py'
-      - 'ci/vault_gcm*'
+      - 'ci/vault*_regressions.py'
       - 'pyproject.toml'
       - '.github/workflows/linux-wheel.yml'
   pull_request:
     paths:
       - 'ext_rust/**'
       - 'goygram/security.py'
+      - 'goygram/_security/**'
+      - 'goygram/session.py'
       - 'goygram/ext.pyi'
       - 'ci/check-wheels.py'
-      - 'ci/vault_gcm*'
+      - 'ci/vault*_regressions.py'
       - 'pyproject.toml'
       - '.github/workflows/linux-wheel.yml'
   workflow_dispatch:
