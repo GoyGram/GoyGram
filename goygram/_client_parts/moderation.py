@@ -37,6 +37,7 @@ async def mt_edit_member_banned(
 async def ban_member(
     self: AppCore, chat_id: int | str, user_id: int | str, *, until: int | None = None, via: str | None = None
 ) -> Any:
+    """Ban a member where supported, or remove them from a basic group."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -62,6 +63,7 @@ async def ban_member(
 
 
 async def unban_member(self: AppCore, chat_id: int | str, user_id: int | str, *, via: str | None = None) -> Any:
+    """Lift a ban where the chat supports a separate unban operation."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -84,6 +86,7 @@ async def unban_member(self: AppCore, chat_id: int | str, user_id: int | str, *,
 
 
 async def kick_member(self: AppCore, chat_id: int | str, user_id: int | str, *, via: str | None = None) -> Any:
+    """Remove a participant while allowing rejoining where supported."""
     if self.via(chat_id, via) == "bot":
         await self.ban_member(chat_id, user_id, via=via)
         return await self.unban_member(chat_id, user_id, via=via)
@@ -123,6 +126,7 @@ async def promote_member(
     title: str | None = None,
     via: str | None = None,
 ) -> Any:
+    """Grant supported administrator rights to a participant."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     r = rights or {}
@@ -166,6 +170,7 @@ async def restrict_member(
     until: int | None = None,
     via: str | None = None,
 ) -> Any:
+    """Set supported per-member restrictions in a chat."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     r = rights or {}
@@ -200,6 +205,7 @@ async def restrict_member(
 
 
 async def demote_member(self: AppCore, chat_id: int | str, user_id: int | str, *, via: str | None = None) -> Any:
+    """Remove a participant's administrator rights."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -224,6 +230,7 @@ async def demote_member(self: AppCore, chat_id: int | str, user_id: int | str, *
 
 
 async def set_slow_mode(self: AppCore, chat_id: int | str, seconds: int, *, via: str | None = None) -> Any:
+    """Set a group's slow-mode interval through MTProto."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -235,6 +242,7 @@ async def set_slow_mode(self: AppCore, chat_id: int | str, seconds: int, *, via:
 
 
 async def approve_join_request(self: AppCore, chat_id: int | str, user_id: int | str, *, via: str | None = None) -> Any:
+    """Approve a pending request to join a chat."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -251,6 +259,7 @@ async def approve_join_request(self: AppCore, chat_id: int | str, user_id: int |
 
 
 async def decline_join_request(self: AppCore, chat_id: int | str, user_id: int | str, *, via: str | None = None) -> Any:
+    """Decline a pending request to join a chat."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":

@@ -1,7 +1,7 @@
 # CopyLeft 2026 github.com/sepiol026-wq | telegram:@goymods. Licensed under AGPLv3.
 from __future__ import annotations
 from typing import Any
-from goygram.api.types import camel
+from goygram.api.types import camel, is_hidden_bot_method
 
 
 class BotAPI:
@@ -14,7 +14,7 @@ class BotAPI:
         return await self.net.req(meth, kw)
 
     def __getattr__(self, name: str) -> Any:
-        if name.startswith("_") or name.startswith("mt_"):
+        if name.startswith("_") or name.startswith("mt_") or is_hidden_bot_method(name):
             raise AttributeError(name)
         meth = camel(name)
 

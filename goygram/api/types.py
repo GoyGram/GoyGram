@@ -7,6 +7,10 @@ from typing import Any, cast
 _ATOM = {type(None), bool, int, float, str, bytes, bytearray, memoryview}
 
 
+def is_hidden_bot_method(name: str) -> bool:
+    return name.replace("_", "").casefold() in {"senddice", "mtsenddice", "itermembers"}
+
+
 @lru_cache(maxsize=4096)
 def camel(name: str) -> str:
     if "_" not in name:

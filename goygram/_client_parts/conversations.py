@@ -81,6 +81,7 @@ async def conv_wait(
     filt: FilterLike | None = None,
     timeout: float = 60.0,
 ) -> "Obj | None":
+    """Wait for a matching message in a chat and return None on timeout."""
     key = await conv_key(self, chat_id, user_id)
     from goygram.filters import Filter
 
@@ -103,6 +104,7 @@ async def ask(
     timeout: float = 60.0,
     kbd: Any = None,
 ) -> "Obj | None":
+    """Send a prompt and wait for the matching chat or user reply."""
     if not text:
         return await self.conv_wait(chat_id, user_id, timeout=timeout)
     key = await conv_key(self, chat_id, user_id)

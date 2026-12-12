@@ -10,6 +10,7 @@ if TYPE_CHECKING:
 
 
 async def get_stars_balance(self: AppCore, *, via: str | None = None) -> Any:
+    """Get the MTProto account's Telegram Stars balance."""
     if self.mt is None:
         raise RuntimeError("mt net is not configured")
     peer = await self.mt.resolve_peer("me")
@@ -17,6 +18,7 @@ async def get_stars_balance(self: AppCore, *, via: str | None = None) -> Any:
 
 
 async def get_star_gifts(self: AppCore, *, hash: int = 0, via: str | None = None) -> Any:
+    """Fetch the list of Telegram Star Gifts available to the account."""
     if self.mt is None:
         raise RuntimeError("mt net is not configured")
     return await self.mt_req("payments.getStarGifts", hash=int(hash))
@@ -31,6 +33,7 @@ async def send_star_gift(
     hide_name: bool = False,
     via: str | None = None,
 ) -> Any:
+    """Send a Telegram Star Gift through the MTProto payment flow."""
     if self.mt is None:
         raise RuntimeError("mt net is not configured")
     peer = await self.mt.resolve_peer(self.raw_chat(chat_id))
@@ -50,6 +53,7 @@ async def send_star_gift(
 async def get_stories(
     self: AppCore, chat_id: int | str, *, ids: list[int] | None = None, via: str | None = None
 ) -> Any:
+    """Fetch stories for a peer through MTProto."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -90,6 +94,7 @@ async def send_story(
     via: str | None = None,
     **kw: Any,
 ) -> Any:
+    """Publish a Telegram story through MTProto."""
     if self.mt is None:
         raise RuntimeError("mt net is not configured")
     peer = await self.mt.resolve_peer(self.raw_chat(chat_id))
@@ -119,6 +124,7 @@ async def edit_story(
     media: Any | None = None,
     via: str | None = None,
 ) -> Any:
+    """Update the caption, media, or privacy of an existing story."""
     if self.mt is None:
         raise RuntimeError("mt net is not configured")
     peer = await self.mt.resolve_peer(self.raw_chat(chat_id))
@@ -133,6 +139,7 @@ async def edit_story(
 
 
 async def delete_story(self: AppCore, chat_id: int | str, story_ids: list[int] | int, via: str | None = None) -> Any:
+    """Delete one or more Telegram stories."""
     if self.mt is None:
         raise RuntimeError("mt net is not configured")
     peer = await self.mt.resolve_peer(self.raw_chat(chat_id))
@@ -141,6 +148,7 @@ async def delete_story(self: AppCore, chat_id: int | str, story_ids: list[int] |
 
 
 async def read_stories(self: AppCore, chat_id: int | str, max_id: int, via: str | None = None) -> Any:
+    """Mark stories through the supplied story ID as read."""
     if self.mt is None:
         raise RuntimeError("mt net is not configured")
     peer = await self.mt.resolve_peer(self.raw_chat(chat_id))
@@ -148,6 +156,7 @@ async def read_stories(self: AppCore, chat_id: int | str, max_id: int, via: str 
 
 
 async def get_story_views(self: AppCore, chat_id: int | str, story_ids: list[int] | int, via: str | None = None) -> Any:
+    """Get view counts for one or more Telegram stories."""
     if self.mt is None:
         raise RuntimeError("mt net is not configured")
     peer = await self.mt.resolve_peer(self.raw_chat(chat_id))
@@ -156,6 +165,7 @@ async def get_story_views(self: AppCore, chat_id: int | str, story_ids: list[int
 
 
 async def export_story_link(self: AppCore, chat_id: int | str, story_id: int, via: str | None = None) -> Any:
+    """Request a shareable link for a story."""
     if self.mt is None:
         raise RuntimeError("mt net is not configured")
     peer = await self.mt.resolve_peer(self.raw_chat(chat_id))

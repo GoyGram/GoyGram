@@ -131,24 +131,31 @@ class GoyGram:
         )
 
     def on_msg(self, fn: Fn | None = None, filt: FilterLike | None = None, once: bool = False):
+        """Register a handler for new messages, optionally filtered or one-shot."""
         return self.core.on_msg(fn, filt=filt, once=once)
 
     def on_cb(self, fn: CbFn | None = None, *, filt: FilterLike | None = None, once: bool = False):
+        """Register a handler for callback queries from inline keyboards."""
         return self.core.on_cb(fn, filt=filt, once=once)
 
     def on_inline(self, fn: InlineFn | None = None, *, filt: FilterLike | None = None, once: bool = False):
+        """Register a handler for inline queries."""
         return self.core.on_inline(fn, filt=filt, once=once)
 
     def on_cmd(self, *name: str) -> Callable[[Fn], Fn]:
+        """Register a message handler for one or more Telegram slash commands."""
         return self.core.on_cmd(*name)
 
     def on_poll(self, fn: PollFn | None = None, *, filt: FilterLike | None = None, once: bool = False):
+        """Register a handler for poll updates and answers."""
         return self.core.on_poll(fn, filt=filt, once=once)
 
     def on_member(self, fn: MemFn | None = None, *, filt: FilterLike | None = None, once: bool = False):
+        """Register a handler for chat membership updates."""
         return self.core.on_member(fn, filt=filt, once=once)
 
     def on_edit(self, fn: Fn | None = None, filt: FilterLike | None = None, once: bool = False):
+        """Register a handler for edited messages."""
         return self.core.on_edit(fn, filt=filt, once=once)
 
     def on_update(
@@ -158,9 +165,11 @@ class GoyGram:
         filt: FilterLike | None = None,
         once: bool = False,
     ):
+        """Register a handler that receives the normalized update object."""
         return self.core.on_update(fn, filt=filt, once=once)
 
     def help(self) -> None:
+        """Print available methods for the active Telegram interfaces."""
         self.core.help()
 
     def __getattr__(self, name: str) -> Any:
@@ -170,7 +179,9 @@ class GoyGram:
         return sorted(set(super().__dir__()) | set(dir(self.core)))
 
     def stop(self) -> None:
+        """Signal the running client to shut down."""
         self.core.stop()
 
     async def run(self) -> None:
+        """Run the client until shutdown, including configured update intake."""
         await self.core.run()

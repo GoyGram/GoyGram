@@ -24,7 +24,7 @@ from goygram._client_iterators import _DialogIter, _HistoryIter, _SearchIter
 from goygram._client_media import ClientMedia
 from goygram._entity_cache import EntityCache
 from goygram.api.methods import BotAPI
-from goygram.api.types import camel, mtname
+from goygram.api.types import camel, is_hidden_bot_method, mtname
 from goygram.core.bus import Bus
 from goygram.core.disp import Disp, HookList
 from goygram.core.fsm import FSMEngine
@@ -415,24 +415,31 @@ class AppCore(EntityPersistence, ClientMedia):
         return wrap
 
     def middleware[M: Middleware](self, fn: M, /) -> M:
+        """Register middleware that wraps event handling around a continuation."""
         return self.disp.middleware(fn)
 
     def on_msg(self, fn: Fn | None = None, filt: FilterLike | None = None, once: bool = False):
+        """Register a handler for new messages, optionally filtered or one-shot."""
         return self._reg(self.hook, fn, filt, once)
 
     def on_edit(self, fn: Fn | None = None, filt: FilterLike | None = None, once: bool = False):
+        """Register a handler for edited messages."""
         return self._reg(self.edit_hook, fn, filt, once)
 
     def on_cb(self, fn: CbFn | None = None, *, filt: FilterLike | None = None, once: bool = False):
+        """Register a handler for callback queries from inline keyboards."""
         return self._reg(self.cb_hook, fn, filt, once)
 
     def on_inline(self, fn: InlineFn | None = None, *, filt: FilterLike | None = None, once: bool = False):
+        """Register a handler for inline queries."""
         return self._reg(self.inline_hook, fn, filt, once)
 
     def on_poll(self, fn: PollFn | None = None, *, filt: FilterLike | None = None, once: bool = False):
+        """Register a handler for poll updates and answers."""
         return self._reg(self.poll_hook, fn, filt, once)
 
     def on_member(self, fn: MemFn | None = None, *, filt: FilterLike | None = None, once: bool = False):
+        """Register a handler for chat membership updates."""
         return self._reg(self.member_hook, fn, filt, once)
 
     def on_update(
@@ -442,15 +449,18 @@ class AppCore(EntityPersistence, ClientMedia):
         filt: FilterLike | None = None,
         once: bool = False,
     ):
+        """Register a handler that receives the normalized update object."""
         return self._reg(self.update_hook, fn, filt, once)
 
     def on_cmd(self, *name: str) -> Callable[[Fn], Fn]:
+        """Register a message handler for one or more Telegram slash commands."""
         from goygram.filters import command as _cmd_filt
 
         return self._reg(self.hook, None, _cmd_filt(*name))
 
     @property
     def transport(self) -> str:
+        """Return the effective transport selected for the current context."""
         if self.bot is None and self.mt is None:
             return "none"
         if self.bot is None:
@@ -471,6 +481,7 @@ class AppCore(EntityPersistence, ClientMedia):
         return target
 
     def use(self, which: str) -> None:
+        """Set the default transport for convenience methods."""
         target = self._transport_name(which)
         route = self._transport_override
         if route is not None and route.get() is not None:
@@ -479,24 +490,30 @@ class AppCore(EntityPersistence, ClientMedia):
             self.default_transport = target
 
     def use_api(self) -> "AppCore":
+        """Select Bot API as the default transport and return the runtime."""
         self.use("api")
         return self
 
     def use_mt(self) -> "AppCore":
+        """Select MTProto as the default transport and return the runtime."""
         self.use("mtproto")
         return self
 
     def switch(self, which: str) -> None:
+        """Change the runtime's default transport."""
         self.use(which)
 
     def using(self, which: str) -> "_UsingCtx":
+        """Temporarily select a transport inside an asynchronous context."""
         return _UsingCtx(self, which, self._transport_override, self._transport_name)
 
     @property
     def me(self) -> int | None:
+        """Return the known Telegram account ID, or None before it is resolved."""
         return self.self_id
 
     async def get_me(self, refresh: bool = False) -> dict[str, Any] | None:
+        """Look up the current account and return its data when available."""
         if self._me_cache is not None and not refresh:
             return self._me_cache
         if self.bot is not None:
@@ -525,6 +542,7 @@ class AppCore(EntityPersistence, ClientMedia):
         return None
 
     async def get_self(self, *, full: bool = False, refresh: bool = False) -> dict[str, Any] | None:
+        """Look up the current account, optionally including full MTProto user information."""
         me = None if refresh else self._me_cache
         if me is None:
             me = await self.get_me(refresh=refresh)
@@ -543,9 +561,11 @@ class AppCore(EntityPersistence, ClientMedia):
         return me
 
     def iter_history(self, chat_id: int | str, limit: int = 0, batch: int = 100, via: str | None = None):
+        """Iterate through MTProto message history in pages without fetching it all at once."""
         return _HistoryIter(self, chat_id, limit, batch, via)
 
     async def count_history(self, chat_id: int | str, via: str | None = None) -> int | None:
+        """Return the reported MTProto history count, if the server supplies it."""
         tr = self.via(chat_id, via)
         if tr != "mt":
             return None
@@ -568,13 +588,17 @@ class AppCore(EntityPersistence, ClientMedia):
         return res.get("count") if isinstance(res, dict) else None
 
     def on_error(self, fn: Callable[[Obj, Exception], Awaitable[None] | None]):
+        """Register a hook for exceptions raised while processing an update."""
         self._error_handlers.append(fn)
         return fn
 
     def group(self, name: str) -> "_HandlerGroup":
+        """Get a named group of handlers that can be enabled or disabled together."""
         return _HandlerGroup(self, name)
 
     def every(self, seconds: float, fn: Callable[..., Any], *args: Any, **kw: Any) -> "asyncio.Task[None]":
+        """Run a callable at a repeated interval and return its cancellable task."""
+
         async def _loop() -> None:
             try:
                 while not self.stop_ev.is_set():
@@ -593,6 +617,8 @@ class AppCore(EntityPersistence, ClientMedia):
         return asyncio.create_task(_loop(), name=f"goygram-every-{seconds}")
 
     def later(self, seconds: float, fn: Callable[..., Any], *args: Any, **kw: Any) -> "asyncio.Task[None]":
+        """Run a callable after a delay and return its cancellable task."""
+
         async def _once() -> None:
             try:
                 await asyncio.sleep(seconds)
@@ -634,6 +660,7 @@ class AppCore(EntityPersistence, ClientMedia):
         return call
 
     def help(self) -> None:
+        """Print available methods for the active Telegram interfaces."""
         print_methods(self)
 
     _MT_NS = frozenset(
@@ -660,7 +687,7 @@ class AppCore(EntityPersistence, ClientMedia):
     )
 
     def __getattr__(self, name: str) -> Any:
-        if name.startswith("_"):
+        if name.startswith("_") or is_hidden_bot_method(name):
             raise AttributeError(name)
         if name.startswith("mt_"):
             if self.mt is None:
@@ -706,9 +733,11 @@ class AppCore(EntityPersistence, ClientMedia):
         return sorted(base)
 
     def stop(self) -> None:
+        """Signal the running client to shut down."""
         self.stop_ev.set()
 
     def raw_chat(self, chat_id: int | str) -> int | str:
+        """Strip a routing prefix and normalize a numeric chat identifier."""
         if isinstance(chat_id, str) and ":" in chat_id:
             pfx, raw = chat_id.split(":", 1)
             if pfx in {"bot", "mt"}:
@@ -717,6 +746,7 @@ class AppCore(EntityPersistence, ClientMedia):
         return chat_id
 
     def via(self, chat_id: int | str, via: str | None = None) -> str:
+        """Resolve the transport for a chat, honoring an explicit override."""
         _alias = {"api": "bot", "bot": "bot", "mtproto": "mt", "mt": "mt"}
         if via is not None:
             resolved = _alias.get(via)
@@ -750,32 +780,39 @@ class AppCore(EntityPersistence, ClientMedia):
         raise RuntimeError("no transport configured")
 
     def ikb(self) -> Any:
+        """Create an inline keyboard builder."""
         from goygram.types.kbd import KbdBuilder
 
         return KbdBuilder(kind="inline")
 
     def rkb(self, **opts: Any) -> Any:
+        """Create a reply keyboard builder with Telegram keyboard options."""
         from goygram.types.kbd import KbdBuilder
 
         return KbdBuilder(kind="reply", **opts)
 
     def frk(self, **opts: Any) -> Any:
+        """Build force-reply markup with the provided options."""
         from goygram.types.kbd import KbdBuilder
 
         return KbdBuilder(kind="force", **opts)
 
     def rgk(self, **opts: Any) -> Any:
+        """Build markup that removes the current reply keyboard."""
         from goygram.types.kbd import KbdBuilder
 
         return KbdBuilder(kind="remove", **opts)
 
     def html(self, text: str) -> dict[str, Any]:
+        """Build convenience-method keyword arguments for HTML formatting."""
         return {"text": text, "parse_mode": "HTML"}
 
     def md(self, text: str) -> dict[str, Any]:
+        """Build convenience-method keyword arguments for Markdown formatting."""
         return {"text": text, "parse_mode": "MarkdownV2"}
 
     async def bot_req(self, meth: str, **kw: Any) -> Any:
+        """Call a Bot API endpoint by its wire name and return its unwrapped result."""
         if self.bot is None:
             raise RuntimeError("bot net is not configured")
         data = {k: v for k, v in kw.items() if v is not None}
@@ -806,6 +843,7 @@ class AppCore(EntityPersistence, ClientMedia):
         return entities if out is None else out
 
     async def mt_req(self, act: str, **kw: Any) -> dict[str, Any]:
+        """Call a TL function by name and return the MTProto result envelope."""
         if self.mt is None:
             raise RuntimeError("mt net is not configured")
         data = dict(kw)
@@ -891,8 +929,6 @@ class AppCore(EntityPersistence, ClientMedia):
 
     send_poll = _polls.send_poll
 
-    send_dice = _message_content.send_dice
-
     send_rich = _message_content.send_rich
 
     edit_rich = _message_content.edit_rich
@@ -902,6 +938,7 @@ class AppCore(EntityPersistence, ClientMedia):
     iter_participants = _chats.iter_participants
 
     def iter_dialogs(self, limit: int = 0, batch: int = 100, folder: int = 0) -> "_DialogIter":
+        """Iterate through MTProto dialogs, optionally restricted to a folder."""
         return _DialogIter(self, limit, batch, folder)
 
     async def search_messages(
@@ -914,6 +951,7 @@ class AppCore(EntityPersistence, ClientMedia):
         offset_id: int = 0,
         via: str | None = None,
     ) -> list[Any]:
+        """Fetch a page of MTProto search results, optionally limited to one sender."""
         if self.mt is None:
             raise RuntimeError("mt net is not configured")
         target = self.raw_chat(chat_id)
@@ -943,6 +981,7 @@ class AppCore(EntityPersistence, ClientMedia):
     def iter_search(
         self, chat_id: int | str, query: str, *, limit: int = 0, batch: int = 100, from_user: int | None = None
     ) -> "_SearchIter":
+        """Iterate through MTProto search results across pages."""
         return _SearchIter(self, chat_id, query, limit, batch, from_user)
 
     vote_poll = _polls.vote_poll
@@ -975,8 +1014,6 @@ class AppCore(EntityPersistence, ClientMedia):
 
     leave_chat = _chats.leave_chat
 
-    iter_members = _chats.iter_members
-
     def set_state(
         self,
         chat_id: int | str,
@@ -985,15 +1022,19 @@ class AppCore(EntityPersistence, ClientMedia):
         data: dict[str, Any] | None = None,
         ttl: float | None = None,
     ) -> None:
+        """Set an in-memory FSM state and merge any supplied data for a chat and user."""
         self.fsm.set(chat_id, user_id, state, data, ttl)
 
     def get_state(self, chat_id: int | str, user_id: int | str) -> str | None:
+        """Read the current in-memory state name for a chat and user."""
         return self.fsm.get(chat_id, user_id)
 
     def get_state_data(self, chat_id: int | str, user_id: int | str) -> dict[str, Any] | None:
+        """Read the stored in-memory FSM data for a chat and user."""
         return self.fsm.get_data(chat_id, user_id)
 
     def clear_state(self, chat_id: int | str, user_id: int | str) -> None:
+        """Remove in-memory FSM state and data for a chat and user."""
         self.fsm.clear(chat_id, user_id)
 
     restrict_member = _moderation.restrict_member
@@ -1049,6 +1090,7 @@ class AppCore(EntityPersistence, ClientMedia):
     finish_takeout = _history.finish_takeout
 
     async def close(self) -> None:
+        """Stop dispatch and close configured transports and persistent state."""
         self.stop_ev.set()
         self._entity_cache_closing = True
         if self._entity_cache_timer is not None:
@@ -1071,6 +1113,7 @@ class AppCore(EntityPersistence, ClientMedia):
                     raise asyncio.CancelledError
 
     async def run(self) -> None:
+        """Run the client until shutdown, including configured update intake."""
         self.log.info("Starting GoyGram core.")
         tasks: list[asyncio.Task[None]] = []
         stop_wait = None

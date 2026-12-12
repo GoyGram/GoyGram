@@ -19,6 +19,7 @@ async def send_contact(
     reply_to: int | None = None,
     **kw: Any,
 ) -> Any:
+    """Send a Telegram contact card."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -52,6 +53,7 @@ async def send_location(
     reply_to: int | None = None,
     **kw: Any,
 ) -> Any:
+    """Send a point specified by latitude and longitude."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -86,6 +88,7 @@ async def send_venue(
     reply_to: int | None = None,
     **kw: Any,
 ) -> Any:
+    """Send a named venue with coordinates and a street address."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -115,38 +118,10 @@ async def send_venue(
     )
 
 
-async def send_dice(
-    self: AppCore,
-    chat_id: int | str,
-    emoji: str = "🎲",
-    *,
-    via: str | None = None,
-    reply_to: int | None = None,
-    **kw: Any,
-) -> Any:
-    transport = self.via(chat_id, via)
-    target = self.raw_chat(chat_id)
-    if transport == "bot":
-        data = dict(kw)
-        data["emoji"] = emoji
-        if reply_to is not None:
-            data["reply_parameters"] = {"message_id": reply_to}
-        return await self.bot_req("sendDice", chat_id=target, **data)
-    if self.mt is None:
-        raise RuntimeError("mt net is not configured")
-    peer = await self.mt.resolve_peer(target)
-    media = {"_": "inputMediaDice", "emoticon": emoji}
-    data = dict(kw)
-    if reply_to is not None:
-        data["reply_to"] = {"_": "inputReplyToMessage", "reply_to_msg_id": int(reply_to)}
-    return await self.mt_req(
-        "messages.sendMedia", peer=peer, media=media, message="", random_id=secrets.randbits(63), **data
-    )
-
-
 async def send_rich(
     self: AppCore, chat_id: int | str, rich: Any, *, via: str | None = None, reply_to: int | None = None, **kw: Any
 ) -> Any:
+    """Send a Telegram rich message through a transport that supports it."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     from goygram.rich import Rich, rich_html
@@ -180,6 +155,7 @@ async def send_rich(
 async def edit_rich(
     self: AppCore, chat_id: int | str, msg_id: int, rich: Any, *, via: str | None = None, **kw: Any
 ) -> Any:
+    """Replace an existing message with rich content."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     from goygram.rich import Rich, rich_html
@@ -210,6 +186,7 @@ async def edit_rich(
 async def send_draft(
     self: AppCore, chat_id: int | str, draft_id: Any, text: str, *, via: str | None = None, **kw: Any
 ) -> Any:
+    """Send a Bot API draft or the corresponding MTProto draft action."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":

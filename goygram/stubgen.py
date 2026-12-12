@@ -7,20 +7,36 @@ import json
 import keyword
 import re
 import sys
+import textwrap
 import urllib.request
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
-from goygram.api.types import camel, mtname
+from goygram.api.types import camel, is_hidden_bot_method, mtname
 from goygram.protocol.tl_schema import parse_api_tl_text
 from goygram.schema_manager import CACHE_MTPROTO_PATH, CACHE_SCHEMA_PATH, MTPROTO_SCHEMA_URL, SCHEMA_URL
+
+if TYPE_CHECKING:
+    from goygram._stub_docs import MethodDocs
 
 BOT_API_JSON = "https://raw.githubusercontent.com/PaulSonOfLars/telegram-bot-api-spec/main/api.json"
 JsonMap = dict[str, Any]
 FieldSpec = dict[str, Any]
-NamedFields = tuple[str, list[FieldSpec]]
-BotMethod = tuple[str, list[FieldSpec], str]
+NamedFields = tuple[str, list[FieldSpec], str]
+BotMethod = tuple[str, list[FieldSpec], str, str, str]
 ModuleMethod = tuple[ast.FunctionDef | ast.AsyncFunctionDef, list[str]]
+
+_BOT_SECTION_STARTS = {
+    "getUpdates": "Getting updates",
+    "getMe": "Available methods",
+    "editMessageText": "Updating messages",
+    "sendSticker": "Stickers",
+    "sendRichMessage": "Rich messages",
+    "answerInlineQuery": "Inline mode",
+    "sendInvoice": "Payments",
+    "setPassportDataErrors": "Telegram Passport",
+    "sendGame": "Games",
+}
 
 PRIM = {
     "#": "int",
@@ -52,7 +68,7 @@ def _fetch(url: str, timeout: int = 30) -> str:
 
 def _ident(name: str) -> str:
     out = re.sub(r"[^0-9A-Za-z_]", "_", name)
-    if not out or out[0].isdigit():
+    if not out or out[0].isdigit() or keyword.iskeyword(out):
         out = "_" + out
     return out
 
@@ -80,35 +96,101 @@ def _field_ann(field: FieldSpec, known: set[str]) -> str:
     return _py_type(raw, known)
 
 
-def _emit_typed(name: str, fields: list[FieldSpec], known: set[str], tag: str | None) -> str:
+def _plain_text(value: object) -> str:
+    if isinstance(value, str):
+        return " ".join(value.split())
+    if isinstance(value, list):
+        return "\n\n".join(" ".join(text.split()) for text in cast(list[object], value) if isinstance(text, str))
+    return ""
+
+
+def _docstring(summary: str, descriptions: dict[str, str], indent: str, heading: str) -> list[str]:
+    entries: list[str] = []
+    width = 82 - len(indent)
+    for paragraph in summary.split("\n\n"):
+        if paragraph:
+            entries.extend(textwrap.wrap(paragraph, width))
+            entries.append("")
+    if descriptions:
+        entries.append(heading + ":")
+        for name, description in descriptions.items():
+            entries.extend(
+                textwrap.wrap(f"{name}: {description}", width, initial_indent="    ", subsequent_indent="        ")
+            )
+    while entries and not entries[-1]:
+        entries.pop()
+    if not entries:
+        return []
+    escaped = [
+        "".join(
+            {"\\": "\\\\", '"': '\\"'}.get(char, char) if char.isprintable() else ascii(char)[1:-1] for char in entry
+        )
+        for entry in entries
+    ]
+    if len(escaped) == 1 and len(indent + escaped[0]) + 6 <= 120:
+        return [indent + '"""' + escaped[0] + '"""']
+    return [indent + '"""' + escaped[0], *(indent + entry if entry else "" for entry in escaped[1:]), indent + '"""']
+
+
+def _description_fields(fields: list[FieldSpec]) -> dict[str, str]:
+    return {str(field["name"]): text for field in fields if (text := _plain_text(field.get("description")))}
+
+
+def _annotation_lines(annotation: str, indent: str) -> list[str]:
+    words = annotation.split()
+    lines: list[str] = []
+    line = indent
+    for word in words:
+        if line != indent and len(line) + 1 + len(word) > 120:
+            lines.append(line)
+            line = indent
+        line += (" " if line != indent else "") + word
+    return [*lines, line]
+
+
+def _emit_typed(
+    name: str,
+    fields: list[FieldSpec],
+    known: set[str],
+    tag: str | None,
+    summary: str = "",
+    descriptions: dict[str, str] | None = None,
+) -> str:
     ident = _ident(name)
-    rows: list[tuple[str, str]] = []
-    if tag is not None:
-        rows.append(("_", f'Literal["{tag}"]'))
-    bad = False
-    for f in fields:
-        fname = str(f.get("name") or "")
-        if not fname or fname == "_":
-            continue
-        if not fname.isidentifier() or keyword.iskeyword(fname):
-            bad = True
-            break
-        rows.append((fname, _field_ann(f, known)))
-    if bad:
-        bits = [f'"_": "Literal[\'{tag}\']"'] if tag is not None else []
-        for f in fields:
-            fname = str(f.get("name") or "")
-            if not fname or fname == "_":
-                continue
-            bits.append(f'"{fname}": "{_field_ann(f, known)}"')
-        body = ", ".join(bits) if bits else '"id": "int"'
-        return f'{ident} = TypedDict("{ident}", {{{body}}}, total=False)\n'
+    rows = [("_", f"Literal[{tag!r}]")] if tag is not None else []
+    rows.extend(
+        (fname, _field_ann(field, known))
+        for field in fields
+        if (fname := str(field.get("name") or "")) and fname != "_"
+    )
+    if any(not key.isidentifier() or keyword.iskeyword(key) for key, _ in rows):
+        return "\n".join(
+            [
+                f"{ident} = TypedDict(",
+                f"    {ident!r},",
+                "    {",
+                *(f"        {key!r}: {ann!r}," for key, ann in rows),
+                "    },",
+                "    total=False,",
+                ")",
+                "",
+            ]
+        )
     lines = [f"class {ident}(TypedDict, total=False):"]
-    if not rows:
+    lines.extend(_docstring(summary, descriptions or _description_fields(fields), "    ", "Fields"))
+    for key, ann in rows:
+        line = f"    {key}: {ann}"
+        lines.extend(
+            [line]
+            if len(line) <= 120
+            else [
+                f"    {key}: (",
+                *_annotation_lines(ann, "        "),
+                "    )",
+            ]
+        )
+    if len(lines) == 1:
         lines.append("    pass")
-    else:
-        for key, ann in rows:
-            lines.append(f"    {key}: {ann}")
     return "\n".join(lines) + "\n"
 
 
@@ -172,7 +254,13 @@ def _bot_fields(spec: JsonMap, known: set[str]) -> list[FieldSpec]:
         pname = p.get("name")
         if not pname:
             continue
-        fields.append({"name": pname, "type": _bot_ann(p.get("types") or [], known)})
+        fields.append(
+            {
+                "name": pname,
+                "type": _bot_ann(p.get("types") or [], known),
+                "description": p.get("description"),
+            }
+        )
     return fields
 
 
@@ -198,11 +286,22 @@ def _bot_spec(path: Path | None) -> tuple[list[NamedFields], list[BotMethod]]:
     methods = {name: cast(JsonMap, spec) for name, spec in method_specs.items() if isinstance(spec, dict)}
     known = {_ident(n) for n in types}
     variants = {name: spec["subtypes"] for name, spec in types.items() if spec.get("subtypes")}
-    t_out = [(name, _bot_fields(spec, known)) for name, spec in types.items()]
-    m_out = [
-        (name, _bot_fields(spec, known), _bot_response(spec.get("returns") or [], known, variants))
-        for name, spec in methods.items()
-    ]
+    t_out = [(name, _bot_fields(spec, known), _plain_text(spec.get("description"))) for name, spec in types.items()]
+    m_out: list[BotMethod] = []
+    category = "Available methods"
+    for name, spec in methods.items():
+        if is_hidden_bot_method(name):
+            continue
+        category = _BOT_SECTION_STARTS.get(name, category)
+        m_out.append(
+            (
+                name,
+                _bot_fields(spec, known),
+                _bot_response(spec.get("returns") or [], known, variants),
+                _plain_text(spec.get("description")),
+                _plain_text(spec.get("category")) or category,
+            )
+        )
     return t_out, m_out
 
 
@@ -250,7 +349,7 @@ def _public_signature(method: ModuleMethod, name: str, *, bound: bool) -> list[s
     node, rows = method
     body = node.body[0]
     header = rows[node.lineno - 1 : body.lineno - 1]
-    tail = rows[body.lineno - 1][: body.col_offset].rstrip()
+    tail = rows[body.lineno - 1].encode()[: body.col_offset].decode().rstrip()
     if tail:
         header.append(tail)
     if bound:
@@ -266,7 +365,12 @@ def _public_signature(method: ModuleMethod, name: str, *, bound: bool) -> list[s
     header[-1] = header[-1].rstrip()
     if header[-1].endswith(":"):
         result = " -> Any" if node.returns is None else ""
-        header[-1] = header[-1][:-1] + result + ": ..."
+        header[-1] = header[-1][:-1] + result + ":"
+        if doc := ast.get_docstring(node):
+            header.extend(_docstring(doc, {}, "        ", ""))
+            header.append("        ...")
+        else:
+            header[-1] += " ..."
     if any(isinstance(value, ast.Name) and value.id == "property" for value in node.decorator_list):
         header.insert(0, "    @property")
     return header
@@ -307,6 +411,8 @@ def _core_pyi(client_py: Path) -> tuple[list[str], set[str]]:
                     is_bound = True
                 case _:
                     continue
+            if name in {"mt_req", "bot_req"}:
+                continue
             if (name.startswith("_") and name != "__init__") or name in seen or name == "typed_peer":
                 continue
             seen.add(name)
@@ -319,6 +425,8 @@ def _render_types(
     methods: dict[str, FieldSpec],
     bot_types: list[NamedFields],
     bot_methods: list[BotMethod],
+    mt_docs: dict[str, MethodDocs],
+    constructor_docs: dict[str, MethodDocs],
 ) -> str:
     known = {_ident(n) for n in (*ctors, *methods)}
     chunks = [
@@ -330,12 +438,22 @@ def _render_types(
     emitted: dict[str, str] = {}
     for name, spec in sorted(ctors.items()):
         ident = _ident(name)
-        chunks.append(_emit_typed(name, spec.get("fields") or [], known, name))
+        docs = constructor_docs.get(name)
+        chunks.append(
+            _emit_typed(
+                name, spec.get("fields") or [], known, name, docs.summary if docs else "", docs.fields if docs else None
+            )
+        )
         chunks.append("")
         emitted[ident] = ident
     for name, spec in sorted(methods.items()):
         ident = _ident(name)
-        chunks.append(_emit_typed(name, spec.get("fields") or [], known, None))
+        docs = mt_docs.get(name)
+        chunks.append(
+            _emit_typed(
+                name, spec.get("fields") or [], known, None, docs.summary if docs else "", docs.fields if docs else None
+            )
+        )
         chunks.append("")
         emitted[ident] = ident
         for alias in _aliases(name):
@@ -344,20 +462,57 @@ def _render_types(
                 emitted[alias] = ident
         chunks.append("")
     known.update(_ident(name) for name, *_ in [*bot_types, *bot_methods])
-    for name, fields in bot_types:
+    for name, fields, summary in bot_types:
         ident = _ident(name)
-        chunks.extend((_emit_typed(name, fields, known, None), ""))
+        chunks.extend((_emit_typed(name, fields, known, None, summary), ""))
         emitted[ident] = ident
-    for name, fields, _ in bot_methods:
+    for name, fields, _, summary, _ in bot_methods:
         ident = _ident(name)
-        chunks.extend((_emit_typed(name, fields, known, None), ""))
+        chunks.extend((_emit_typed(name, fields, known, None, summary), ""))
         emitted[ident] = ident
-        for alias in _aliases(name):
+        for alias in _bot_names(name):
             if alias != ident and alias not in emitted:
                 chunks.append(f"{alias} = {ident}")
                 emitted[alias] = ident
         chunks.append("")
     return "\n".join(chunks)
+
+
+def _mt_names(name: str) -> tuple[str, ...]:
+    snake = _ident("mt_" + ".".join(_snake(part) for part in name.split(".")))
+    original = _ident("mt_" + name)
+    return tuple(alias for alias in dict.fromkeys((snake, original)) if mtname(alias) == name)
+
+
+def _bot_names(name: str) -> tuple[str, ...]:
+    return tuple(
+        alias
+        for alias in dict.fromkeys((_ident(_snake(name)), _ident(name)))
+        if not alias.startswith("mt_") and not alias[:1].isupper() and camel(alias) == name
+    )
+
+
+def _rpc_method(
+    alias: str,
+    name: str,
+    response: str,
+    summary: str,
+    fields: dict[str, str],
+) -> list[str]:
+    args = f"**kwargs: Unpack[_types.{_ident(name)}]"
+    docs = _docstring(summary, fields, "        ", "Keyword arguments")
+    header = f"    async def {alias}(self, {args}) -> {response}:"
+    if len(header) + (0 if docs else 4) <= 120:
+        return [header, *docs, "        ..."] if docs else [header + " ..."]
+    lines = [f"    async def {alias}(", "        self,", f"        {args},", f"    ) -> {response}:"]
+    if len(lines[-1]) > 120:
+        lines[-1:] = ["    ) -> (", *_annotation_lines(response, "        "), "    ):"]
+    return [*lines, *docs, "        ..."]
+
+
+def _append_group(rpc: list[str], title: str, declarations: list[str]) -> None:
+    if declarations:
+        rpc.extend(("", f"    # {re.sub(r'[^ -~]', ' ', title)[:112]}", *declarations))
 
 
 def _render_client(
@@ -366,11 +521,12 @@ def _render_client(
     methods: dict[str, FieldSpec],
     results: dict[str, str],
     bot_methods: list[BotMethod],
+    mt_docs: dict[str, MethodDocs],
 ) -> str:
     core_types = (
         ["from ._client_core import AppCfg as AppCfg, AppCore as AppCore, BotCfg as BotCfg, MtCfg as MtCfg"]
         if client_src.with_name("_client_core.py").is_file()
-        else ["AppCfg = Any", "AppCore = Any"]
+        else []
     )
     rpc: list[str] = [
         "# generated by python -m goygram.stubgen - not part of the runtime",
@@ -378,6 +534,7 @@ def _render_client(
         "import asyncio",
         "from typing import Any, AsyncIterator, Awaitable, Callable, Literal, Sequence, TypedDict, Unpack",
         "from . import telegram as _types",
+        *core_types,
         "from .api.methods import BotAPI",
         "from .core.disp import Middleware",
         "from .core.fsm import AsyncStorage, FSMEngine",
@@ -392,7 +549,7 @@ def _render_client(
         "PollFn = Fn",
         "MemFn = Fn",
         "InlineFn = Fn",
-        *core_types,
+        *([] if core_types else ["AppCfg = Any", "AppCore = Any"]),
         "_UsingCtx = Any",
         "_HandlerGroup = Any",
         "_DialogIter = Any",
@@ -421,37 +578,60 @@ def _render_client(
     ]
     core, used_fn = _core_pyi(client_src)
     rpc.extend(core)
-    for name, signature in (
-        ("mt_req", "act: str, **kw: Any) -> dict[str, Any]"),
-        ("bot_req", "meth: str, **kw: Any) -> Any"),
-    ):
-        if name not in used_fn:
-            used_fn.add(name)
-            rpc.append(f"    async def {name}(self, {signature}: ...")
+    for name, param in (("mt_req", "act"), ("bot_req", "meth")):
+        used_fn.add(name)
+        rpc.append(f"    async def {name}(self, {param}: str, **kw: Any) -> Any: ...")
     variants: dict[str, list[str]] = {}
     for name in sorted(ctors):
         if result := results.get(name):
             variants.setdefault(result, []).append(name)
+    mt_groups: dict[str, list[str]] = {}
     for name in sorted(methods):
-        alias = _ident("mt_" + ".".join(_snake(part) for part in name.split(".")))
-        if alias in used_fn or mtname(alias) != name:
-            continue
-        used_fn.add(alias)
+        namespace = name.partition(".")[0] if "." in name else "transport"
+        group = mt_groups.setdefault(namespace, [])
         response = _mt_response(results.get(name, ""), variants)
-        rpc.append(f"    async def {alias}(self, **kwargs: Unpack[_types.{_ident(name)}]) -> {response}: ...")
-    for name, _, response in bot_methods:
-        alias = _ident(_snake(name))
-        if alias in used_fn or alias.startswith("mt_") or camel(alias) != name:
-            continue
-        used_fn.add(alias)
-        rpc.append(f"    async def {alias}(self, **kwargs: Unpack[_types.{_ident(name)}]) -> {response}: ...")
+        docs = mt_docs.get(name)
+        for alias in _mt_names(name):
+            if alias not in used_fn:
+                used_fn.add(alias)
+                group.extend(
+                    _rpc_method(alias, name, response, docs.summary if docs else "", docs.fields if docs else {})
+                )
+    for namespace, methods_in_namespace in sorted(mt_groups.items()):
+        _append_group(rpc, f"MTProto: {namespace}", methods_in_namespace)
+    bot_groups: dict[str, list[str]] = {}
+    for name, fields, response, summary, category in bot_methods:
+        group = bot_groups.setdefault(category, [])
+        for alias in _bot_names(name):
+            if alias not in used_fn:
+                used_fn.add(alias)
+                group.extend(_rpc_method(alias, name, response, summary, _description_fields(fields)))
+    for category, methods_in_category in bot_groups.items():
+        _append_group(rpc, f"Bot API: {category}", methods_in_category)
     rpc.append("")
     return "\n".join(rpc)
 
 
 def generate(
-    out_dir: Path, *, api_tl: Path | None = None, mtproto_tl: Path | None = None, bot_api_json: Path | None = None
+    out_dir: Path,
+    *,
+    api_tl: Path | None = None,
+    mtproto_tl: Path | None = None,
+    bot_api_json: Path | None = None,
+    fetch_docs: bool = False,
+    fetch_index: bool = False,
+    docs_cache: Path | None = None,
+    offline: bool = False,
 ) -> Path:
+    from goygram._stub_docs import load_tl_docs
+
+    if offline:
+        if bot_api_json is None:
+            raise ValueError("--offline requires --bot-api-json")
+        if not (api_tl or CACHE_SCHEMA_PATH).is_file() or not (mtproto_tl or CACHE_MTPROTO_PATH).is_file():
+            raise ValueError("--offline requires local TL files or an existing TL cache")
+        api_tl = api_tl or CACHE_SCHEMA_PATH
+        mtproto_tl = mtproto_tl or CACHE_MTPROTO_PATH
     schema, results = _load_tl(api_tl, mtproto_tl)
     ctors: dict[str, FieldSpec] = schema.get("constructors") or {}
     methods: dict[str, FieldSpec] = schema.get("methods") or {}
@@ -463,12 +643,29 @@ def generate(
         if bot_api_json is not None:
             raise
         print(f"bot api spec skipped: {exc}", file=sys.stderr)
+    mt_docs, constructor_docs = load_tl_docs(
+        tuple(methods),
+        tuple(ctors),
+        fetch=fetch_docs and not offline,
+        fetch_index=fetch_index and not offline,
+        cache_dir=docs_cache,
+        expected_fields={
+            name: tuple(
+                str(field["name"])
+                for field in cast(list[FieldSpec], spec.get("fields") or [])
+                if field.get("name") and field["name"] not in {"flags", "flags2"}
+            )
+            for name, spec in methods.items()
+        }
+        if fetch_docs and not offline
+        else None,
+    )
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / "telegram.py"
-    path.write_text(_render_types(ctors, methods, bot_types, bot_methods), encoding="utf-8")
+    path.write_text(_render_types(ctors, methods, bot_types, bot_methods, mt_docs, constructor_docs), encoding="utf-8")
     client_src = Path(__file__).resolve().parent / "client.py"
     (out_dir / "client.pyi").write_text(
-        _render_client(client_src, ctors, methods, results, bot_methods), encoding="utf-8"
+        _render_client(client_src, ctors, methods, results, bot_methods, mt_docs), encoding="utf-8"
     )
     return path
 
@@ -479,13 +676,29 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--api-tl", type=Path)
     p.add_argument("--mtproto-tl", type=Path)
     p.add_argument("--bot-api-json", type=Path)
+    p.add_argument("--fetch-docs", action="store_true", help="retrieve missing official MTProto method documentation")
+    p.add_argument("--docs-cache", type=Path, help="directory for cached MTProto method documentation")
+    p.add_argument("--offline", action="store_true", help="only use local schema inputs and cached documentation")
     args = p.parse_args(argv)
     if args.out:
         dest = Path(args.out)
     else:
         dest = Path(__file__).resolve().parent
-    path = generate(dest, api_tl=args.api_tl, mtproto_tl=args.mtproto_tl, bot_api_json=args.bot_api_json)
-    compile(path.read_text(encoding="utf-8"), str(path), "exec")
+    try:
+        path = generate(
+            dest,
+            api_tl=args.api_tl,
+            mtproto_tl=args.mtproto_tl,
+            bot_api_json=args.bot_api_json,
+            fetch_docs=args.fetch_docs,
+            fetch_index=not args.offline,
+            docs_cache=args.docs_cache,
+            offline=args.offline,
+        )
+    except ValueError as exc:
+        p.error(str(exc))
+    for generated in (path, path.parent / "client.pyi"):
+        compile(generated.read_text(encoding="utf-8"), str(generated), "exec")
     print(f"wrote {path}")
     print(f"wrote {path.parent / 'client.pyi'}")
     print("from goygram.telegram import message, messages_sendMessage, messages_send_message, sendMessage")

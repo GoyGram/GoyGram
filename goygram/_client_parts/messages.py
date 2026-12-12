@@ -36,6 +36,7 @@ async def send_msg(
     kbd: Any | None = None,
     **kw: Any,
 ) -> Any:
+    """Send text through the selected transport, with optional reply or keyboard."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -64,6 +65,7 @@ async def send_msg(
 async def send_action(
     self: AppCore, chat_id: int | str, action: str = "typing", progress: int = 0, via: str | None = None
 ) -> Any:
+    """Send a chat action such as typing or uploading."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -98,6 +100,7 @@ async def edit_msg(
     kbd: Any | None = None,
     **kw: Any,
 ) -> Any:
+    """Edit an existing text message and optionally replace its keyboard."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -126,6 +129,7 @@ async def delete_msg(
     via: str | None = None,
     revoke: bool = True,
 ) -> Any:
+    """Delete one or more messages without splitting a string ID."""
     values = (msg_ids,) if isinstance(msg_ids, (int, str)) else msg_ids
     ids: list[int] = []
     for value in values:
@@ -155,6 +159,7 @@ async def delete_msg(
 async def copy_msg(
     self: AppCore, from_chat: int | str, msg_id: int, *, to: int | str, via: str | None = None, **kw: Any
 ) -> Any:
+    """Copy a message to another chat without a forwarded-message header."""
     transport = self.via(to, via)
     src_target = self.raw_chat(from_chat)
     to_target = self.raw_chat(to)
@@ -167,6 +172,7 @@ async def copy_msg(
 async def forward_msg(
     self: AppCore, from_chat: int | str, msg_id: int, *, to: int | str, via: str | None = None, **kw: Any
 ) -> Any:
+    """Forward a message to another chat."""
     transport = self.via(to, via)
     src_target = self.raw_chat(from_chat)
     to_target = self.raw_chat(to)
@@ -187,6 +193,7 @@ async def forward_msg(
 
 
 async def mark_read(self: AppCore, chat_id: int | str, max_id: int | None = None, via: str | None = None) -> Any:
+    """Mark a chat as read through the selected transport when supported."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -210,6 +217,7 @@ async def mark_read(self: AppCore, chat_id: int | str, max_id: int | None = None
 async def send_reaction(
     self: AppCore, chat_id: int | str, msg_id: int, emoji: str = "👍", *, big: bool = False, via: str | None = None
 ) -> Any:
+    """Set an emoji reaction on an existing message."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -235,6 +243,7 @@ async def send_reaction(
 async def pin_msg(
     self: AppCore, chat_id: int | str, msg_id: int, *, notify: bool = False, via: str | None = None
 ) -> Any:
+    """Pin a message and optionally notify chat members."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -246,6 +255,7 @@ async def pin_msg(
 
 
 async def unpin_msg(self: AppCore, chat_id: int | str, msg_id: int, via: str | None = None) -> Any:
+    """Unpin a particular message."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -257,6 +267,7 @@ async def unpin_msg(self: AppCore, chat_id: int | str, msg_id: int, via: str | N
 
 
 async def unpin_all(self: AppCore, chat_id: int | str, via: str | None = None) -> Any:
+    """Remove every pin from a chat."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -268,6 +279,7 @@ async def unpin_all(self: AppCore, chat_id: int | str, via: str | None = None) -
 
 
 async def get_msg(self: AppCore, chat_id: int | str, msg_id: int, via: str | None = None) -> Any:
+    """Retrieve an existing message through MTProto."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":

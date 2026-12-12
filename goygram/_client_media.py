@@ -228,6 +228,7 @@ class ClientMedia:
         async def mt_req(self, act: str, **kw: Any) -> dict[str, Any]: ...
 
     async def download_file(self, file_id: str | dict[str, Any], destination: str | None = None) -> Any:
+        """Download a Bot API file by ID or write it to an optional destination."""
         if self.bot is not None and isinstance(file_id, str) and not str(file_id).startswith("{"):
             return await self.bot.download_file(file_id, destination)
         if self.mt is None:
@@ -277,6 +278,7 @@ class ClientMedia:
     async def download_media(
         self, source: Any, destination: str, *, via: str | None = None, progress: Any = None
     ) -> Any:
+        """Download media from a message, file ID, or message reference to a destination."""
         src_kind: object = None
         raw: dict[str, Any] | None
         media: object
@@ -339,11 +341,13 @@ class ClientMedia:
         return await self.mt.download_file(location, destination, media_source=media_source)
 
     async def upload_file(self, source: Any, **kw: Any) -> Any:
+        """Upload MTProto file parts and return the input-file metadata."""
         if self.mt is None:
             raise RuntimeError("mt net is not configured")
         return await self.mt.upload_file(source, **kw)
 
     async def charged_upload(self, source: Any, **kw: Any) -> Any:
+        """Upload MTProto file parts using parallel charged connections."""
         if self.mt is None:
             raise RuntimeError("mt net is not configured")
         from goygram.transports.charged import charged_upload
@@ -351,6 +355,7 @@ class ClientMedia:
         return await charged_upload(self.mt, source, **kw)
 
     async def charged_download(self, location: Any, destination: Any, **kw: Any) -> int:
+        """Download from an MTProto file location using parallel charged connections."""
         if self.mt is None:
             raise RuntimeError("mt net is not configured")
         from goygram.transports.charged import charged_download
@@ -368,6 +373,7 @@ class ClientMedia:
         kbd: Any | None = None,
         **kw: Any,
     ) -> Any:
+        """Send a photo with an optional caption, reply target, or keyboard."""
         return await self.send_media(chat_id, photo, "photo", caption, via=via, reply_to=reply_to, kbd=kbd, **kw)
 
     async def send_doc(
@@ -381,6 +387,7 @@ class ClientMedia:
         kbd: Any | None = None,
         **kw: Any,
     ) -> Any:
+        """Send a document without treating its contents as a photo or video."""
         return await self.send_media(chat_id, doc, "document", caption, via=via, reply_to=reply_to, kbd=kbd, **kw)
 
     async def send_audio(
@@ -394,6 +401,7 @@ class ClientMedia:
         kbd: Any | None = None,
         **kw: Any,
     ) -> Any:
+        """Send audio as a Telegram audio attachment."""
         return await self.send_media(chat_id, audio, "audio", caption, via=via, reply_to=reply_to, kbd=kbd, **kw)
 
     async def send_video(
@@ -407,6 +415,7 @@ class ClientMedia:
         kbd: Any | None = None,
         **kw: Any,
     ) -> Any:
+        """Send a video with an optional caption, reply target, or keyboard."""
         return await self.send_media(chat_id, video, "video", caption, via=via, reply_to=reply_to, kbd=kbd, **kw)
 
     async def send_voice(
@@ -420,6 +429,7 @@ class ClientMedia:
         kbd: Any | None = None,
         **kw: Any,
     ) -> Any:
+        """Send an audio file as a Telegram voice message."""
         return await self.send_media(chat_id, voice, "voice", caption, via=via, reply_to=reply_to, kbd=kbd, **kw)
 
     async def send_sticker(
@@ -432,6 +442,7 @@ class ClientMedia:
         kbd: Any | None = None,
         **kw: Any,
     ) -> Any:
+        """Send a sticker through the selected transport."""
         return await self.send_media(chat_id, sticker, "sticker", None, via=via, reply_to=reply_to, kbd=kbd, **kw)
 
     async def send_animation(
@@ -445,6 +456,7 @@ class ClientMedia:
         kbd: Any | None = None,
         **kw: Any,
     ) -> Any:
+        """Send an animation through the selected transport."""
         return await self.send_media(chat_id, anim, "animation", caption, via=via, reply_to=reply_to, kbd=kbd, **kw)
 
     async def send_media(
@@ -460,6 +472,7 @@ class ClientMedia:
         file_name: str | None = None,
         **kw: Any,
     ) -> Any:
+        """Send one media attachment through the selected Bot API or MTProto transport."""
         transport = self.via(chat_id, via)
         target = self.raw_chat(chat_id)
         if transport == "bot":
@@ -549,6 +562,7 @@ class ClientMedia:
     async def send_media_group(
         self, chat_id: int | str, media: list[Any], *, via: str | None = None, reply_to: int | None = None, **kw: Any
     ) -> Any:
+        """Send an album from media items, local files, or supported references."""
         transport = self.via(chat_id, via)
         target = self.raw_chat(chat_id)
         data = dict(kw)

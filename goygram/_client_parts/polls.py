@@ -20,6 +20,7 @@ async def send_poll(
     reply_to: int | None = None,
     **kw: Any,
 ) -> Any:
+    """Create a Telegram poll through the configured transport."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -58,6 +59,7 @@ async def send_poll(
 
 
 async def vote_poll(self: AppCore, chat_id: int | str, msg_id: int, options: Sequence[int | bytes]) -> Any:
+    """Vote in an MTProto poll using option indexes or exact option IDs."""
     if self.mt is None:
         raise RuntimeError("mt net is not configured")
     if isinstance(options, (str, bytes, bytearray, memoryview)):

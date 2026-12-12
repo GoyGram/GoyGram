@@ -3,6 +3,8 @@ from pathlib import Path
 import re
 import sys
 
+from goygram.api.types import is_hidden_bot_method
+
 
 def plain(html: str) -> str:
     return " ".join(unescape(re.sub(r"<[^>]+>", "", html)).split())
@@ -13,7 +15,7 @@ def generate(html: str) -> str:
     for part in re.split(r"<h4>", html)[1:]:
         heading, _, section = part.partition("</h4>")
         name = plain(heading)
-        if re.fullmatch(r"[a-z][A-Za-z0-9]*", name) is None:
+        if re.fullmatch(r"[a-z][A-Za-z0-9]*", name) is None or is_hidden_bot_method(name):
             continue
         tables = re.findall(r"<table\b[^>]*>(.*?)</table>", section, re.S)
         parameters: dict[str, tuple[str, bool]] = {}

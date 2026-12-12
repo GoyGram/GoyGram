@@ -10,6 +10,7 @@ if TYPE_CHECKING:
 
 
 async def get_chat(self: AppCore, chat_id: int | str, *, via: str | None = None, refresh: bool = False) -> Any:
+    """Look up a chat and use cached data unless refresh is requested."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     key = (transport, target)
@@ -45,6 +46,7 @@ async def typed_peer(self: AppCore, target: Any, kind: str) -> dict[str, Any]:
 
 
 async def get_user(self: AppCore, user_id: int | str, *, via: str | None = None, refresh: bool = False) -> Any:
+    """Look up a user and use cached data unless refresh is requested."""
     transport = self.via(user_id, via)
     target = self.raw_chat(user_id)
     key = (transport, target)
@@ -66,6 +68,7 @@ async def get_user(self: AppCore, user_id: int | str, *, via: str | None = None,
 async def iter_participants(
     self: AppCore, chat_id: int | str, *, limit: int = 0, batch: int = 200, search: str = ""
 ) -> AsyncIterator[Any]:
+    """Iterate through MTProto participants, optionally matching a search."""
     if self.mt is None:
         raise RuntimeError("iter_participants requires the mtproto transport")
     target = self.raw_chat(chat_id)
@@ -105,6 +108,7 @@ async def get_forum_topics(
     offset_topic: int = 0,
     via: str | None = None,
 ) -> Any:
+    """Fetch a page of topics from an MTProto forum chat."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -124,6 +128,7 @@ async def get_forum_topics(
 
 
 async def get_chat_info(self: AppCore, chat_id: int | str, *, full: bool = False, via: str | None = None) -> Any:
+    """Get chat information and optional full MTProto details."""
     target = self.raw_chat(chat_id)
     transport = self.via(chat_id, via)
     if transport == "bot":
@@ -150,6 +155,7 @@ async def get_chat_info(self: AppCore, chat_id: int | str, *, full: bool = False
 
 
 async def set_chat_title(self: AppCore, chat_id: int | str, title: str, *, via: str | None = None) -> Any:
+    """Change the title of a chat."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -161,6 +167,7 @@ async def set_chat_title(self: AppCore, chat_id: int | str, title: str, *, via: 
 
 
 async def set_chat_about(self: AppCore, chat_id: int | str, about: str, *, via: str | None = None) -> Any:
+    """Change the description of a chat."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -180,6 +187,7 @@ async def create_invite_link(
     member_limit: int | None = None,
     via: str | None = None,
 ) -> Any:
+    """Create a chat invite link with optional expiry or member limit."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -200,6 +208,7 @@ async def create_invite_link(
 
 
 async def join_chat(self: AppCore, chat_id: int | str, *, via: str | None = None) -> Any:
+    """Join a chat through a Telegram account using MTProto."""
     if self.mt is None:
         raise RuntimeError("join_chat requires the mtproto transport")
     target = self.raw_chat(chat_id)
@@ -208,6 +217,7 @@ async def join_chat(self: AppCore, chat_id: int | str, *, via: str | None = None
 
 
 async def leave_chat(self: AppCore, chat_id: int | str, *, via: str | None = None) -> Any:
+    """Leave a chat through the configured transport."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -216,20 +226,6 @@ async def leave_chat(self: AppCore, chat_id: int | str, *, via: str | None = Non
         raise RuntimeError("mt net is not configured")
     peer = await self.typed_peer(target, "channel")
     return await self.mt_req("channels.leaveChannel", **{"channel": peer})
-
-
-async def iter_members(
-    self: AppCore, chat_id: int | str, *, limit: int = 0, batch: int = 200, via: str | None = None
-) -> Any:
-    if self.via(chat_id, via) == "bot":
-        target = self.raw_chat(chat_id)
-        offset = 0
-        while True:
-            res = await self.bot_req("getChatMemberCount", chat_id=target) if offset == 0 else None
-            yield res if offset == 0 else None
-            return
-    async for p in self.iter_participants(chat_id, limit=limit, batch=batch):
-        yield p
 
 
 async def get_invite_links(
@@ -241,6 +237,7 @@ async def get_invite_links(
     limit: int = 100,
     via: str | None = None,
 ) -> Any:
+    """List invite links through MTProto, optionally by creator."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -266,6 +263,7 @@ async def edit_invite_link(
     revoke: bool = False,
     via: str | None = None,
 ) -> Any:
+    """Update the properties of a chat invite link."""
     transport = self.via(chat_id, via)
     target = self.raw_chat(chat_id)
     if transport == "bot":
@@ -299,4 +297,5 @@ async def edit_invite_link(
 
 
 async def revoke_invite_link(self: AppCore, chat_id: int | str, link: str, *, via: str | None = None) -> Any:
+    """Revoke an existing chat invite link."""
     return await self.edit_invite_link(chat_id, link, revoke=True, via=via)
