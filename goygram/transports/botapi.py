@@ -72,7 +72,19 @@ class BotNet:
         offset_path: str | Path | None = None,
         *,
         trust_env: bool = True,
+        dev_validate: bool = False,
     ) -> None:
+        if dev_validate:
+            from goygram.transports._botapi_validation import validate
+
+            request = self.req
+
+            async def validated_req(m: str, data: dict[str, Any] | None = None, _attempt: int = 0) -> Any:
+                if _attempt == 0:
+                    validate(m, data)
+                return await request(m, data, _attempt)
+
+            self.req = validated_req
         self.token = token
         self.bus = bus
         self.timeout = timeout

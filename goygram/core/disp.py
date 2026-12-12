@@ -17,6 +17,8 @@ CbFn = Fn
 PollFn = Fn
 MemFn = Fn
 InlineFn = Fn
+Next = Callable[[], Awaitable[None]]
+Middleware = Callable[[Obj, Next], Awaitable[None]]
 
 _EVENT_HOOKS: dict[object, str] = {
     "edit": "edit_hook",
@@ -28,6 +30,8 @@ _EVENT_HOOKS: dict[object, str] = {
 
 
 class Disp:
+    _middlewares: tuple[Middleware, ...] = ()
+
     def __init__(self, app: Any, bus: Any) -> None:
         self.app = app
         self.bus = bus
@@ -35,6 +39,12 @@ class Disp:
         self.log = get_logger("goygram.disp")
         self._seen: dict[tuple[object, ...], float] = {}
         self._seen_sweep = 0.0
+
+    def middleware[M: Middleware](self, fn: M, /) -> M:
+        if not self._middlewares:
+            self._enable_middleware()
+        self._middlewares = (*self._middlewares, fn)
+        return fn
 
     def _dedup_key(self, data: dict[str, Any]) -> tuple[object, ...] | None:
         kind = data.get("kind")
@@ -92,6 +102,68 @@ class Disp:
                         await out
                 except Exception as nested:
                     self.log.error("Error handler failure: %r", nested)
+
+    def _enable_middleware(self) -> None:
+        from contextvars import ContextVar
+
+        admitted = ContextVar[dict[str, Any] | None]("goygram_dispatch_admitted", default=None)
+        process = self.one
+        duplicate = self._is_duplicate
+
+        def skip_admitted(data: dict[str, Any]) -> bool:
+            if admitted.get() is data:
+                admitted.set(None)
+                return False
+            return duplicate(data)
+
+        async def layered(pkt: dict[str, Any]) -> None:
+            data: dict[str, Any] | None = pkt.get("data")
+            if not isinstance(data, dict) or data.get("kind") == "err":
+                await process(pkt)
+                return
+            if duplicate(data):
+                self.log.debug("Duplicate update dropped (kind=%s chat=%s msg=%s)", data.get("kind"), data.get("chat_id"), data.get("msg_id"))
+                return
+
+            async def finish() -> None:
+                token = admitted.set(data)
+                try:
+                    await process(pkt)
+                finally:
+                    admitted.reset(token)
+
+            await self._through_middleware(Obj(pkt.get("src", "sys"), data, self.app), finish)
+
+        self._is_duplicate = skip_admitted
+        self.one = layered
+
+    async def _through_middleware(self, evt: Obj, finish: Next) -> None:
+        layers = self._middlewares
+
+        async def run(index: int) -> None:
+            if index == len(layers):
+                await finish()
+                return
+            available = True
+
+            async def call_next() -> None:
+                nonlocal available
+                if not available:
+                    raise RuntimeError("Middleware continuation is only usable once, inside the middleware call")
+                available = False
+                await run(index + 1)
+
+            try:
+                await layers[index](evt, call_next)
+            finally:
+                available = False
+
+        try:
+            await run(0)
+        except StopPropagation:
+            return
+        except Exception as e:
+            await self._report_error(e, evt)
 
     async def one(self, pkt: dict[str, Any]) -> None:
         data: dict[str, Any] | None = pkt.get("data")

@@ -156,6 +156,11 @@ jobs:
           path: d
       - name: Verify distribution versions, wheel tags and ABI
         run: python ci/check-wheels.py d "$GITHUB_REF_NAME"
+      - name: Test the Linux release wheel outside the source tree
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -m pip install "$GITHUB_WORKSPACE"/d/*manylinux*x86_64.whl
+          python -I -m unittest discover -s "$GITHUB_WORKSPACE/ci" -p '*_regressions.py'
 
   pub:
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_tag != '')

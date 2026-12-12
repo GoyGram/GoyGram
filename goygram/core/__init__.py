@@ -3,6 +3,6 @@ from __future__ import annotations
 
 from goygram.core.bus import Bus
 from goygram.core.disp import Disp
-from goygram.core.fsm import FSMEngine, StateItem
+from goygram.core.fsm import AsyncStorage, FSMEngine, StateItem, StateKey
 
-__all__ = ["Bus", "Disp", "FSMEngine", "StateItem"]
+__all__ = ["Bus", "Disp", "AsyncStorage", "FSMEngine", "StateItem", "StateKey"]

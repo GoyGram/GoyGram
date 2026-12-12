@@ -6,12 +6,11 @@ import json
 import keyword
 import re
 import sys
-import tempfile
 import urllib.request
 from pathlib import Path
 from typing import Any, cast
 
-from goygram.protocol.tl_schema import parse_api_tl
+from goygram.protocol.tl_schema import parse_api_tl_text
 from goygram.schema_manager import CACHE_MTPROTO_PATH, CACHE_SCHEMA_PATH, MTPROTO_SCHEMA_URL, SCHEMA_URL
 
 BOT_API_JSON = "https://raw.githubusercontent.com/PaulSonOfLars/telegram-bot-api-spec/main/api.json"
@@ -109,17 +108,34 @@ def _emit_typed(name: str, fields: list[FieldSpec], known: set[str], tag: str | 
     return "\n".join(lines) + "\n"
 
 
-def _load_tl() -> JsonMap:
-    api = CACHE_SCHEMA_PATH.read_text(encoding="utf-8") if CACHE_SCHEMA_PATH.exists() else _fetch(SCHEMA_URL)
-    mtp = CACHE_MTPROTO_PATH.read_text(encoding="utf-8") if CACHE_MTPROTO_PATH.exists() else _fetch(MTPROTO_SCHEMA_URL)
+def _read_source(path: Path | None, cache: Path, url: str) -> str:
+    if path is not None:
+        return path.read_text(encoding="utf-8")
+    return cache.read_text(encoding="utf-8") if cache.exists() else _fetch(url)
+
+
+def _load_tl(api_tl: Path | None, mtproto_tl: Path | None) -> tuple[JsonMap, dict[str, str]]:
+    api = _read_source(api_tl, CACHE_SCHEMA_PATH, SCHEMA_URL)
+    mtp = _read_source(mtproto_tl, CACHE_MTPROTO_PATH, MTPROTO_SCHEMA_URL)
     merged = mtp + "\n---types---\n" + api
-    with tempfile.NamedTemporaryFile("w", suffix=".tl", delete=False, encoding="utf-8") as handle:
-        handle.write(merged)
-        path = handle.name
-    try:
-        return parse_api_tl(path)
-    finally:
-        Path(path).unlink(missing_ok=True)
+    results: dict[str, str] = {}
+    for line in merged.splitlines():
+        declaration = re.match(r"^\s*([A-Za-z0-9_.]+)#[0-9a-fA-F]+\s.*?=\s*([^;]+);", line)
+        if declaration:
+            results[declaration[1]] = declaration[2].strip()
+    return parse_api_tl_text(merged), results
+
+
+def _mt_response(raw: str, variants: dict[str, list[str]]) -> str:
+    if raw in {"auth.Authorization", "auth.SentCode", "auth.LoginToken", "account.Password"}:
+        return "dict[str, Any]"
+    vector = re.fullmatch(r"(?:Vector|vector)<(.+)>", raw)
+    key = vector[1].lstrip("%") if vector else raw
+    constructors = variants.get(key) or []
+    payload = " | ".join(dict.fromkeys(f"_types.{_ident(name)}" for name in constructors))
+    if vector:
+        payload = f"list[{payload or 'Any'}]"
+    return f"_MTReply[{payload}]" if payload else "dict[str, Any]"
 
 
 def _bot_ann(types: list[Any], known: set[str]) -> str:
@@ -156,13 +172,31 @@ def _bot_fields(spec: JsonMap, known: set[str]) -> list[FieldSpec]:
     return fields
 
 
-def _bot_spec() -> tuple[list[NamedFields], list[NamedFields]]:
-    raw = json.loads(_fetch(BOT_API_JSON))
-    types: dict[str, object] = raw.get("types") or {}
-    methods: dict[str, object] = raw.get("methods") or {}
-    known = {_ident(n) for n in list(types) + list(methods)}
-    t_out = [(n, _bot_fields(cast(JsonMap, spec), known)) for n, spec in types.items() if isinstance(spec, dict)]
-    m_out = [(n, _bot_fields(cast(JsonMap, spec), known)) for n, spec in methods.items() if isinstance(spec, dict)]
+def _bot_response(raw: list[Any], known: set[str], variants: dict[str, list[Any]]) -> str:
+    def one(name: str, active: frozenset[str] = frozenset()) -> str:
+        if name.startswith("Array of "):
+            return f"list[{one(name[9:], active)}]"
+        if name == "True":
+            return "Literal[True]"
+        if name in variants and name not in active:
+            return " | ".join(one(str(variant), active | {name}) for variant in variants[name])
+        annotation = _bot_ann([name], known)
+        return f"_types.{annotation}" if annotation in known else annotation
+    return " | ".join(dict.fromkeys(one(str(name).strip()) for name in raw)) or "Any"
+
+
+def _bot_spec(path: Path | None) -> tuple[list[NamedFields], list[tuple[str, list[FieldSpec], str]]]:
+    raw = cast(JsonMap, json.loads(path.read_text(encoding="utf-8") if path is not None else _fetch(BOT_API_JSON)))
+    type_specs: dict[str, object] = raw.get("types") or {}
+    method_specs: dict[str, object] = raw.get("methods") or {}
+    types = {name: cast(JsonMap, spec) for name, spec in type_specs.items() if isinstance(spec, dict)}
+    methods = {name: cast(JsonMap, spec) for name, spec in method_specs.items() if isinstance(spec, dict)}
+    known = {_ident(n) for n in types}
+    variants = {name: spec["subtypes"] for name, spec in types.items()
+                if spec.get("subtypes")}
+    t_out = [(name, _bot_fields(spec, known)) for name, spec in types.items()]
+    m_out = [(name, _bot_fields(spec, known), _bot_response(spec.get("returns") or [], known, variants))
+             for name, spec in methods.items()]
     return t_out, m_out
 
 
@@ -223,8 +257,9 @@ def _core_pyi(client_py: Path) -> list[str]:
     return lines
 
 
-def generate(out_dir: Path) -> Path:
-    schema = _load_tl()
+def generate(out_dir: Path, *, api_tl: Path | None = None, mtproto_tl: Path | None = None,
+             bot_api_json: Path | None = None) -> Path:
+    schema, results = _load_tl(api_tl, mtproto_tl)
     ctors: dict[str, FieldSpec] = schema.get("constructors") or {}
     methods: dict[str, FieldSpec] = schema.get("methods") or {}
     known = {_ident(n) for n in list(ctors) + list(methods)}
@@ -250,17 +285,17 @@ def generate(out_dir: Path) -> Path:
                 chunks.append(f"{alias} = {ident}")
                 emitted[alias] = ident
         chunks.append("")
-    bot_methods: list[NamedFields] = []
+    bot_methods: list[tuple[str, list[FieldSpec], str]] = []
     try:
-        bot_types, bot_methods = _bot_spec()
-        for name, _fields in bot_types + bot_methods:
+        bot_types, bot_methods = _bot_spec(bot_api_json)
+        for name, *_ in [*bot_types, *bot_methods]:
             known.add(_ident(name))
         for name, fields in bot_types:
             ident = _ident(name)
             chunks.append(_emit_typed(name, fields, known, None))
             chunks.append("")
             emitted[ident] = ident
-        for name, fields in bot_methods:
+        for name, fields, _ in bot_methods:
             ident = _ident(name)
             chunks.append(_emit_typed(name, fields, known, None))
             chunks.append("")
@@ -271,6 +306,8 @@ def generate(out_dir: Path) -> Path:
                     emitted[alias] = ident
             chunks.append("")
     except Exception as exc:
+        if bot_api_json is not None:
+            raise
         print(f"bot api spec skipped: {exc}", file=sys.stderr)
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / "telegram.py"
@@ -280,9 +317,15 @@ def generate(out_dir: Path) -> Path:
         "# generated by python -m goygram.stubgen - not part of the runtime",
         "from __future__ import annotations",
         "import asyncio",
-        "from typing import Any, AsyncIterator, Awaitable, Callable, Literal, Unpack, overload",
+        "from typing import Any, AsyncIterator, Awaitable, Callable, Literal, TypedDict, Unpack, overload",
         "from . import telegram as _types",
+        "from .api.methods import BotAPI",
+        "from .core.disp import Middleware",
+        "from .core.fsm import AsyncStorage, FSMEngine",
         "from .filters import Filter",
+        "from .session import Session",
+        "from .transports.botapi import BotNet",
+        "from .transports.mtproto import MTNet",
         "from .types.obj import Obj",
         "",
         "Fn = Callable[[Obj], Awaitable[Any]]",
@@ -297,7 +340,26 @@ def generate(out_dir: Path) -> Path:
         "_DialogIter = Any",
         "_SearchIter = Any",
         "",
+        "class _MTSuccess[T](TypedDict):",
+        "    ok: Literal[True]",
+        "    result: T",
+        "",
+        "class _MTError(TypedDict):",
+        "    ok: Literal[False]",
+        "    error: str",
+        "    error_message: str",
+        "    raw_result_hex: str",
+        "",
+        "type _MTReply[T] = _MTSuccess[T] | _MTError",
+        "",
         "class GoyGram:",
+        "    api: BotAPI | None",
+        "    bot: BotNet | None",
+        "    core: AppCore",
+        "    fsm: FSMEngine",
+        "    mt: MTNet | None",
+        "    session: Session",
+        "    def __getattr__(self, name: str) -> Callable[..., Awaitable[Any]]: ...",
     ]
     used_fn: set[str] = set()
     if client_src.exists():
@@ -307,32 +369,42 @@ def generate(out_dir: Path) -> Path:
             m = re.search(r"def (\w+)\(", line)
             if m:
                 used_fn.add(m.group(1))
-    for name, spec in sorted(methods.items()):
+    variants: dict[str, list[str]] = {}
+    for name in sorted(ctors):
+        if result := results.get(name):
+            variants.setdefault(result, []).append(name)
+    mt_returns = {name: _mt_response(results.get(name, ""), variants) for name in methods}
+    for name in sorted(methods):
         ident = _ident(name)
-        for alias in _aliases(name):
+        response = mt_returns[name]
+        for alias in (alias for alias in _aliases(name) if alias.startswith("mt_")):
             if alias in used_fn:
                 continue
             used_fn.add(alias)
-            rpc.append(f"    async def {alias}(self, **kwargs: Unpack[_types.{ident}]) -> Any: ...")
-    for name, _fields in bot_methods:
+            rpc.append(f"    async def {alias}(self, **kwargs: Unpack[_types.{ident}]) -> {response}: ...")
+    for name, _, response in bot_methods:
         ident = _ident(name)
-        for alias in _aliases(name):
+        for alias in (alias for alias in _aliases(name) if not alias.startswith("mt_")):
             if alias in used_fn:
                 continue
             used_fn.add(alias)
-            rpc.append(f"    async def {alias}(self, **kwargs: Unpack[_types.{ident}]) -> Any: ...")
-    for name, spec in sorted(methods.items()):
+            rpc.append(f"    async def {alias}(self, **kwargs: Unpack[_types.{ident}]) -> {response}: ...")
+    for name in sorted(methods):
         ident = _ident(name)
+        response = mt_returns[name]
         lits = ", ".join(f'"{x}"' for x in dict.fromkeys([name, ident, *_aliases(name)]))
         rpc.append("    @overload")
-        rpc.append(f"    async def mt_req(self, act: Literal[{lits}], /, **kwargs: Unpack[_types.{ident}]) -> Any: ...")
-    rpc.append("    async def mt_req(self, act: str, /, **kwargs: Any) -> Any: ...")
-    for name, _fields in bot_methods:
-        ident = _ident(name)
-        lits = ", ".join(f'"{x}"' for x in dict.fromkeys([name, ident, *_aliases(name)]))
+        rpc.append(f"    async def mt_req(self, act: Literal[{lits}], /, **kwargs: Unpack[_types.{ident}]) -> {response}: ...")
+    if methods:
         rpc.append("    @overload")
-        rpc.append(f"    async def bot_req(self, act: Literal[{lits}], /, **kwargs: Unpack[_types.{ident}]) -> Any: ...")
-    rpc.append("    async def bot_req(self, act: str, /, **kwargs: Any) -> Any: ...")
+    rpc.append("    async def mt_req(self, act: str, **kwargs: Any) -> Any: ...")
+    for name, _, response in bot_methods:
+        ident = _ident(name)
+        rpc.append("    @overload")
+        rpc.append(f'    async def bot_req(self, meth: Literal["{name}"], /, **kwargs: Unpack[_types.{ident}]) -> {response}: ...')
+    if bot_methods:
+        rpc.append("    @overload")
+    rpc.append("    async def bot_req(self, meth: str, **kwargs: Any) -> Any: ...")
     rpc.append("")
     (out_dir / "client.pyi").write_text("\n".join(rpc), encoding="utf-8")
     return path
@@ -341,12 +413,15 @@ def generate(out_dir: Path) -> Path:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="python -m goygram.stubgen")
     p.add_argument("--out", default="", help="directory (default: installed goygram package)")
+    p.add_argument("--api-tl", type=Path)
+    p.add_argument("--mtproto-tl", type=Path)
+    p.add_argument("--bot-api-json", type=Path)
     args = p.parse_args(argv)
     if args.out:
         dest = Path(args.out)
     else:
         dest = Path(__file__).resolve().parent
-    path = generate(dest)
+    path = generate(dest, api_tl=args.api_tl, mtproto_tl=args.mtproto_tl, bot_api_json=args.bot_api_json)
     compile(path.read_text(encoding="utf-8"), str(path), "exec")
     print(f"wrote {path}")
     print(f"wrote {path.parent / 'client.pyi'}")

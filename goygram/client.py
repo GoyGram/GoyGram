@@ -24,6 +24,8 @@ from goygram.dc_fetcher import get_dynamic_dc_config, pick_reachable_dc
 from goygram.utils import print_methods
 
 if TYPE_CHECKING:
+    from goygram.core.disp import Middleware
+    from goygram.core.fsm import AsyncStorage
     from goygram.filters import Filter
 
 Fn = Callable[["Obj"], Awaitable[Any]]
@@ -31,6 +33,7 @@ CbFn = Fn
 PollFn = Fn
 MemFn = Fn
 InlineFn = Fn
+_ConvFilter = Callable[[Obj], bool | Awaitable[bool]]
 
 _SEND_METHODS = {
     "photo": "sendPhoto",
@@ -213,6 +216,7 @@ class BotCfg:
     webhook_drop_pending_updates: bool = False
     offset_path: str | None = None
     trust_env: bool = True
+    dev_validate: bool = False
 
 
 @dataclass(frozen=True)
@@ -251,6 +255,8 @@ class AppCore:
         fsm_backend: Any | None = None,
         fsm_on_change: Callable[[list[dict[str, Any]]], Any] | None = None,
         intake: str = "auto",
+        offline_schema: bool = False,
+        fsm_storage: AsyncStorage | None = None,
     ) -> None:
         self.cfg = cfg
         self.bus = Bus(cfg.bus_max)
@@ -280,11 +286,12 @@ class AppCore:
                 webhook_drop_pending_updates=cfg.bot.webhook_drop_pending_updates,
                 offset_path=cfg.bot.offset_path,
                 trust_env=cfg.bot.trust_env,
+                dev_validate=cfg.bot.dev_validate,
             )
             self.api = BotAPI(self.bot)
-        self.fsm = FSMEngine(backend=fsm_backend, on_change=fsm_on_change)
+        self.fsm = FSMEngine(backend=fsm_backend, on_change=fsm_on_change, storage=fsm_storage)
         self.disp = Disp(self, self.bus)
-        self._conv: dict[tuple[int | str, int | str | None], tuple[asyncio.Future[Obj], Filter | Callable[[Obj], bool] | None]] = {}
+        self._conv: dict[tuple[int | str, int | str | None], tuple[asyncio.Future[Obj], _ConvFilter | None]] = {}
         self.hook: list[Fn] = []
         self.edit_hook: list[Fn] = []
         self.update_hook: list[Fn] = []
@@ -341,11 +348,11 @@ class AppCore:
             if self.bot_token is not None:
                 self.mt.bot_token = str(self.bot_token)
             self._mt_rpc = self.mt.call
-            self._init_tl_schema()
+            self._init_tl_schema(offline_schema=offline_schema)
             self._load_vault_from_disk(session_name, api_id, api_hash, self.session)
             self.mt.entity_flush_hook = self._entity_cache_schedule
 
-    def _init_tl_schema(self) -> None:
+    def _init_tl_schema(self, *, offline_schema: bool = False) -> None:
         from goygram.schema_manager import init_schema, CURRENT_LAYER_FLOOR
         from goygram import ext as _ext
         mt = self.mt
@@ -356,6 +363,7 @@ class AppCore:
             None,
             lambda layer: mt.update_layer(layer),
             self._can_reload_schema,
+            offline_schema=offline_schema,
         ) or CURRENT_LAYER_FLOOR
 
     def _can_reload_schema(self) -> bool:
@@ -471,6 +479,20 @@ class AppCore:
             filt = cast("Filter", fn)
             fn = None
         active_filter = filt
+        if active_filter is not None and active_filter.requires_async and self.fsm.is_async:
+            matches = active_filter.matches
+            def wrap_async(inner: Fn) -> Fn:
+                async def guarded(msg: Obj) -> Any:
+                    if (once and guarded not in host) or not await matches(msg):
+                        return None
+                    if once:
+                        if guarded not in host:
+                            return None
+                        host.remove(guarded)
+                    return await inner(msg)
+                host.append(guarded)
+                return inner
+            return wrap_async(fn) if fn is not None else wrap_async
         if once:
             host_ref = host
             def wrap(inner: Fn) -> Fn:
@@ -498,6 +520,9 @@ class AppCore:
         if fn is not None:
             return wrap(fn)
         return wrap
+
+    def middleware[M: Middleware](self, fn: M, /) -> M:
+        return self.disp.middleware(fn)
 
     def on_msg(self, fn: Fn | None = None, filt: Filter | None = None, once: bool = False):
         return self._reg(self.hook, fn, filt, once)
@@ -658,7 +683,7 @@ class AppCore:
                 pass
         return asyncio.create_task(_once(), name="goygram-later")
 
-    def _conv_register(self, key: tuple[int | str, int | str | None], filt: Filter | Callable[[Obj], bool] | None) -> asyncio.Future[Obj]:
+    def _conv_register(self, key: tuple[int | str, int | str | None], filt: _ConvFilter | None) -> asyncio.Future[Obj]:
         fut: asyncio.Future[Obj] = asyncio.get_running_loop().create_future()
         previous = self._conv.get(key)
         if previous is not None and not previous[0].done():
@@ -673,7 +698,7 @@ class AppCore:
 
     async def conv_wait(self, chat_id: int | str, user_id: int | str | None = None, filt: Filter | None = None, timeout: float = 60.0) -> "Obj | None":
         key = (chat_id, user_id)
-        fut = self._conv_register(key, filt)
+        fut = self._conv_register(key, filt.matches if filt is not None and filt.requires_async and self.fsm.is_async else filt)
         try:
             return await asyncio.wait_for(fut, timeout)
         except TimeoutError:
@@ -712,11 +737,16 @@ class AppCore:
                 self._conv_remove(key, target)
                 continue
             try:
-                if filt is not None and not filt(msg):
-                    continue
+                if filt is not None:
+                    matched = filt(msg)
+                    if not isinstance(matched, bool):
+                        matched = await matched
+                    if not matched or target.done():
+                        continue
             except Exception as error:
                 self._conv_remove(key, target)
-                target.set_exception(error)
+                if not target.done():
+                    target.set_exception(error)
                 continue
             self._conv_remove(key, target)
             target.set_result(msg)
@@ -2211,6 +2241,9 @@ class GoyGram:
         intake: str = "auto",
         *,
         bot_trust_env: bool = True,
+        dev_validate: bool = False,
+        offline_schema: bool = False,
+        fsm_storage: AsyncStorage | None = None,
     ) -> None:
         if webhook_url is not None and bot_token is None:
             raise ValueError("webhook_url requires bot_token")
@@ -2227,6 +2260,7 @@ class GoyGram:
             webhook_drop_pending_updates=webhook_drop_pending_updates,
             offset_path=bot_offset_path,
             trust_env=bot_trust_env,
+            dev_validate=dev_validate,
         ) if bot_token is not None else None
         log = get_logger("goygram.dc")
         resolved_host = mt_host
@@ -2262,6 +2296,8 @@ class GoyGram:
             fsm_backend=fsm_backend,
             fsm_on_change=fsm_on_change,
             intake=intake,
+            offline_schema=offline_schema,
+            fsm_storage=fsm_storage,
         )
 
     def on_msg(self, fn: Fn | None = None, filt: Filter | None = None, once: bool = False):

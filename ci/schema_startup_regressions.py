@@ -31,8 +31,8 @@ class StartupSchemaTest(unittest.TestCase):
 
     def test_complete_valid_cache_avoids_foreground_network(self):
         self.write_cache()
-        with patch.object(schema, "_latest_layer", side_effect=AssertionError), patch.object(
-            schema, "_fetch_and_cache_schema", side_effect=AssertionError
+        with patch.object(
+            schema, "_fetch_schema", side_effect=AssertionError
         ), patch.object(schema, "_load_schema") as load, patch.object(schema.threading, "Thread") as thread:
             self.assertEqual(schema.init_schema(self.native), 237)
         load.assert_called_once_with(self.native, self.api, self.mtproto, 237)
@@ -49,24 +49,24 @@ class StartupSchemaTest(unittest.TestCase):
 
     def test_inconsistent_cache_stays_on_blocking_fetch_path(self):
         self.write_cache(layer=236)
-        with patch.object(schema, "_latest_layer", return_value=237), patch.object(
-            schema, "_fetch_and_cache_schema", return_value=(self.api, self.mtproto)
-        ) as fetch, patch.object(schema, "_load_schema"), patch.object(schema.threading, "Thread"):
+        candidate = schema._SchemaCandidate(self.api, self.mtproto, 237, None, None)
+        with patch.object(schema, "_fetch_schema", return_value=candidate) as fetch, patch.object(
+            schema, "_load_schema"
+        ), patch.object(schema, "_cache_schema"), patch.object(schema.threading, "Thread"):
             self.assertEqual(schema.init_schema(self.native), 237)
-        fetch.assert_called_once_with(237)
+        fetch.assert_called_once_with(schema.CURRENT_LAYER_FLOOR)
 
     def test_background_reload_reuses_fetched_update_after_rpcs_drain(self):
         self.native.schema_info.return_value = {"layer": 236}
         active = Mock(side_effect=[False, True])
         on_layer = Mock()
+        candidate = schema._SchemaCandidate(self.api, self.mtproto, 237, None, None)
         with patch.object(schema.time, "sleep", side_effect=[None, None, StopIteration]) as sleep, patch.object(
-            schema, "_latest_layer", return_value=237
-        ), patch.object(schema, "_fetch_and_cache_schema", return_value=(self.api, self.mtproto)) as fetch, patch.object(
-            schema, "_load_schema"
-        ) as load, patch.object(schema, "_atomic_write"):
+            schema, "_fetch_schema", return_value=candidate
+        ) as fetch, patch.object(schema, "_load_schema") as load, patch.object(schema, "_cache_schema"):
             with self.assertRaises(StopIteration):
                 schema._background_update(self.native, on_layer, active, 0)
         self.assertEqual([call.args[0] for call in sleep.call_args_list], [0, 5, schema.REFRESH_INTERVAL])
-        fetch.assert_called_once_with(237)
+        fetch.assert_called_once_with(236)
         load.assert_called_once_with(self.native, self.api, self.mtproto, 237)
         on_layer.assert_called_once_with(237)

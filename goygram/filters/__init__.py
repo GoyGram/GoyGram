@@ -6,7 +6,8 @@ import re as _re
 import time as _time
 from dataclasses import dataclass, field
 from importlib import import_module
-from collections.abc import Callable, Hashable, Iterable
+from operator import eq, ge, le
+from collections.abc import Awaitable, Callable, Hashable, Iterable
 from typing import Any, Protocol, cast
 
 from goygram.types.obj import Obj
@@ -25,6 +26,15 @@ class Filter:
     _left: Filter | None = field(default=None, repr=False)
     _right: Filter | None = field(default=None, repr=False)
     _op: str | None = field(default=None, repr=False)
+    _async_fn: Callable[[Obj], Awaitable[bool]] | None = field(default=None, repr=False, kw_only=True)
+
+    @property
+    def requires_async(self) -> bool:
+        return self._async_fn is not None
+
+    async def matches(self, event: Obj) -> bool:
+        fn = self._async_fn
+        return await fn(event) if fn is not None else self(event)
 
     def __call__(self, event: Obj) -> bool:
         return bool(self.fn(event))
@@ -34,6 +44,11 @@ class Filter:
         f._left = self
         f._right = other
         f._op = "&"
+
+        async def check(e: Obj) -> bool:
+            return await self.matches(e) and await other.matches(e)
+
+        f._async_fn = _async_if(check, self, other)
         return f
 
     def __or__(self, other: Filter) -> Filter:
@@ -41,12 +56,22 @@ class Filter:
         f._left = self
         f._right = other
         f._op = "|"
+
+        async def check(e: Obj) -> bool:
+            return await self.matches(e) or await other.matches(e)
+
+        f._async_fn = _async_if(check, self, other)
         return f
 
     def __invert__(self) -> Filter:
         f = Filter(lambda e: not self(e), name=f"not({self.name or '?'})")
         f._left = self
         f._op = "~"
+
+        async def check(e: Obj) -> bool:
+            return not await self.matches(e)
+
+        f._async_fn = _async_if(check, self)
         return f
 
     def __xor__(self, other: Filter) -> Filter:
@@ -54,6 +79,11 @@ class Filter:
         f._left = self
         f._right = other
         f._op = "^"
+
+        async def check(e: Obj) -> bool:
+            return await self.matches(e) ^ await other.matches(e)
+
+        f._async_fn = _async_if(check, self, other)
         return f
 
     def __sub__(self, other: Filter) -> Filter:
@@ -132,6 +162,12 @@ class Filter:
                 out += self._right.tree(depth + 1)
             return out
         return f"{prefix}{self.name or 'custom'}\n"
+
+
+def _async_if(
+    fn: Callable[[Obj], Awaitable[bool]], *parts: Filter
+) -> Callable[[Obj], Awaitable[bool]] | None:
+    return fn if any(part.requires_async for part in parts) else None
 
 
 def _rget(e: Obj, *keys: str) -> Any:
@@ -1334,48 +1370,36 @@ class user(Filter):
         return _same_int(fid, self._uid)
 
 
-class state(Filter):
-    def __init__(self, name: str):
-        self._name_val = name
-        super().__init__(fn=self._chk, name=f"state({name!r})")
-
-    def _chk(self, e: Obj) -> bool:
-        chat_id = getattr(e, 'chat_id', None)
-        from_id = getattr(e, 'from_id', None)
-        if chat_id is None or from_id is None:
-            return False
-        try:
-            chat_id = int(chat_id)
-            from_id = int(from_id)
-        except (TypeError, ValueError):
-            return False
-        app = getattr(e, 'app', None)
-        if app is None or not hasattr(app, 'fsm'):
-            return False
-        return app.fsm.get(chat_id, from_id) == self._name_val
+def _state_key(e: Obj) -> tuple[int, int] | None:
+    chat_id, user_id = e.chat_id, e.from_id
+    if chat_id is None or user_id is None:
+        return None
+    try:
+        return int(chat_id), int(user_id)
+    except (TypeError, ValueError):
+        return None
 
 
 class state_any(Filter):
     def __init__(self, *names: str):
         self._names = set(names)
-        super().__init__(fn=self._chk, name=f"state_any({names})")
+        super().__init__(fn=self._chk, name=f"state_any({names})", _async_fn=self._achk)
 
     def _chk(self, e: Obj) -> bool:
-        chat_id = getattr(e, 'chat_id', None)
-        from_id = getattr(e, 'from_id', None)
-        if chat_id is None or from_id is None:
-            return False
-        try:
-            chat_id = int(chat_id)
-            from_id = int(from_id)
-        except (TypeError, ValueError):
-            return False
-        app = getattr(e, 'app', None)
-        if app is None or not hasattr(app, 'fsm'):
-            return False
-        cur = app.fsm.get(chat_id, from_id)
-        return cur is not None and cur in self._names
+        key = _state_key(e)
+        fsm = getattr(e.app, "fsm", None)
+        return key is not None and fsm is not None and fsm.get(*key) in self._names
 
+    async def _achk(self, e: Obj) -> bool:
+        key = _state_key(e)
+        fsm = getattr(e.app, "fsm", None)
+        return key is not None and fsm is not None and await fsm.aget(*key) in self._names
+
+
+class state(state_any):
+    def __init__(self, name: str):
+        super().__init__(name)
+        self.name = f"state({name!r})"
 
 
 any_filter = Filter(lambda e: True, name="any")
@@ -1411,16 +1435,29 @@ def none_of(*filters: Filter) -> Filter:
     return ~any_of(*filters)
 
 
+def _count_filters(
+    name: str, op: Callable[[int, int], bool], n: int, filters: tuple[Filter, ...]
+) -> Filter:
+    async def check(e: Obj) -> bool:
+        total = 0
+        for f in filters:
+            total += await f.matches(e)
+        return op(total, n)
+
+    return Filter(lambda e: op(sum(1 for f in filters if f(e)), n),
+                  name=f"{name}({n},{len(filters)})", _async_fn=_async_if(check, *filters))
+
+
 def at_least(n: int, *filters: Filter) -> Filter:
-    return Filter(lambda e: sum(1 for f in filters if f(e)) >= n, name=f"at_least({n},{len(filters)})")
+    return _count_filters("at_least", ge, n, filters)
 
 
 def at_most(n: int, *filters: Filter) -> Filter:
-    return Filter(lambda e: sum(1 for f in filters if f(e)) <= n, name=f"at_most({n},{len(filters)})")
+    return _count_filters("at_most", le, n, filters)
 
 
 def exactly(n: int, *filters: Filter) -> Filter:
-    return Filter(lambda e: sum(1 for f in filters if f(e)) == n, name=f"exactly({n},{len(filters)})")
+    return _count_filters("exactly", eq, n, filters)
 
 
 def invert(f: Filter) -> Filter:
@@ -1430,7 +1467,11 @@ def invert(f: Filter) -> Filter:
 
 def if_(cond: Filter, then_f: Filter, else_f: Filter | None = None) -> Filter:
     ef = else_f or none_filter
-    return Filter(lambda e: then_f(e) if cond(e) else ef(e), name="if_(...)")
+    async def check(e: Obj) -> bool:
+        return await (then_f if await cond.matches(e) else ef).matches(e)
+
+    return Filter(lambda e: then_f(e) if cond(e) else ef(e), name="if_(...)",
+                  _async_fn=_async_if(check, cond, then_f, ef))
 
 def unless(filter_a: Filter, filter_b: Filter) -> Filter:
     return if_(~filter_b, filter_a)

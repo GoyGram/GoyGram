@@ -212,6 +212,24 @@ class account_sentEmailCode(TypedDict, total=False):
     length: int
 
 
+class account_simBindChallenge(TypedDict, total=False):
+    _: Literal["account.simBindChallenge"]
+    token: str
+    expires: int
+    numbers: list[str]
+
+
+class account_simBindState(TypedDict, total=False):
+    _: Literal["account.simBindState"]
+    flags: int
+    bound: bool
+    primary: bool
+    weak: bool
+    required: bool
+    restricted: bool
+    until_date: int
+
+
 class account_takeout(TypedDict, total=False):
     _: Literal["account.takeout"]
     id: int
@@ -565,6 +583,7 @@ class authorization(TypedDict, total=False):
     encrypted_requests_disabled: bool
     call_requests_disabled: bool
     unconfirmed: bool
+    sim_bind_primary: bool
     hash: int
     device_model: str
     platform: str
@@ -908,6 +927,22 @@ class botInlineMessageText(TypedDict, total=False):
     reply_markup: Any
 
 
+class botInlineMessageWidget(TypedDict, total=False):
+    _: Literal["botInlineMessageWidget"]
+    flags: int
+    invert_media: bool
+    width: int
+    height: int
+    payload: bytes | str
+    public_data: str
+    public_data_hash: int
+    chat_data: str
+    reply_markup: Any
+    widget_id: int
+    message: str
+    entities: list[Any]
+
+
 class botInlineResult(TypedDict, total=False):
     _: Literal["botInlineResult"]
     flags: int
@@ -939,6 +974,17 @@ class botPreviewMedia(TypedDict, total=False):
     _: Literal["botPreviewMedia"]
     date: int
     media: Any
+
+
+class botProfileWidget(TypedDict, total=False):
+    _: Literal["botProfileWidget"]
+    flags: int
+    can_query: bool
+    background_query: bool
+    payload: bytes | str
+    public_data: str
+    public_data_hash: int
+    chat_data: str
 
 
 class botVerification(TypedDict, total=False):
@@ -1179,6 +1225,8 @@ class channel(TypedDict, total=False):
     broadcast_messages_allowed: bool
     monoforum: bool
     forum_tabs: bool
+    in_news: bool
+    forum_sidebar: bool
     id: int
     access_hash: int
     title: str
@@ -1201,6 +1249,7 @@ class channel(TypedDict, total=False):
     send_paid_messages_stars: int
     linked_monoforum_id: int
     linked_community_id: int
+    pinned_msg_id: int
 
 
 class channelAdminLogEvent(TypedDict, total=False):
@@ -1608,6 +1657,7 @@ class channelFull(TypedDict, total=False):
     send_paid_messages_stars: int
     main_tab: Any
     guard_bot_id: int
+    share_theme: Any
 
 
 class channelLocation(TypedDict, total=False):
@@ -2154,6 +2204,7 @@ class communityFull(TypedDict, total=False):
     about: str
     chat_photo: Any
     linked_peers: list[Any]
+    notify_settings: Any
     admins_count: int
     kicked_count: int
     peer_link_requests_pending: int
@@ -2184,6 +2235,7 @@ class config(TypedDict, total=False):
     revoke_pm_inbox: bool
     blocked_mode: bool
     force_try_ipv6: bool
+    fpnv_allowed: bool
     date: int
     expires: int
     test_mode: bool
@@ -2431,6 +2483,7 @@ class dialog(TypedDict, total=False):
     pinned: bool
     unread_mark: bool
     view_forum_as_messages: bool
+    spam: bool
     peer: Any
     top_message: int
     read_inbox_max_id: int
@@ -2630,12 +2683,14 @@ class draftMessage(TypedDict, total=False):
     effect: int
     suggested_post: Any
     rich_message: Any
+    ai_style: Any
 
 
 class draftMessageEmpty(TypedDict, total=False):
     _: Literal["draftMessageEmpty"]
     flags: int
     date: int
+    ai_style: Any
 
 
 class emailVerificationApple(TypedDict, total=False):
@@ -2886,6 +2941,14 @@ class exportedMessageLink(TypedDict, total=False):
     html: str
 
 
+class exportedNoPaidMessagesToken(TypedDict, total=False):
+    _: Literal["exportedNoPaidMessagesToken"]
+    flags: int
+    token: str
+    url: str
+    expires: int
+
+
 class exportedStoryLink(TypedDict, total=False):
     _: Literal["exportedStoryLink"]
     link: str
@@ -2898,6 +2961,105 @@ class factCheck(TypedDict, total=False):
     country: str
     text: Any
     hash: int
+
+
+class feed_feedMessages(TypedDict, total=False):
+    _: Literal["feed.feedMessages"]
+    flags: int
+    settings: Any
+    max_position: Any
+    min_position: Any
+    read_max_position: Any
+    messages: list[Any]
+    chats: list[Any]
+    users: list[Any]
+
+
+class feed_feedMessagesNotModified(TypedDict, total=False):
+    _: Literal["feed.feedMessagesNotModified"]
+    settings: Any
+
+
+class feed_forYouFeed(TypedDict, total=False):
+    _: Literal["feed.forYouFeed"]
+    flags: int
+    items: list[Any]
+    chats: list[Any]
+    users: list[Any]
+    recommendation_id: int
+
+
+class feed_hiddenChannel(TypedDict, total=False):
+    _: Literal["feed.hiddenChannel"]
+    peer: Any
+    hidden_at: int
+
+
+class feed_hiddenChannels(TypedDict, total=False):
+    _: Literal["feed.hiddenChannels"]
+    count: int
+    items: list[Any]
+    chats: list[Any]
+    users: list[Any]
+    next_offset: str
+
+
+class feed_interestCategories(TypedDict, total=False):
+    _: Literal["feed.interestCategories"]
+    categories: list[Any]
+    selected: list[int]
+
+
+class feed_interestCategoriesNotModified(TypedDict, total=False):
+    _: Literal["feed.interestCategoriesNotModified"]
+
+
+class feed_interestCategory(TypedDict, total=False):
+    _: Literal["feed.interestCategory"]
+    flags: int
+    id: int
+    title: str
+    emoji: str
+    emoji_document_id: int
+
+
+class feedItemInterestCategories(TypedDict, total=False):
+    _: Literal["feedItemInterestCategories"]
+
+
+class feedItemMessage(TypedDict, total=False):
+    _: Literal["feedItemMessage"]
+    message: Any
+
+
+class feedItemMessageGroup(TypedDict, total=False):
+    _: Literal["feedItemMessageGroup"]
+    messages: list[Any]
+
+
+class feedPosition(TypedDict, total=False):
+    _: Literal["feedPosition"]
+    date: int
+    peer: Any
+    id: int
+
+
+class feedSettings(TypedDict, total=False):
+    _: Literal["feedSettings"]
+    flags: int
+    exclude_archive: bool
+    open_added: bool
+    expanded_view: bool
+    filter_ids: list[int]
+    for_you_translate_to_lang: str
+    for_you_do_not_translate_langs: list[str]
+
+
+class feedSourcesSettings(TypedDict, total=False):
+    _: Literal["feedSourcesSettings"]
+    flags: int
+    exclude_archive: bool
+    filter_ids: list[int]
 
 
 class fileHash(TypedDict, total=False):
@@ -3462,6 +3624,15 @@ class inlineQueryPeerTypeSameBotPM(TypedDict, total=False):
     _: Literal["inlineQueryPeerTypeSameBotPM"]
 
 
+class inputAiComposeStyle(TypedDict, total=False):
+    _: Literal["inputAiComposeStyle"]
+    flags: int
+    emojify: bool
+    proofread: bool
+    tone: Any
+    to_lang: str
+
+
 class inputAiComposeToneDefault(TypedDict, total=False):
     _: Literal["inputAiComposeToneDefault"]
     tone: str
@@ -3606,6 +3777,33 @@ class inputBotInlineMessageText(TypedDict, total=False):
     message: str
     entities: list[Any]
     reply_markup: Any
+
+
+class inputBotInlineMessageWidget(TypedDict, total=False):
+    _: Literal["inputBotInlineMessageWidget"]
+    flags: int
+    allow_queries: bool
+    shared_widget: bool
+    invert_media: bool
+    width: int
+    height: int
+    html: str
+    public_data: str
+    chat_data: str
+    reply_markup: Any
+    message: str
+    entities: list[Any]
+
+
+class inputBotInlineMessageWidgetId(TypedDict, total=False):
+    _: Literal["inputBotInlineMessageWidgetId"]
+    flags: int
+    invert_media: bool
+    widget_id: int
+    chat_data: str
+    reply_markup: Any
+    message: str
+    entities: list[Any]
 
 
 class inputBotInlineResult(TypedDict, total=False):
@@ -3870,6 +4068,33 @@ class inputEncryptedFileUploaded(TypedDict, total=False):
     parts: int
     md5_checksum: str
     key_fingerprint: int
+
+
+class inputFeedEvent(TypedDict, total=False):
+    _: Literal["inputFeedEvent"]
+    peer: Any
+    msg_id: int
+    action: str
+    surface: str
+    flags: int
+    recommendation_id: int
+    recommendation_rank: int
+    recommendation_role: str
+    kind: str
+    duration_ms: int
+    event_time: int
+    random_id: int
+
+
+class inputFeedPost(TypedDict, total=False):
+    _: Literal["inputFeedPost"]
+    peer: Any
+    msg_id: int
+
+
+class inputFeedPostText(TypedDict, total=False):
+    _: Literal["inputFeedPostText"]
+    text: Any
 
 
 class inputFile(TypedDict, total=False):
@@ -4258,6 +4483,25 @@ class inputMediaWebPage(TypedDict, total=False):
     url: str
 
 
+class inputMediaWidget(TypedDict, total=False):
+    _: Literal["inputMediaWidget"]
+    flags: int
+    allow_queries: bool
+    shared_widget: bool
+    width: int
+    height: int
+    html: str
+    public_data: str
+    chat_data: str
+
+
+class inputMediaWidgetId(TypedDict, total=False):
+    _: Literal["inputMediaWidgetId"]
+    flags: int
+    widget_id: int
+    chat_data: str
+
+
 class inputMessageCallbackQuery(TypedDict, total=False):
     _: Literal["inputMessageCallbackQuery"]
     id: int
@@ -4288,6 +4532,12 @@ class inputMessageReadMetric(TypedDict, total=False):
     active_time_in_view_ms: int
     height_to_viewport_ratio_permille: int
     seen_range_ratio_permille: int
+    flags: int
+    recommendation_id: int
+    recommendation_rank: int
+    recommendation_role: str
+    surface: str
+    event_time: int
 
 
 class inputMessageReplyTo(TypedDict, total=False):
@@ -4701,6 +4951,7 @@ class inputReplyToMessage(TypedDict, total=False):
     monoforum_peer_id: Any
     todo_item_id: int
     poll_option: bytes | str
+    quote_rich: list[Any]
 
 
 class inputReplyToMonoForum(TypedDict, total=False):
@@ -4852,6 +5103,54 @@ class inputSendMessageRichMessageDraftAction(TypedDict, total=False):
     keep_on_stop: bool
     random_id: int
     rich_message: Any
+
+
+class inputShareThemeGift(TypedDict, total=False):
+    _: Literal["inputShareThemeGift"]
+    stargift: Any
+
+
+class inputSimBindDiagnosticEvent(TypedDict, total=False):
+    _: Literal["inputSimBindDiagnosticEvent"]
+    flags: int
+    sim_present: bool
+    sim_changed: bool
+    event_id: str
+    correlation_id: str
+    trigger: str
+    network: str
+    client_date: int
+    subscriptions: list[Any]
+    active_subscription_count: int
+    background_seconds: int
+    check_duration_ms: int
+    reason: str
+    ui_event: str
+    local_bound_subscription_id: int
+    code_entry: str
+    retriever_result: str
+    retriever_error: str
+    cached_state_age_seconds: int
+    last_server_outcome: str
+    sim: Any
+
+
+class inputSimBindDiagnosticSubscription(TypedDict, total=False):
+    _: Literal["inputSimBindDiagnosticSubscription"]
+    flags: int
+    subscription_id: int
+    slot_index: int
+    sim_state: int
+    home_mcc_mnc: str
+
+
+class inputSimInfo(TypedDict, total=False):
+    _: Literal["inputSimInfo"]
+    flags: int
+    ambiguous: bool
+    subscription_id: int
+    carrier: str
+    ios_token: str
 
 
 class inputSingleMedia(TypedDict, total=False):
@@ -5111,6 +5410,12 @@ class inputWallPaperNoFile(TypedDict, total=False):
 class inputWallPaperSlug(TypedDict, total=False):
     _: Literal["inputWallPaperSlug"]
     slug: str
+
+
+class inputWalletCardSticker(TypedDict, total=False):
+    _: Literal["inputWalletCardSticker"]
+    coordinates: Any
+    nft_address: str
 
 
 class inputWalletImported(TypedDict, total=False):
@@ -5474,6 +5779,11 @@ class messageActionBotAllowed(TypedDict, total=False):
     app: Any
 
 
+class messageActionBotInvite(TypedDict, total=False):
+    _: Literal["messageActionBotInvite"]
+    inviter_id: int
+
+
 class messageActionChangeCommunity(TypedDict, total=False):
     _: Literal["messageActionChangeCommunity"]
     flags: int
@@ -5651,6 +5961,7 @@ class messageActionGramTransfer(TypedDict, total=False):
     peer_address: str
     transaction_id: str
     comment: str
+    onramp_provider_name: str
 
 
 class messageActionGroupCall(TypedDict, total=False):
@@ -5698,6 +6009,10 @@ class messageActionNoForwardsToggle(TypedDict, total=False):
     _: Literal["messageActionNoForwardsToggle"]
     prev_value: bool
     new_value: bool
+
+
+class messageActionNoPaidMessagesTokenUsed(TypedDict, total=False):
+    _: Literal["messageActionNoPaidMessagesTokenUsed"]
 
 
 class messageActionPaidMessagesPrice(TypedDict, total=False):
@@ -5852,6 +6167,26 @@ class messageActionStarGift(TypedDict, total=False):
     gift_msg_id: int
     to_id: Any
     gift_num: int
+
+
+class messageActionStarGiftOnchainOffer(TypedDict, total=False):
+    _: Literal["messageActionStarGiftOnchainOffer"]
+    flags: int
+    accepted: bool
+    declined: bool
+    cancelled: bool
+    expired: bool
+    settled: bool
+    buyer: bool
+    cancelling: bool
+    offer_id: int
+    gift: Any
+    amount: int
+    fee_bps: int
+    expires_at: int
+    offer_address: str
+    buyer_refund: int
+    fine: int
 
 
 class messageActionStarGiftPurchaseOffer(TypedDict, total=False):
@@ -6357,6 +6692,21 @@ class messageMediaWebPage(TypedDict, total=False):
     webpage: Any
 
 
+class messageMediaWidget(TypedDict, total=False):
+    _: Literal["messageMediaWidget"]
+    flags: int
+    is_copy: bool
+    can_query: bool
+    background_query: bool
+    width: int
+    height: int
+    payload: bytes | str
+    public_data: str
+    public_data_hash: int
+    chat_data: str
+    widget_id: int
+
+
 class messagePeerReaction(TypedDict, total=False):
     _: Literal["messagePeerReaction"]
     flags: int
@@ -6444,6 +6794,7 @@ class messageReplyHeader(TypedDict, total=False):
     quote_offset: int
     todo_item_id: int
     poll_option: bytes | str
+    quote_rich: list[Any]
 
 
 class messageReplyStoryHeader(TypedDict, total=False):
@@ -6584,6 +6935,12 @@ class messages_botResults(TypedDict, total=False):
     users: list[Any]
 
 
+class messages_botWidgetQueryAnswer(TypedDict, total=False):
+    _: Literal["messages.botWidgetQueryAnswer"]
+    flags: int
+    result: str
+
+
 class messages_channelMessages(TypedDict, total=False):
     _: Literal["messages.channelMessages"]
     flags: int
@@ -6679,6 +7036,8 @@ class messages_dialogFilters(TypedDict, total=False):
 
 class messages_dialogs(TypedDict, total=False):
     _: Literal["messages.dialogs"]
+    flags: int
+    topics: list[Any]
     dialogs: list[Any]
     messages: list[Any]
     chats: list[Any]
@@ -6692,7 +7051,9 @@ class messages_dialogsNotModified(TypedDict, total=False):
 
 class messages_dialogsSlice(TypedDict, total=False):
     _: Literal["messages.dialogsSlice"]
+    flags: int
     count: int
+    topics: list[Any]
     dialogs: list[Any]
     messages: list[Any]
     chats: list[Any]
@@ -6792,6 +7153,7 @@ class messages_forumTopics(TypedDict, total=False):
     _: Literal["messages.forumTopics"]
     flags: int
     order_by_create_date: bool
+    top_icons: list[int]
     count: int
     topics: list[Any]
     messages: list[Any]
@@ -6914,6 +7276,8 @@ class messages_myStickers(TypedDict, total=False):
 
 class messages_peerDialogs(TypedDict, total=False):
     _: Literal["messages.peerDialogs"]
+    flags: int
+    topics: list[Any]
     dialogs: list[Any]
     messages: list[Any]
     chats: list[Any]
@@ -7058,6 +7422,7 @@ class messages_sponsoredMessages(TypedDict, total=False):
     posts_between: int
     start_delay: int
     between_delay: int
+    first_after_posts: int
     messages: list[Any]
     chats: list[Any]
     users: list[Any]
@@ -7140,6 +7505,18 @@ class messages_webPagePreview(TypedDict, total=False):
     media: Any
     chats: list[Any]
     users: list[Any]
+
+
+class messages_widgetPublicData(TypedDict, total=False):
+    _: Literal["messages.widgetPublicData"]
+    hash: int
+    data: str
+    period: int
+
+
+class messages_widgetPublicDataNotModified(TypedDict, total=False):
+    _: Literal["messages.widgetPublicDataNotModified"]
+    period: int
 
 
 class missingInvitee(TypedDict, total=False):
@@ -7431,6 +7808,8 @@ class pageBlockBlockquote(TypedDict, total=False):
 
 class pageBlockBlockquoteBlocks(TypedDict, total=False):
     _: Literal["pageBlockBlockquoteBlocks"]
+    flags: int
+    collapsed: bool
     blocks: list[Any]
     caption: Any
 
@@ -8023,6 +8402,60 @@ class payments_starGiftCollectionsNotModified(TypedDict, total=False):
     _: Literal["payments.starGiftCollectionsNotModified"]
 
 
+class payments_starGiftDepositPayload(TypedDict, total=False):
+    _: Literal["payments.starGiftDepositPayload"]
+    nft_address: str
+    payload: bytes | str
+    amount: int
+
+
+class payments_starGiftOnchainFixedSalePayload(TypedDict, total=False):
+    _: Literal["payments.starGiftOnchainFixedSalePayload"]
+    flags: int
+    sale_address: str
+    messages: list[Any]
+    gasless_messages: list[Any]
+
+
+class payments_starGiftOnchainOfferTx(TypedDict, total=False):
+    _: Literal["payments.starGiftOnchainOfferTx"]
+    flags: int
+    offer_id: int
+    offer_address: str
+    expires_at: int
+    message: Any
+    gasless_message: Any
+    rent_budget: int
+    execution_allowance: int
+    forward_amount: int
+    fine: int
+
+
+class payments_starGiftOnchainOfferTxInitState(TypedDict, total=False):
+    _: Literal["payments.starGiftOnchainOfferTxInitState"]
+    code: bytes | str
+    data: bytes | str
+
+
+class payments_starGiftOnchainOfferTxMessage(TypedDict, total=False):
+    _: Literal["payments.starGiftOnchainOfferTxMessage"]
+    flags: int
+    destination: str
+    value: int
+    mode: int
+    body: bytes | str
+    init_state: Any
+
+
+class payments_starGiftOnchainSalePayload(TypedDict, total=False):
+    _: Literal["payments.starGiftOnchainSalePayload"]
+    flags: int
+    gasless_available: bool
+    nft_address: str
+    amount: int
+    payload: bytes | str
+
+
 class payments_starGiftUpgradeAttributes(TypedDict, total=False):
     _: Literal["payments.starGiftUpgradeAttributes"]
     attributes: list[Any]
@@ -8203,6 +8636,7 @@ class peerSettings(TypedDict, total=False):
     request_chat_broadcast: bool
     business_bot_paused: bool
     business_bot_can_reply: bool
+    spam: bool
     geo_distance: int
     request_chat_title: str
     request_chat_date: int
@@ -8213,6 +8647,8 @@ class peerSettings(TypedDict, total=False):
     phone_country: str
     name_change_date: int
     photo_change_date: int
+    bot_inviter_id: int
+    bot_owner_id: int
 
 
 class peerStories(TypedDict, total=False):
@@ -9515,6 +9951,42 @@ class server_DH_params_ok(TypedDict, total=False):
     encrypted_answer: str
 
 
+class shareThemeBackdropOption(TypedDict, total=False):
+    _: Literal["shareThemeBackdropOption"]
+    backdrop_id: int
+    name: str
+    center_color: int
+    edge_color: int
+    pattern_color: int
+    text_color: int
+
+
+class shareThemeBackdrops(TypedDict, total=False):
+    _: Literal["shareThemeBackdrops"]
+    hash: int
+    backdrops: list[Any]
+
+
+class shareThemeBackdropsNotModified(TypedDict, total=False):
+    _: Literal["shareThemeBackdropsNotModified"]
+
+
+class shareThemeDefault(TypedDict, total=False):
+    _: Literal["shareThemeDefault"]
+
+
+class shareThemeEmojiBackdrop(TypedDict, total=False):
+    _: Literal["shareThemeEmojiBackdrop"]
+    flags: int
+    backdrop_id: int
+    emojis: list[Any]
+
+
+class shareThemeGift(TypedDict, total=False):
+    _: Literal["shareThemeGift"]
+    stargift: Any
+
+
 class shippingOption(TypedDict, total=False):
     _: Literal["shippingOption"]
     id: str
@@ -9597,6 +10069,7 @@ class starGift(TypedDict, total=False):
     limited_per_user: bool
     peer_color_available: bool
     auction: bool
+    new: bool
     id: int
     sticker: Any
     stars: int
@@ -9799,6 +10272,11 @@ class starGiftUnique(TypedDict, total=False):
     theme_available: bool
     burned: bool
     crafted: bool
+    onchain_sale: bool
+    fixed_sale: bool
+    my_sale: bool
+    offer_min_amount: int
+    fee_bps: int
     id: int
     gift_id: int
     title: str
@@ -10810,6 +11288,13 @@ class topPeerCategoryPhoneCalls(TypedDict, total=False):
     _: Literal["topPeerCategoryPhoneCalls"]
 
 
+class transcriptionModel(TypedDict, total=False):
+    _: Literal["transcriptionModel"]
+    document: Any
+    languages: list[str]
+    version: int
+
+
 class true(TypedDict, total=False):
     _: Literal["true"]
 
@@ -10964,6 +11449,29 @@ class updateBotPrecheckoutQuery(TypedDict, total=False):
     total_amount: int
 
 
+class updateBotProfileWidget(TypedDict, total=False):
+    _: Literal["updateBotProfileWidget"]
+    flags: int
+    bot_id: int
+    widget: Any
+
+
+class updateBotProfileWidgetData(TypedDict, total=False):
+    _: Literal["updateBotProfileWidgetData"]
+    bot_id: int
+    chat_data: str
+
+
+class updateBotProfileWidgetQuery(TypedDict, total=False):
+    _: Literal["updateBotProfileWidgetQuery"]
+    flags: int
+    query_id: int
+    query_type: Any
+    user_id: int
+    data: bytes | str
+    wallet_card: Any
+
+
 class updateBotPurchasedPaidMedia(TypedDict, total=False):
     _: Literal["updateBotPurchasedPaidMedia"]
     user_id: int
@@ -11008,6 +11516,32 @@ class updateBotWebhookJSONQuery(TypedDict, total=False):
     query_id: int
     data: Any
     timeout: int
+
+
+class updateBotWidgetCopyQuery(TypedDict, total=False):
+    _: Literal["updateBotWidgetCopyQuery"]
+    flags: int
+    query_id: int
+    query_type: Any
+    user_id: int
+    data: bytes | str
+    widget_id: int
+    wallet_card: Any
+
+
+class updateBotWidgetQuery(TypedDict, total=False):
+    _: Literal["updateBotWidgetQuery"]
+    flags: int
+    query_id: int
+    query_type: Any
+    user_id: int
+    peer: Any
+    msg_id: int
+    chat_instance: int
+    chat_type: str
+    data: bytes | str
+    widget_id: int
+    wallet_card: Any
 
 
 class updateBusinessBotCallbackQuery(TypedDict, total=False):
@@ -11075,6 +11609,8 @@ class updateChannelTooLong(TypedDict, total=False):
     flags: int
     channel_id: int
     pts: int
+    last_msg_id: int
+    last_msg_date: int
 
 
 class updateChannelUserTyping(TypedDict, total=False):
@@ -11281,6 +11817,17 @@ class updateEditEphemeralMessage(TypedDict, total=False):
     message: Any
 
 
+class updateEditForumTopic(TypedDict, total=False):
+    _: Literal["updateEditForumTopic"]
+    flags: int
+    peer: Any
+    topic_id: int
+    title: str
+    icon_emoji_id: int
+    closed: bool
+    hidden: bool
+
+
 class updateEditMessage(TypedDict, total=False):
     _: Literal["updateEditMessage"]
     message: Any
@@ -11332,6 +11879,11 @@ class updateFolderPeers(TypedDict, total=False):
     folder_peers: list[Any]
     pts: int
     pts_count: int
+
+
+class updateForYouSettings(TypedDict, total=False):
+    _: Literal["updateForYouSettings"]
+    settings: Any
 
 
 class updateGeoLiveViewed(TypedDict, total=False):
@@ -11392,6 +11944,20 @@ class updateInlineBotCallbackQuery(TypedDict, total=False):
     chat_instance: int
     data: bytes | str
     game_short_name: str
+
+
+class updateInlineBotWidgetQuery(TypedDict, total=False):
+    _: Literal["updateInlineBotWidgetQuery"]
+    flags: int
+    query_id: int
+    query_type: Any
+    user_id: int
+    inline_message_id: Any
+    chat_instance: int
+    chat_type: str
+    data: bytes | str
+    widget_id: int
+    wallet_card: Any
 
 
 class updateJoinChatWebViewDecision(TypedDict, total=False):
@@ -11463,6 +12029,18 @@ class updateMessageReactions(TypedDict, total=False):
     top_msg_id: int
     saved_peer_id: Any
     reactions: Any
+
+
+class updateMessageWidgetData(TypedDict, total=False):
+    _: Literal["updateMessageWidgetData"]
+    flags: int
+    peer: Any
+    msg_id: int
+    public_data: str
+    public_data_hash: int
+    chat_data: str
+    pts: int
+    pts_count: int
 
 
 class updateMonoForumNoPaidException(TypedDict, total=False):
@@ -11720,6 +12298,15 @@ class updateReadFeaturedStickers(TypedDict, total=False):
     _: Literal["updateReadFeaturedStickers"]
 
 
+class updateReadFeed(TypedDict, total=False):
+    _: Literal["updateReadFeed"]
+    flags: int
+    filter_id: int
+    max_position: Any
+    unread_count: int
+    unread_muted_count: int
+
+
 class updateReadHistoryInbox(TypedDict, total=False):
     _: Literal["updateReadHistoryInbox"]
     flags: int
@@ -11892,6 +12479,11 @@ class updateShortSentMessage(TypedDict, total=False):
     ttl_period: int
 
 
+class updateSimBindState(TypedDict, total=False):
+    _: Literal["updateSimBindState"]
+    state: Any
+
+
 class updateSmsJob(TypedDict, total=False):
     _: Literal["updateSmsJob"]
     job_id: str
@@ -11967,6 +12559,14 @@ class updateTranscribedAudio(TypedDict, total=False):
     pending: bool
     peer: Any
     msg_id: int
+    transcription_id: int
+    text: str
+
+
+class updateTranscribedAudioFile(TypedDict, total=False):
+    _: Literal["updateTranscribedAudioFile"]
+    flags: int
+    pending: bool
     transcription_id: int
     text: str
 
@@ -12077,6 +12677,7 @@ class updates_channelDifference(TypedDict, total=False):
     final: bool
     pts: int
     timeout: int
+    topics: list[Any]
     new_messages: list[Any]
     other_updates: list[Any]
     chats: list[Any]
@@ -12096,6 +12697,7 @@ class updates_channelDifferenceTooLong(TypedDict, total=False):
     flags: int
     final: bool
     timeout: int
+    topics: list[Any]
     dialog: Any
     messages: list[Any]
     chats: list[Any]
@@ -12104,6 +12706,8 @@ class updates_channelDifferenceTooLong(TypedDict, total=False):
 
 class updates_difference(TypedDict, total=False):
     _: Literal["updates.difference"]
+    flags: int
+    topics: list[Any]
     new_messages: list[Any]
     new_encrypted_messages: list[Any]
     other_updates: list[Any]
@@ -12120,6 +12724,8 @@ class updates_differenceEmpty(TypedDict, total=False):
 
 class updates_differenceSlice(TypedDict, total=False):
     _: Literal["updates.differenceSlice"]
+    flags: int
+    topics: list[Any]
     new_messages: list[Any]
     new_encrypted_messages: list[Any]
     other_updates: list[Any]
@@ -12256,6 +12862,7 @@ class user(TypedDict, total=False):
     bot_can_manage_bots: bool
     bot_guestchat: bool
     bot_guard: bool
+    bot_forum_sidebar: bool
     id: int
     access_hash: int
     first_name: str
@@ -12346,6 +12953,9 @@ class userFull(TypedDict, total=False):
     saved_music: Any
     note: Any
     bot_manager_id: int
+    wallet_card: Any
+    share_theme: Any
+    bot_profile_widget: Any
 
 
 class userProfilePhoto(TypedDict, total=False):
@@ -12392,6 +13002,15 @@ class userStatusRecently(TypedDict, total=False):
     _: Literal["userStatusRecently"]
     flags: int
     by_me: bool
+
+
+class userWallet(TypedDict, total=False):
+    _: Literal["userWallet"]
+    flags: int
+    address: str
+    balance: int
+    public_key: bytes | str
+    state_init: bytes | str
 
 
 class username(TypedDict, total=False):
@@ -12460,6 +13079,12 @@ class videoSizeStickerMarkup(TypedDict, total=False):
     background_colors: list[int]
 
 
+class voipModel(TypedDict, total=False):
+    _: Literal["voipModel"]
+    document: Any
+    version: int
+
+
 class wallPaper(TypedDict, total=False):
     _: Literal["wallPaper"]
     id: int
@@ -12495,6 +13120,21 @@ class wallPaperSettings(TypedDict, total=False):
     intensity: int
     rotation: int
     emoticon: str
+
+
+class wallet_card(TypedDict, total=False):
+    _: Literal["wallet.card"]
+    flags: int
+    stickers: list[Any]
+    bg_nft_item: Any
+    address: str
+    balance: int
+
+
+class wallet_cardSticker(TypedDict, total=False):
+    _: Literal["wallet.cardSticker"]
+    coordinates: Any
+    nft: Any
 
 
 class wallet_encryptedSecretPhrasePart(TypedDict, total=False):
@@ -12536,6 +13176,7 @@ class wallet_nftItem(TypedDict, total=False):
     lottie: Any
     attributes: list[Any]
     extra: Any
+    gift: Any
 
 
 class wallet_nftItems(TypedDict, total=False):
@@ -12591,10 +13232,105 @@ class wallet_userAddresses(TypedDict, total=False):
     users: list[Any]
 
 
+class walletOnchainGiftActionBuy(TypedDict, total=False):
+    _: Literal["walletOnchainGiftActionBuy"]
+
+
+class walletOnchainGiftActionChangePrice(TypedDict, total=False):
+    _: Literal["walletOnchainGiftActionChangePrice"]
+    flags: int
+    old_price: int
+    new_price: int
+
+
+class walletOnchainGiftActionDelist(TypedDict, total=False):
+    _: Literal["walletOnchainGiftActionDelist"]
+
+
+class walletOnchainGiftActionOfferAccept(TypedDict, total=False):
+    _: Literal["walletOnchainGiftActionOfferAccept"]
+    flags: int
+    buyer: bool
+    offer_address: str
+    counterparty_address: str
+    price: int
+    service_fee: int
+
+
+class walletOnchainGiftActionOfferCancel(TypedDict, total=False):
+    _: Literal["walletOnchainGiftActionOfferCancel"]
+    flags: int
+    offer_address: str
+    counterparty_address: str
+    price: int
+    refund_amount: int
+    fine: int
+
+
+class walletOnchainGiftActionOfferCreate(TypedDict, total=False):
+    _: Literal["walletOnchainGiftActionOfferCreate"]
+    flags: int
+    offer_address: str
+    counterparty_address: str
+    price: int
+    amount: int
+    service_fee: int
+    expires_at: int
+
+
+class walletOnchainGiftActionOfferDecline(TypedDict, total=False):
+    _: Literal["walletOnchainGiftActionOfferDecline"]
+    flags: int
+    offer_address: str
+    counterparty_address: str
+    price: int
+    refund_amount: int
+
+
+class walletOnchainGiftActionOfferExpire(TypedDict, total=False):
+    _: Literal["walletOnchainGiftActionOfferExpire"]
+    flags: int
+    offer_address: str
+    counterparty_address: str
+    price: int
+    refund_amount: int
+
+
 class walletOwnershipProof(TypedDict, total=False):
     _: Literal["walletOwnershipProof"]
     timestamp: int
     signature: bytes | str
+
+
+class walletStakingActionDeposit(TypedDict, total=False):
+    _: Literal["walletStakingActionDeposit"]
+
+
+class walletStakingActionWithdraw(TypedDict, total=False):
+    _: Literal["walletStakingActionWithdraw"]
+
+
+class walletStakingActionWithdrawPending(TypedDict, total=False):
+    _: Literal["walletStakingActionWithdrawPending"]
+
+
+class walletStakingInfo(TypedDict, total=False):
+    _: Literal["walletStakingInfo"]
+    flags: int
+    halted: bool
+    deposits_closed: bool
+    apr: float
+    staked: int
+    available: int
+    pending_ton: int
+    round_closes_at: int
+
+
+class walletStakingPrepared(TypedDict, total=False):
+    _: Literal["walletStakingPrepared"]
+    destination: str
+    value: int
+    body: bytes | str
 
 
 class walletState(TypedDict, total=False):
@@ -12622,6 +13358,7 @@ class walletTransaction(TypedDict, total=False):
     failed: bool
     key_change: bool
     comment_encrypted: bool
+    suspected_spam: bool
     id: str
     amount: int
     fee: int
@@ -12639,12 +13376,36 @@ class walletTransactionPeerAddress(TypedDict, total=False):
     domain: str
 
 
+class walletTransactionPeerChannel(TypedDict, total=False):
+    _: Literal["walletTransactionPeerChannel"]
+    flags: int
+    channel_id: int
+    address: str
+    domain: str
+
+
+class walletTransactionPeerOnchainGift(TypedDict, total=False):
+    _: Literal["walletTransactionPeerOnchainGift"]
+    action: Any
+
+
 class walletTransactionPeerOnramp(TypedDict, total=False):
     _: Literal["walletTransactionPeerOnramp"]
     flags: int
     address: str
     domain: str
     provider_name: str
+
+
+class walletTransactionPeerStaking(TypedDict, total=False):
+    _: Literal["walletTransactionPeerStaking"]
+    action: Any
+
+
+class walletTransactionPeerTelegramGift(TypedDict, total=False):
+    _: Literal["walletTransactionPeerTelegramGift"]
+    flags: int
+    own_profile: bool
 
 
 class walletTransactionPeerUnsupported(TypedDict, total=False):
@@ -12812,6 +13573,24 @@ class webViewResultUrl(TypedDict, total=False):
     url: str
 
 
+class widgetQueryTypeData(TypedDict, total=False):
+    _: Literal["widgetQueryTypeData"]
+    flags: int
+    with_wallet: bool
+
+
+class widgetQueryTypeSentTransaction(TypedDict, total=False):
+    _: Literal["widgetQueryTypeSentTransaction"]
+    wallet: Any
+    msg_hash: str
+
+
+class widgetQueryTypeSignData(TypedDict, total=False):
+    _: Literal["widgetQueryTypeSignData"]
+    wallet: Any
+    sign_data: Any
+
+
 class account_acceptAuthorization(TypedDict, total=False):
     bot_id: int
     scope: str
@@ -12894,6 +13673,25 @@ class account_confirmPhone(TypedDict, total=False):
 account_confirm_phone = account_confirmPhone
 mt_account_confirmPhone = account_confirmPhone
 mt_account_confirm_phone = account_confirmPhone
+
+class account_confirmSimBind(TypedDict, total=False):
+    flags: int
+    phone_code_hash: str
+    phone_code: str
+    sim: Any
+
+
+account_confirm_sim_bind = account_confirmSimBind
+mt_account_confirmSimBind = account_confirmSimBind
+mt_account_confirm_sim_bind = account_confirmSimBind
+
+class account_confirmSimBindOutbound(TypedDict, total=False):
+    token: str
+
+
+account_confirm_sim_bind_outbound = account_confirmSimBindOutbound
+mt_account_confirmSimBindOutbound = account_confirmSimBindOutbound
+mt_account_confirm_sim_bind_outbound = account_confirmSimBindOutbound
 
 class account_createBusinessChatLink(TypedDict, total=False):
     link: Any
@@ -13270,6 +14068,14 @@ account_get_secure_value = account_getSecureValue
 mt_account_getSecureValue = account_getSecureValue
 mt_account_get_secure_value = account_getSecureValue
 
+class account_getSimBindState(TypedDict, total=False):
+    pass
+
+
+account_get_sim_bind_state = account_getSimBindState
+mt_account_getSimBindState = account_getSimBindState
+mt_account_get_sim_bind_state = account_getSimBindState
+
 class account_getTheme(TypedDict, total=False):
     format: str
     theme: Any
@@ -13441,6 +14247,41 @@ class account_reportProfilePhoto(TypedDict, total=False):
 account_report_profile_photo = account_reportProfilePhoto
 mt_account_reportProfilePhoto = account_reportProfilePhoto
 mt_account_report_profile_photo = account_reportProfilePhoto
+
+class account_reportSimBindDiagnostics(TypedDict, total=False):
+    events: list[Any]
+
+
+account_report_sim_bind_diagnostics = account_reportSimBindDiagnostics
+mt_account_reportSimBindDiagnostics = account_reportSimBindDiagnostics
+mt_account_report_sim_bind_diagnostics = account_reportSimBindDiagnostics
+
+class account_reportSimState(TypedDict, total=False):
+    flags: int
+    sim_present: bool
+    sim_changed: bool
+    sim: Any
+
+
+account_report_sim_state = account_reportSimState
+mt_account_reportSimState = account_reportSimState
+mt_account_report_sim_state = account_reportSimState
+
+class account_requestSimBind(TypedDict, total=False):
+    settings: Any
+
+
+account_request_sim_bind = account_requestSimBind
+mt_account_requestSimBind = account_requestSimBind
+mt_account_request_sim_bind = account_requestSimBind
+
+class account_requestSimBindOutbound(TypedDict, total=False):
+    pass
+
+
+account_request_sim_bind_outbound = account_requestSimBindOutbound
+mt_account_requestSimBindOutbound = account_requestSimBindOutbound
+mt_account_request_sim_bind_outbound = account_requestSimBindOutbound
 
 class account_resendPasswordEmail(TypedDict, total=False):
     pass
@@ -14016,6 +14857,16 @@ aicompose_save_tone = aicompose_saveTone
 mt_aicompose_saveTone = aicompose_saveTone
 mt_aicompose_save_tone = aicompose_saveTone
 
+class aicompose_setChatStyle(TypedDict, total=False):
+    flags: int
+    peer: Any
+    style: Any
+
+
+aicompose_set_chat_style = aicompose_setChatStyle
+mt_aicompose_setChatStyle = aicompose_setChatStyle
+mt_aicompose_set_chat_style = aicompose_setChatStyle
+
 class aicompose_updateTone(TypedDict, total=False):
     flags: int
     tone: Any
@@ -14426,6 +15277,25 @@ bots_edit_preview_media = bots_editPreviewMedia
 mt_bots_editPreviewMedia = bots_editPreviewMedia
 mt_bots_edit_preview_media = bots_editPreviewMedia
 
+class bots_editProfileWidgetChatData(TypedDict, total=False):
+    user_id: Any
+    chat_data: str
+
+
+bots_edit_profile_widget_chat_data = bots_editProfileWidgetChatData
+mt_bots_editProfileWidgetChatData = bots_editProfileWidgetChatData
+mt_bots_edit_profile_widget_chat_data = bots_editProfileWidgetChatData
+
+class bots_editProfileWidgetData(TypedDict, total=False):
+    flags: int
+    cache_time: int
+    public_data: str
+
+
+bots_edit_profile_widget_data = bots_editProfileWidgetData
+mt_bots_editProfileWidgetData = bots_editProfileWidgetData
+mt_bots_edit_profile_widget_data = bots_editProfileWidgetData
+
 class bots_exportBotToken(TypedDict, total=False):
     bot: Any
     revoke: bool
@@ -14511,6 +15381,25 @@ class bots_getPreviewMedias(TypedDict, total=False):
 bots_get_preview_medias = bots_getPreviewMedias
 mt_bots_getPreviewMedias = bots_getPreviewMedias
 mt_bots_get_preview_medias = bots_getPreviewMedias
+
+class bots_getProfileWidgetPublicData(TypedDict, total=False):
+    bot: Any
+    hash: int
+
+
+bots_get_profile_widget_public_data = bots_getProfileWidgetPublicData
+mt_bots_getProfileWidgetPublicData = bots_getProfileWidgetPublicData
+mt_bots_get_profile_widget_public_data = bots_getProfileWidgetPublicData
+
+class bots_getProfileWidgetQueryAnswer(TypedDict, total=False):
+    bot: Any
+    query_type: Any
+    data: bytes | str
+
+
+bots_get_profile_widget_query_answer = bots_getProfileWidgetQueryAnswer
+mt_bots_getProfileWidgetQueryAnswer = bots_getProfileWidgetQueryAnswer
+mt_bots_get_profile_widget_query_answer = bots_getProfileWidgetQueryAnswer
 
 class bots_getRequestedWebViewButton(TypedDict, total=False):
     bot: Any
@@ -14633,6 +15522,30 @@ class bots_setBotMenuButton(TypedDict, total=False):
 bots_set_bot_menu_button = bots_setBotMenuButton
 mt_bots_setBotMenuButton = bots_setBotMenuButton
 mt_bots_set_bot_menu_button = bots_setBotMenuButton
+
+class bots_setBotSettings(TypedDict, total=False):
+    flags: int
+    bot: Any
+    inline_mode: bool
+    inline_placeholder: str
+    inline_geo: bool
+    inline_feedback: int
+    nochats: bool
+    chat_history: bool
+    business: bool
+    can_manage_bots: bool
+    guestchat: bool
+    guard: bool
+    forum_view: bool
+    forum_can_manage_topics: bool
+    forum_sidebar: bool
+    bot_to_bot_communication_mode: bool
+    callback_mode: str
+
+
+bots_set_bot_settings = bots_setBotSettings
+mt_bots_setBotSettings = bots_setBotSettings
+mt_bots_set_bot_settings = bots_setBotSettings
 
 class bots_setCustomVerification(TypedDict, total=False):
     flags: int
@@ -14803,6 +15716,15 @@ class channels_editBanned(TypedDict, total=False):
 channels_edit_banned = channels_editBanned
 mt_channels_editBanned = channels_editBanned
 mt_channels_edit_banned = channels_editBanned
+
+class channels_editChannelNews(TypedDict, total=False):
+    channel: Any
+    news: bool
+
+
+channels_edit_channel_news = channels_editChannelNews
+mt_channels_editChannelNews = channels_editChannelNews
+mt_channels_edit_channel_news = channels_editChannelNews
 
 class channels_editLocation(TypedDict, total=False):
     channel: Any
@@ -14980,6 +15902,8 @@ mt_channels_inviteToChannel = channels_inviteToChannel
 mt_channels_invite_to_channel = channels_inviteToChannel
 
 class channels_joinChannel(TypedDict, total=False):
+    flags: int
+    for_news: bool
     channel: Any
 
 
@@ -15132,6 +16056,7 @@ class channels_toggleForum(TypedDict, total=False):
     channel: Any
     enabled: bool
     tabs: bool
+    sidebar: bool
 
 
 channels_toggle_forum = channels_toggleForum
@@ -15521,6 +16446,16 @@ contacts_export_contact_token = contacts_exportContactToken
 mt_contacts_exportContactToken = contacts_exportContactToken
 mt_contacts_export_contact_token = contacts_exportContactToken
 
+class contacts_exportNoPaidMessagesToken(TypedDict, total=False):
+    flags: int
+    revoke: bool
+    temporary: bool
+
+
+contacts_export_no_paid_messages_token = contacts_exportNoPaidMessagesToken
+mt_contacts_exportNoPaidMessagesToken = contacts_exportNoPaidMessagesToken
+mt_contacts_export_no_paid_messages_token = contacts_exportNoPaidMessagesToken
+
 class contacts_getBirthdays(TypedDict, total=False):
     pass
 
@@ -15627,6 +16562,15 @@ class contacts_importContacts(TypedDict, total=False):
 contacts_import_contacts = contacts_importContacts
 mt_contacts_importContacts = contacts_importContacts
 mt_contacts_import_contacts = contacts_importContacts
+
+class contacts_importNoPaidMessagesToken(TypedDict, total=False):
+    user_id: Any
+    token: str
+
+
+contacts_import_no_paid_messages_token = contacts_importNoPaidMessagesToken
+mt_contacts_importNoPaidMessagesToken = contacts_importNoPaidMessagesToken
+mt_contacts_import_no_paid_messages_token = contacts_importNoPaidMessagesToken
 
 class contacts_resetSaved(TypedDict, total=False):
     pass
@@ -15819,6 +16763,149 @@ class ephemeral_sendMessage(TypedDict, total=False):
 ephemeral_send_message = ephemeral_sendMessage
 mt_ephemeral_sendMessage = ephemeral_sendMessage
 mt_ephemeral_send_message = ephemeral_sendMessage
+
+class feed_dislikePost(TypedDict, total=False):
+    peer: Any
+    msg_id: int
+
+
+feed_dislike_post = feed_dislikePost
+mt_feed_dislikePost = feed_dislikePost
+mt_feed_dislike_post = feed_dislikePost
+
+class feed_getFeed(TypedDict, total=False):
+    flags: int
+    offset_to_max_read: bool
+    filter_id: int
+    settings: Any
+    offset_position: Any
+    add_offset: int
+    limit: int
+    max_position: Any
+    min_position: Any
+    hash: int
+
+
+feed_get_feed = feed_getFeed
+mt_feed_getFeed = feed_getFeed
+mt_feed_get_feed = feed_getFeed
+
+class feed_getForYou(TypedDict, total=False):
+    flags: int
+    refresh: bool
+    query: str
+    limit: int
+
+
+feed_get_for_you = feed_getForYou
+mt_feed_getForYou = feed_getForYou
+mt_feed_get_for_you = feed_getForYou
+
+class feed_getHiddenChannels(TypedDict, total=False):
+    flags: int
+    query: str
+    offset: str
+    limit: int
+
+
+feed_get_hidden_channels = feed_getHiddenChannels
+mt_feed_getHiddenChannels = feed_getHiddenChannels
+mt_feed_get_hidden_channels = feed_getHiddenChannels
+
+class feed_getInterestCategories(TypedDict, total=False):
+    hash: int
+
+
+feed_get_interest_categories = feed_getInterestCategories
+mt_feed_getInterestCategories = feed_getInterestCategories
+mt_feed_get_interest_categories = feed_getInterestCategories
+
+class feed_getSettings(TypedDict, total=False):
+    pass
+
+
+feed_get_settings = feed_getSettings
+mt_feed_getSettings = feed_getSettings
+mt_feed_get_settings = feed_getSettings
+
+class feed_getSponsoredMessages(TypedDict, total=False):
+    flags: int
+    for_you: bool
+
+
+feed_get_sponsored_messages = feed_getSponsoredMessages
+mt_feed_getSponsoredMessages = feed_getSponsoredMessages
+mt_feed_get_sponsored_messages = feed_getSponsoredMessages
+
+class feed_likePost(TypedDict, total=False):
+    peer: Any
+    msg_id: int
+
+
+feed_like_post = feed_likePost
+mt_feed_likePost = feed_likePost
+mt_feed_like_post = feed_likePost
+
+class feed_readFeed(TypedDict, total=False):
+    filter_id: int
+    max_position: Any
+
+
+feed_read_feed = feed_readFeed
+mt_feed_readFeed = feed_readFeed
+mt_feed_read_feed = feed_readFeed
+
+class feed_setChannelHidden(TypedDict, total=False):
+    channel: Any
+    hidden: bool
+
+
+feed_set_channel_hidden = feed_setChannelHidden
+mt_feed_setChannelHidden = feed_setChannelHidden
+mt_feed_set_channel_hidden = feed_setChannelHidden
+
+class feed_setExpandedView(TypedDict, total=False):
+    expanded_view: bool
+
+
+feed_set_expanded_view = feed_setExpandedView
+mt_feed_setExpandedView = feed_setExpandedView
+mt_feed_set_expanded_view = feed_setExpandedView
+
+class feed_setForYouSettings(TypedDict, total=False):
+    flags: int
+    translate_to_lang: str
+    do_not_translate_langs: list[str]
+
+
+feed_set_for_you_settings = feed_setForYouSettings
+mt_feed_setForYouSettings = feed_setForYouSettings
+mt_feed_set_for_you_settings = feed_setForYouSettings
+
+class feed_setInterestCategories(TypedDict, total=False):
+    category_ids: list[int]
+
+
+feed_set_interest_categories = feed_setInterestCategories
+mt_feed_setInterestCategories = feed_setInterestCategories
+mt_feed_set_interest_categories = feed_setInterestCategories
+
+class feed_setSelectedTab(TypedDict, total=False):
+    open_added: bool
+
+
+feed_set_selected_tab = feed_setSelectedTab
+mt_feed_setSelectedTab = feed_setSelectedTab
+mt_feed_set_selected_tab = feed_setSelectedTab
+
+class feed_translatePosts(TypedDict, total=False):
+    posts: list[Any]
+    to_lang: str
+
+
+feed_translate_posts = feed_translatePosts
+mt_feed_translatePosts = feed_translatePosts
+mt_feed_translate_posts = feed_translatePosts
 
 class folders_editPeerFolders(TypedDict, total=False):
     folder_peers: list[Any]
@@ -16682,6 +17769,17 @@ messages_edit_inline_bot_message = messages_editInlineBotMessage
 mt_messages_editInlineBotMessage = messages_editInlineBotMessage
 mt_messages_edit_inline_bot_message = messages_editInlineBotMessage
 
+class messages_editInlineBotMessageWidgetData(TypedDict, total=False):
+    flags: int
+    id: Any
+    public_data: str
+    chat_data: str
+
+
+messages_edit_inline_bot_message_widget_data = messages_editInlineBotMessageWidgetData
+mt_messages_editInlineBotMessageWidgetData = messages_editInlineBotMessageWidgetData
+mt_messages_edit_inline_bot_message_widget_data = messages_editInlineBotMessageWidgetData
+
 class messages_editMessage(TypedDict, total=False):
     flags: int
     no_webpage: bool
@@ -16702,6 +17800,18 @@ messages_edit_message = messages_editMessage
 mt_messages_editMessage = messages_editMessage
 mt_messages_edit_message = messages_editMessage
 
+class messages_editMessageWidgetData(TypedDict, total=False):
+    flags: int
+    peer: Any
+    id: int
+    public_data: str
+    chat_data: str
+
+
+messages_edit_message_widget_data = messages_editMessageWidgetData
+mt_messages_editMessageWidgetData = messages_editMessageWidgetData
+mt_messages_edit_message_widget_data = messages_editMessageWidgetData
+
 class messages_editQuickReplyShortcut(TypedDict, total=False):
     shortcut_id: int
     shortcut: str
@@ -16710,6 +17820,17 @@ class messages_editQuickReplyShortcut(TypedDict, total=False):
 messages_edit_quick_reply_shortcut = messages_editQuickReplyShortcut
 mt_messages_editQuickReplyShortcut = messages_editQuickReplyShortcut
 mt_messages_edit_quick_reply_shortcut = messages_editQuickReplyShortcut
+
+class messages_editWidgetData(TypedDict, total=False):
+    flags: int
+    widget_id: int
+    public_data: str
+    cache_time: int
+
+
+messages_edit_widget_data = messages_editWidgetData
+mt_messages_editWidgetData = messages_editWidgetData
+mt_messages_edit_widget_data = messages_editWidgetData
 
 class messages_exportChatInvite(TypedDict, total=False):
     flags: int
@@ -16862,6 +17983,17 @@ class messages_getBotCallbackAnswer(TypedDict, total=False):
 messages_get_bot_callback_answer = messages_getBotCallbackAnswer
 mt_messages_getBotCallbackAnswer = messages_getBotCallbackAnswer
 mt_messages_get_bot_callback_answer = messages_getBotCallbackAnswer
+
+class messages_getBotWidgetQueryAnswer(TypedDict, total=False):
+    peer: Any
+    msg_id: int
+    query_type: Any
+    data: bytes | str
+
+
+messages_get_bot_widget_query_answer = messages_getBotWidgetQueryAnswer
+mt_messages_getBotWidgetQueryAnswer = messages_getBotWidgetQueryAnswer
+mt_messages_get_bot_widget_query_answer = messages_getBotWidgetQueryAnswer
 
 class messages_getChatInviteImporters(TypedDict, total=False):
     flags: int
@@ -17131,6 +18263,8 @@ class messages_getForumTopics(TypedDict, total=False):
     flags: int
     peer: Any
     q: str
+    icon_emoji_id: int
+    closed: bool
     offset_date: int
     offset_id: int
     offset_topic: int
@@ -17588,6 +18722,14 @@ messages_get_search_results_positions = messages_getSearchResultsPositions
 mt_messages_getSearchResultsPositions = messages_getSearchResultsPositions
 mt_messages_get_search_results_positions = messages_getSearchResultsPositions
 
+class messages_getShareThemeBackdrops(TypedDict, total=False):
+    hash: int
+
+
+messages_get_share_theme_backdrops = messages_getShareThemeBackdrops
+mt_messages_getShareThemeBackdrops = messages_getShareThemeBackdrops
+mt_messages_get_share_theme_backdrops = messages_getShareThemeBackdrops
+
 class messages_getSplitRanges(TypedDict, total=False):
     pass
 
@@ -17641,6 +18783,23 @@ messages_get_top_reactions = messages_getTopReactions
 mt_messages_getTopReactions = messages_getTopReactions
 mt_messages_get_top_reactions = messages_getTopReactions
 
+class messages_getTranscriptionLangs(TypedDict, total=False):
+    flags: int
+    peer: Any
+
+
+messages_get_transcription_langs = messages_getTranscriptionLangs
+mt_messages_getTranscriptionLangs = messages_getTranscriptionLangs
+mt_messages_get_transcription_langs = messages_getTranscriptionLangs
+
+class messages_getTranscriptionModels(TypedDict, total=False):
+    version: int
+
+
+messages_get_transcription_models = messages_getTranscriptionModels
+mt_messages_getTranscriptionModels = messages_getTranscriptionModels
+mt_messages_get_transcription_models = messages_getTranscriptionModels
+
 class messages_getUnreadMentions(TypedDict, total=False):
     flags: int
     peer: Any
@@ -17687,6 +18846,14 @@ messages_get_unread_reactions = messages_getUnreadReactions
 mt_messages_getUnreadReactions = messages_getUnreadReactions
 mt_messages_get_unread_reactions = messages_getUnreadReactions
 
+class messages_getVoipModels(TypedDict, total=False):
+    version: int
+
+
+messages_get_voip_models = messages_getVoipModels
+mt_messages_getVoipModels = messages_getVoipModels
+mt_messages_get_voip_models = messages_getVoipModels
+
 class messages_getWebPage(TypedDict, total=False):
     url: str
     hash: int
@@ -17705,6 +18872,16 @@ class messages_getWebPagePreview(TypedDict, total=False):
 messages_get_web_page_preview = messages_getWebPagePreview
 mt_messages_getWebPagePreview = messages_getWebPagePreview
 mt_messages_get_web_page_preview = messages_getWebPagePreview
+
+class messages_getWidgetPublicData(TypedDict, total=False):
+    peer: Any
+    msg_id: int
+    hash: int
+
+
+messages_get_widget_public_data = messages_getWidgetPublicData
+mt_messages_getWidgetPublicData = messages_getWidgetPublicData
+mt_messages_get_widget_public_data = messages_getWidgetPublicData
 
 class messages_hideAllChatJoinRequests(TypedDict, total=False):
     flags: int
@@ -17762,6 +18939,15 @@ class messages_installStickerSet(TypedDict, total=False):
 messages_install_sticker_set = messages_installStickerSet
 mt_messages_installStickerSet = messages_installStickerSet
 mt_messages_install_sticker_set = messages_installStickerSet
+
+class messages_inviteUsersToBot(TypedDict, total=False):
+    bot: Any
+    users: list[Any]
+
+
+messages_invite_users_to_bot = messages_inviteUsersToBot
+mt_messages_inviteUsersToBot = messages_inviteUsersToBot
+mt_messages_invite_users_to_bot = messages_inviteUsersToBot
 
 class messages_markDialogUnread(TypedDict, total=False):
     flags: int
@@ -17976,6 +19162,14 @@ messages_report_encrypted_spam = messages_reportEncryptedSpam
 mt_messages_reportEncryptedSpam = messages_reportEncryptedSpam
 mt_messages_report_encrypted_spam = messages_reportEncryptedSpam
 
+class messages_reportFeedEvents(TypedDict, total=False):
+    events: list[Any]
+
+
+messages_report_feed_events = messages_reportFeedEvents
+mt_messages_reportFeedEvents = messages_reportFeedEvents
+mt_messages_report_feed_events = messages_reportFeedEvents
+
 class messages_reportMessagesDelivery(TypedDict, total=False):
     flags: int
     push: bool
@@ -17995,6 +19189,14 @@ class messages_reportMusicListen(TypedDict, total=False):
 messages_report_music_listen = messages_reportMusicListen
 mt_messages_reportMusicListen = messages_reportMusicListen
 mt_messages_report_music_listen = messages_reportMusicListen
+
+class messages_reportNotSpam(TypedDict, total=False):
+    peer: Any
+
+
+messages_report_not_spam = messages_reportNotSpam
+mt_messages_reportNotSpam = messages_reportNotSpam
+mt_messages_report_not_spam = messages_reportNotSpam
 
 class messages_reportReaction(TypedDict, total=False):
     peer: Any
@@ -18571,6 +19773,16 @@ messages_set_bot_shipping_results = messages_setBotShippingResults
 mt_messages_setBotShippingResults = messages_setBotShippingResults
 mt_messages_set_bot_shipping_results = messages_setBotShippingResults
 
+class messages_setBotWidgetQueryAnswer(TypedDict, total=False):
+    flags: int
+    query_id: int
+    result: str
+
+
+messages_set_bot_widget_query_answer = messages_setBotWidgetQueryAnswer
+mt_messages_setBotWidgetQueryAnswer = messages_setBotWidgetQueryAnswer
+mt_messages_set_bot_widget_query_answer = messages_setBotWidgetQueryAnswer
+
 class messages_setChatAvailableReactions(TypedDict, total=False):
     flags: int
     peer: Any
@@ -18682,6 +19894,15 @@ class messages_setInlineGameScore(TypedDict, total=False):
 messages_set_inline_game_score = messages_setInlineGameScore
 mt_messages_setInlineGameScore = messages_setInlineGameScore
 mt_messages_set_inline_game_score = messages_setInlineGameScore
+
+class messages_setShareTheme(TypedDict, total=False):
+    peer: Any
+    theme: Any
+
+
+messages_set_share_theme = messages_setShareTheme
+mt_messages_setShareTheme = messages_setShareTheme
+mt_messages_set_share_theme = messages_setShareTheme
 
 class messages_setTyping(TypedDict, total=False):
     flags: int
@@ -18841,6 +20062,14 @@ messages_transcribe_audio = messages_transcribeAudio
 mt_messages_transcribeAudio = messages_transcribeAudio
 mt_messages_transcribe_audio = messages_transcribeAudio
 
+class messages_transcribeAudioFile(TypedDict, total=False):
+    file: Any
+
+
+messages_transcribe_audio_file = messages_transcribeAudioFile
+mt_messages_transcribeAudioFile = messages_transcribeAudioFile
+mt_messages_transcribe_audio_file = messages_transcribeAudioFile
+
 class messages_translateRichMessage(TypedDict, total=False):
     flags: int
     peer: Any
@@ -18976,6 +20205,14 @@ messages_view_sponsored_message = messages_viewSponsoredMessage
 mt_messages_viewSponsoredMessage = messages_viewSponsoredMessage
 mt_messages_view_sponsored_message = messages_viewSponsoredMessage
 
+class payments_acceptStarGiftOnchainOffer(TypedDict, total=False):
+    offer_msg_id: int
+
+
+payments_accept_star_gift_onchain_offer = payments_acceptStarGiftOnchainOffer
+mt_payments_acceptStarGiftOnchainOffer = payments_acceptStarGiftOnchainOffer
+mt_payments_accept_star_gift_onchain_offer = payments_acceptStarGiftOnchainOffer
+
 class payments_applyGiftCode(TypedDict, total=False):
     slug: str
 
@@ -19013,6 +20250,19 @@ payments_bot_cancel_stars_subscription = payments_botCancelStarsSubscription
 mt_payments_botCancelStarsSubscription = payments_botCancelStarsSubscription
 mt_payments_bot_cancel_stars_subscription = payments_botCancelStarsSubscription
 
+class payments_buyStarGiftOnchain(TypedDict, total=False):
+    flags: int
+    show_name: bool
+    slug: str
+    expected_amount: int
+    peer: Any
+    message: Any
+
+
+payments_buy_star_gift_onchain = payments_buyStarGiftOnchain
+mt_payments_buyStarGiftOnchain = payments_buyStarGiftOnchain
+mt_payments_buy_star_gift_onchain = payments_buyStarGiftOnchain
+
 class payments_canPurchaseStore(TypedDict, total=False):
     purpose: Any
 
@@ -19020,6 +20270,22 @@ class payments_canPurchaseStore(TypedDict, total=False):
 payments_can_purchase_store = payments_canPurchaseStore
 mt_payments_canPurchaseStore = payments_canPurchaseStore
 mt_payments_can_purchase_store = payments_canPurchaseStore
+
+class payments_cancelStarGiftOnchainOffer(TypedDict, total=False):
+    offer_msg_id: int
+
+
+payments_cancel_star_gift_onchain_offer = payments_cancelStarGiftOnchainOffer
+mt_payments_cancelStarGiftOnchainOffer = payments_cancelStarGiftOnchainOffer
+mt_payments_cancel_star_gift_onchain_offer = payments_cancelStarGiftOnchainOffer
+
+class payments_cancelStarGiftOnchainSale(TypedDict, total=False):
+    slug: str
+
+
+payments_cancel_star_gift_onchain_sale = payments_cancelStarGiftOnchainSale
+mt_payments_cancelStarGiftOnchainSale = payments_cancelStarGiftOnchainSale
+mt_payments_cancel_star_gift_onchain_sale = payments_cancelStarGiftOnchainSale
 
 class payments_changeStarsSubscription(TypedDict, total=False):
     flags: int
@@ -19112,6 +20378,22 @@ payments_create_star_gift_collection = payments_createStarGiftCollection
 mt_payments_createStarGiftCollection = payments_createStarGiftCollection
 mt_payments_create_star_gift_collection = payments_createStarGiftCollection
 
+class payments_declineStarGiftOnchainOffer(TypedDict, total=False):
+    offer_msg_id: int
+
+
+payments_decline_star_gift_onchain_offer = payments_declineStarGiftOnchainOffer
+mt_payments_declineStarGiftOnchainOffer = payments_declineStarGiftOnchainOffer
+mt_payments_decline_star_gift_onchain_offer = payments_declineStarGiftOnchainOffer
+
+class payments_deleteStarGift(TypedDict, total=False):
+    stargift: Any
+
+
+payments_delete_star_gift = payments_deleteStarGift
+mt_payments_deleteStarGift = payments_deleteStarGift
+mt_payments_delete_star_gift = payments_deleteStarGift
+
 class payments_deleteStarGiftCollection(TypedDict, total=False):
     peer: Any
     collection_id: int
@@ -19120,6 +20402,27 @@ class payments_deleteStarGiftCollection(TypedDict, total=False):
 payments_delete_star_gift_collection = payments_deleteStarGiftCollection
 mt_payments_deleteStarGiftCollection = payments_deleteStarGiftCollection
 mt_payments_delete_star_gift_collection = payments_deleteStarGiftCollection
+
+class payments_depositStarGift(TypedDict, total=False):
+    flags: int
+    hide_sender: bool
+    peer: Any
+    slug: str
+
+
+payments_deposit_star_gift = payments_depositStarGift
+mt_payments_depositStarGift = payments_depositStarGift
+mt_payments_deposit_star_gift = payments_depositStarGift
+
+class payments_displayStarGift(TypedDict, total=False):
+    flags: int
+    peer: Any
+    slug: str
+
+
+payments_display_star_gift = payments_displayStarGift
+mt_payments_displayStarGift = payments_displayStarGift
+mt_payments_display_star_gift = payments_displayStarGift
 
 class payments_editConnectedStarRefBot(TypedDict, total=False):
     flags: int
@@ -19294,6 +20597,8 @@ class payments_getResaleStarGifts(TypedDict, total=False):
     sort_by_num: bool
     for_craft: bool
     stars_only: bool
+    ton_only: bool
+    fragment_only: bool
     attributes_hash: int
     gift_id: int
     attributes: list[Any]
@@ -19304,6 +20609,25 @@ class payments_getResaleStarGifts(TypedDict, total=False):
 payments_get_resale_star_gifts = payments_getResaleStarGifts
 mt_payments_getResaleStarGifts = payments_getResaleStarGifts
 mt_payments_get_resale_star_gifts = payments_getResaleStarGifts
+
+class payments_getResaleStarGiftsMerged(TypedDict, total=False):
+    flags: int
+    sort_by_price: bool
+    sort_by_num: bool
+    sort_desc: bool
+    stars_only: bool
+    ton_only: bool
+    attributes_hash: int
+    gift_ids: list[int]
+    attributes: list[Any]
+    query: str
+    offset: str
+    limit: int
+
+
+payments_get_resale_star_gifts_merged = payments_getResaleStarGiftsMerged
+mt_payments_getResaleStarGiftsMerged = payments_getResaleStarGiftsMerged
+mt_payments_get_resale_star_gifts_merged = payments_getResaleStarGiftsMerged
 
 class payments_getSavedInfo(TypedDict, total=False):
     pass
@@ -19393,8 +20717,9 @@ mt_payments_getStarGiftUpgradePreview = payments_getStarGiftUpgradePreview
 mt_payments_get_star_gift_upgrade_preview = payments_getStarGiftUpgradePreview
 
 class payments_getStarGiftWithdrawalUrl(TypedDict, total=False):
+    flags: int
     stargift: Any
-    password: Any
+    tmp_password: bytes | str
 
 
 payments_get_star_gift_withdrawal_url = payments_getStarGiftWithdrawalUrl
@@ -19618,6 +20943,17 @@ payments_send_star_gift_offer = payments_sendStarGiftOffer
 mt_payments_sendStarGiftOffer = payments_sendStarGiftOffer
 mt_payments_send_star_gift_offer = payments_sendStarGiftOffer
 
+class payments_sendStarGiftOnchainOffer(TypedDict, total=False):
+    slug: str
+    amount: int
+    duration: int
+    random_id: int
+
+
+payments_send_star_gift_onchain_offer = payments_sendStarGiftOnchainOffer
+mt_payments_sendStarGiftOnchainOffer = payments_sendStarGiftOnchainOffer
+mt_payments_send_star_gift_onchain_offer = payments_sendStarGiftOnchainOffer
+
 class payments_sendStarsForm(TypedDict, total=False):
     form_id: int
     invoice: Any
@@ -19669,6 +21005,15 @@ payments_update_star_gift_collection = payments_updateStarGiftCollection
 mt_payments_updateStarGiftCollection = payments_updateStarGiftCollection
 mt_payments_update_star_gift_collection = payments_updateStarGiftCollection
 
+class payments_updateStarGiftOnchainPrice(TypedDict, total=False):
+    slug: str
+    amount: int
+
+
+payments_update_star_gift_onchain_price = payments_updateStarGiftOnchainPrice
+mt_payments_updateStarGiftOnchainPrice = payments_updateStarGiftOnchainPrice
+mt_payments_update_star_gift_onchain_price = payments_updateStarGiftOnchainPrice
+
 class payments_updateStarGiftPrice(TypedDict, total=False):
     stargift: Any
     resell_amount: Any
@@ -19698,6 +21043,29 @@ class payments_validateRequestedInfo(TypedDict, total=False):
 payments_validate_requested_info = payments_validateRequestedInfo
 mt_payments_validateRequestedInfo = payments_validateRequestedInfo
 mt_payments_validate_requested_info = payments_validateRequestedInfo
+
+class payments_withdrawStarGift(TypedDict, total=False):
+    flags: int
+    keep_on_profile: bool
+    stargift: Any
+    tmp_password: bytes | str
+
+
+payments_withdraw_star_gift = payments_withdrawStarGift
+mt_payments_withdrawStarGift = payments_withdrawStarGift
+mt_payments_withdraw_star_gift = payments_withdrawStarGift
+
+class payments_withdrawStarsRevenueToWallet(TypedDict, total=False):
+    flags: int
+    ton: bool
+    peer: Any
+    amount: int
+    tmp_password: bytes | str
+
+
+payments_withdraw_stars_revenue_to_wallet = payments_withdrawStarsRevenueToWallet
+mt_payments_withdrawStarsRevenueToWallet = payments_withdrawStarsRevenueToWallet
+mt_payments_withdraw_stars_revenue_to_wallet = payments_withdrawStarsRevenueToWallet
 
 class phone_acceptCall(TypedDict, total=False):
     peer: Any
@@ -21186,6 +22554,14 @@ wallet_get_proof_challenge = wallet_getProofChallenge
 mt_wallet_getProofChallenge = wallet_getProofChallenge
 mt_wallet_get_proof_challenge = wallet_getProofChallenge
 
+class wallet_getStakingInfo(TypedDict, total=False):
+    pass
+
+
+wallet_get_staking_info = wallet_getStakingInfo
+mt_wallet_getStakingInfo = wallet_getStakingInfo
+mt_wallet_get_staking_info = wallet_getStakingInfo
+
 class wallet_getState(TypedDict, total=False):
     pass
 
@@ -21254,6 +22630,24 @@ class wallet_sendTransfer(TypedDict, total=False):
 wallet_send_transfer = wallet_sendTransfer
 mt_wallet_sendTransfer = wallet_sendTransfer
 mt_wallet_send_transfer = wallet_sendTransfer
+
+class wallet_setCardStickers(TypedDict, total=False):
+    flags: int
+    stickers: list[Any]
+    bg_nft_address: str
+
+
+wallet_set_card_stickers = wallet_setCardStickers
+mt_wallet_setCardStickers = wallet_setCardStickers
+mt_wallet_set_card_stickers = wallet_setCardStickers
+
+class wallet_stake(TypedDict, total=False):
+    flags: int
+    stake_all: bool
+    amount: int
+
+
+mt_wallet_stake = wallet_stake
 
 class wallet_tonConnectClaimRequest(TypedDict, total=False):
     flags: int
@@ -21347,6 +22741,14 @@ wallet_ton_connect_submit_response = wallet_tonConnectSubmitResponse
 mt_wallet_tonConnectSubmitResponse = wallet_tonConnectSubmitResponse
 mt_wallet_ton_connect_submit_response = wallet_tonConnectSubmitResponse
 
+class wallet_unstake(TypedDict, total=False):
+    flags: int
+    withdraw_all: bool
+    amount: int
+
+
+mt_wallet_unstake = wallet_unstake
+
 class Update(TypedDict, total=False):
     update_id: int
     message: Message
@@ -21363,6 +22765,8 @@ class Update(TypedDict, total=False):
     inline_query: InlineQuery
     chosen_inline_result: ChosenInlineResult
     callback_query: CallbackQuery
+    widget_query: WidgetQuery
+    shared_widget_query: SharedWidgetQuery
     shipping_query: ShippingQuery
     pre_checkout_query: PreCheckoutQuery
     purchased_paid_media: PaidMediaPurchased
@@ -21390,6 +22794,27 @@ class WebhookInfo(TypedDict, total=False):
     allowed_updates: list[str]
 
 
+class BotFullInfo(TypedDict, total=False):
+    id: int
+    is_bot: bool
+    first_name: str
+    username: str
+    active_usernames: list[str]
+    can_join_groups: bool
+    can_read_all_group_messages: bool
+    supports_guest_queries: bool
+    supports_inline_queries: bool
+    inline_query_placeholder: str
+    needs_inline_query_location: bool
+    can_connect_to_business: bool
+    has_main_web_app: bool
+    has_topics_enabled: bool
+    allows_users_to_create_topics: bool
+    has_topic_sidebar: bool
+    can_manage_bots: bool
+    supports_join_request_queries: bool
+
+
 class User(TypedDict, total=False):
     id: int
     is_bot: bool
@@ -21399,16 +22824,6 @@ class User(TypedDict, total=False):
     language_code: str
     is_premium: bool
     added_to_attachment_menu: bool
-    can_join_groups: bool
-    can_read_all_group_messages: bool
-    supports_guest_queries: bool
-    supports_inline_queries: bool
-    can_connect_to_business: bool
-    has_main_web_app: bool
-    has_topics_enabled: bool
-    allows_users_to_create_topics: bool
-    can_manage_bots: bool
-    supports_join_request_queries: bool
 
 
 class Chat(TypedDict, total=False):
@@ -21476,9 +22891,11 @@ class ChatFullInfo(TypedDict, total=False):
     paid_message_star_count: int
     guard_bot: User
     community: Community
+    ton_wallet_card: TonWalletCard
+    share_theme: ChatShareTheme
 
 
-Message = TypedDict("Message", {"message_id": "int", "message_thread_id": "int", "direct_messages_topic": "DirectMessagesTopic", "from": "User", "sender_chat": "Chat", "sender_boost_count": "int", "sender_business_bot": "User", "sender_tag": "str", "receiver_user": "User", "ephemeral_message_id": "int", "date": "int", "guest_query_id": "str", "business_connection_id": "str", "chat": "Chat", "forward_origin": "MessageOrigin", "is_topic_message": "bool", "is_automatic_forward": "bool", "reply_to_message": "Message", "external_reply": "ExternalReplyInfo", "quote": "TextQuote", "reply_to_story": "Story", "reply_to_checklist_task_id": "int", "reply_to_poll_option_id": "str", "via_bot": "User", "guest_bot_caller_user": "User", "guest_bot_caller_chat": "Chat", "edit_date": "int", "has_protected_content": "bool", "is_from_offline": "bool", "is_paid_post": "bool", "media_group_id": "str", "author_signature": "str", "paid_star_count": "int", "text": "str", "entities": "list[MessageEntity]", "link_preview_options": "LinkPreviewOptions", "suggested_post_info": "SuggestedPostInfo", "effect_id": "str", "rich_message": "RichMessage", "animation": "Animation", "audio": "Audio", "document": "Document", "live_photo": "LivePhoto", "paid_media": "PaidMediaInfo", "photo": "list[PhotoSize]", "sticker": "Sticker", "story": "Story", "video": "Video", "video_note": "VideoNote", "voice": "Voice", "caption": "str", "caption_entities": "list[MessageEntity]", "show_caption_above_media": "bool", "has_media_spoiler": "bool", "checklist": "Checklist", "contact": "Contact", "dice": "Dice", "game": "Game", "poll": "Poll", "venue": "Venue", "location": "Location", "new_chat_members": "list[User]", "left_chat_member": "User", "chat_owner_left": "ChatOwnerLeft", "chat_owner_changed": "ChatOwnerChanged", "new_chat_title": "str", "new_chat_photo": "list[PhotoSize]", "delete_chat_photo": "bool", "group_chat_created": "bool", "supergroup_chat_created": "bool", "channel_chat_created": "bool", "message_auto_delete_timer_changed": "MessageAutoDeleteTimerChanged", "migrate_to_chat_id": "int", "migrate_from_chat_id": "int", "pinned_message": "MaybeInaccessibleMessage", "invoice": "Invoice", "successful_payment": "SuccessfulPayment", "refunded_payment": "RefundedPayment", "users_shared": "UsersShared", "chat_shared": "ChatShared", "gift": "GiftInfo", "unique_gift": "UniqueGiftInfo", "gift_upgrade_sent": "GiftInfo", "connected_website": "str", "write_access_allowed": "WriteAccessAllowed", "passport_data": "PassportData", "proximity_alert_triggered": "ProximityAlertTriggered", "boost_added": "ChatBoostAdded", "chat_background_set": "ChatBackground", "checklist_tasks_done": "ChecklistTasksDone", "checklist_tasks_added": "ChecklistTasksAdded", "community_chat_added": "CommunityChatAdded", "community_chat_joined": "CommunityChatJoined", "community_chat_removed": "CommunityChatRemoved", "direct_message_price_changed": "DirectMessagePriceChanged", "forum_topic_created": "ForumTopicCreated", "forum_topic_edited": "ForumTopicEdited", "forum_topic_closed": "ForumTopicClosed", "forum_topic_reopened": "ForumTopicReopened", "general_forum_topic_hidden": "GeneralForumTopicHidden", "general_forum_topic_unhidden": "GeneralForumTopicUnhidden", "giveaway_created": "GiveawayCreated", "giveaway": "Giveaway", "giveaway_winners": "GiveawayWinners", "giveaway_completed": "GiveawayCompleted", "managed_bot_created": "ManagedBotCreated", "paid_message_price_changed": "PaidMessagePriceChanged", "poll_option_added": "PollOptionAdded", "poll_option_deleted": "PollOptionDeleted", "suggested_post_approved": "SuggestedPostApproved", "suggested_post_approval_failed": "SuggestedPostApprovalFailed", "suggested_post_declined": "SuggestedPostDeclined", "suggested_post_paid": "SuggestedPostPaid", "suggested_post_refunded": "SuggestedPostRefunded", "video_chat_scheduled": "VideoChatScheduled", "video_chat_started": "VideoChatStarted", "video_chat_ended": "VideoChatEnded", "video_chat_participants_invited": "VideoChatParticipantsInvited", "web_app_data": "WebAppData", "reply_markup": "InlineKeyboardMarkup"}, total=False)
+Message = TypedDict("Message", {"message_id": "int", "message_thread_id": "int", "direct_messages_topic": "DirectMessagesTopic", "from": "User", "sender_chat": "Chat", "sender_boost_count": "int", "sender_business_bot": "User", "sender_tag": "str", "receiver_user": "User", "ephemeral_message_id": "int", "date": "int", "guest_query_id": "str", "business_connection_id": "str", "chat": "Chat", "forward_origin": "MessageOrigin", "is_topic_message": "bool", "is_automatic_forward": "bool", "reply_to_message": "Message", "external_reply": "ExternalReplyInfo", "quote": "TextQuote", "reply_to_story": "Story", "reply_to_checklist_task_id": "int", "reply_to_poll_option_id": "str", "via_bot": "User", "guest_bot_caller_user": "User", "guest_bot_caller_chat": "Chat", "edit_date": "int", "has_protected_content": "bool", "is_from_offline": "bool", "is_paid_post": "bool", "media_group_id": "str", "author_signature": "str", "paid_star_count": "int", "text": "str", "entities": "list[MessageEntity]", "link_preview_options": "LinkPreviewOptions", "suggested_post_info": "SuggestedPostInfo", "effect_id": "str", "rich_message": "RichMessage", "animation": "Animation", "audio": "Audio", "document": "Document", "live_photo": "LivePhoto", "paid_media": "PaidMediaInfo", "photo": "list[PhotoSize]", "sticker": "Sticker", "story": "Story", "video": "Video", "video_note": "VideoNote", "voice": "Voice", "widget": "Widget", "caption": "str", "caption_entities": "list[MessageEntity]", "show_caption_above_media": "bool", "has_media_spoiler": "bool", "checklist": "Checklist", "contact": "Contact", "dice": "Dice", "game": "Game", "poll": "Poll", "venue": "Venue", "location": "Location", "new_chat_members": "list[User]", "left_chat_member": "User", "chat_owner_left": "ChatOwnerLeft", "chat_owner_changed": "ChatOwnerChanged", "new_chat_title": "str", "new_chat_photo": "list[PhotoSize]", "delete_chat_photo": "bool", "group_chat_created": "bool", "supergroup_chat_created": "bool", "channel_chat_created": "bool", "message_auto_delete_timer_changed": "MessageAutoDeleteTimerChanged", "migrate_to_chat_id": "int", "migrate_from_chat_id": "int", "pinned_message": "MaybeInaccessibleMessage", "invoice": "Invoice", "successful_payment": "SuccessfulPayment", "refunded_payment": "RefundedPayment", "users_shared": "UsersShared", "chat_shared": "ChatShared", "gift": "GiftInfo", "unique_gift": "UniqueGiftInfo", "gift_upgrade_sent": "GiftInfo", "connected_website": "str", "write_access_allowed": "WriteAccessAllowed", "passport_data": "PassportData", "proximity_alert_triggered": "ProximityAlertTriggered", "boost_added": "ChatBoostAdded", "chat_background_set": "ChatBackground", "checklist_tasks_done": "ChecklistTasksDone", "checklist_tasks_added": "ChecklistTasksAdded", "community_chat_added": "CommunityChatAdded", "community_chat_joined": "CommunityChatJoined", "community_chat_removed": "CommunityChatRemoved", "direct_message_price_changed": "DirectMessagePriceChanged", "forum_topic_created": "ForumTopicCreated", "forum_topic_edited": "ForumTopicEdited", "forum_topic_closed": "ForumTopicClosed", "forum_topic_reopened": "ForumTopicReopened", "general_forum_topic_hidden": "GeneralForumTopicHidden", "general_forum_topic_unhidden": "GeneralForumTopicUnhidden", "giveaway_created": "GiveawayCreated", "giveaway": "Giveaway", "giveaway_winners": "GiveawayWinners", "giveaway_completed": "GiveawayCompleted", "managed_bot_created": "ManagedBotCreated", "paid_message_price_changed": "PaidMessagePriceChanged", "paid_messages_waived": "PaidMessagesWaived", "poll_option_added": "PollOptionAdded", "poll_option_deleted": "PollOptionDeleted", "suggested_post_approved": "SuggestedPostApproved", "suggested_post_approval_failed": "SuggestedPostApprovalFailed", "suggested_post_declined": "SuggestedPostDeclined", "suggested_post_paid": "SuggestedPostPaid", "suggested_post_refunded": "SuggestedPostRefunded", "ton_wallet_transfer": "TonWalletTransfer", "video_chat_scheduled": "VideoChatScheduled", "video_chat_started": "VideoChatStarted", "video_chat_ended": "VideoChatEnded", "video_chat_participants_invited": "VideoChatParticipantsInvited", "web_app_data": "WebAppData", "reply_markup": "InlineKeyboardMarkup"}, total=False)
 
 
 class MessageId(TypedDict, total=False):
@@ -21510,6 +22927,7 @@ class MessageEntity(TypedDict, total=False):
 class TextQuote(TypedDict, total=False):
     text: str
     entities: list[MessageEntity]
+    rich_texts: list[RichText]
     position: int
     is_manual: bool
 
@@ -21530,6 +22948,7 @@ class ExternalReplyInfo(TypedDict, total=False):
     video: Video
     video_note: VideoNote
     voice: Voice
+    widget: Widget
     has_media_spoiler: bool
     checklist: Checklist
     contact: Contact
@@ -21551,6 +22970,7 @@ class ReplyParameters(TypedDict, total=False):
     quote: str
     quote_parse_mode: str
     quote_entities: list[MessageEntity]
+    quote_rich_texts: list[RichText]
     quote_position: int
     checklist_task_id: int
     poll_option_id: str
@@ -21689,6 +23109,15 @@ class Voice(TypedDict, total=False):
     duration: int
     mime_type: str
     file_size: int
+
+
+class Widget(TypedDict, total=False):
+    id: str
+    width: int
+    height: int
+    html: str
+    public_data: str
+    chat_data: str
 
 
 class PaidMediaInfo(TypedDict, total=False):
@@ -22049,6 +23478,7 @@ class WriteAccessAllowed(TypedDict, total=False):
     from_request: bool
     web_app_name: str
     from_attachment_menu: bool
+    inviter: User
 
 
 class VideoChatScheduled(TypedDict, total=False):
@@ -22102,6 +23532,17 @@ class SuggestedPostPaid(TypedDict, total=False):
 class SuggestedPostRefunded(TypedDict, total=False):
     suggested_post_message: Message
     reason: str
+
+
+class PaidMessagesWaived(TypedDict, total=False):
+    pass
+
+
+class TonWalletTransfer(TypedDict, total=False):
+    transaction_id: str
+    peer_address: str
+    amount: str
+    comment: str
 
 
 class GiveawayCreated(TypedDict, total=False):
@@ -22302,6 +23743,40 @@ class DisabledButton(TypedDict, total=False):
 CallbackQuery = TypedDict("CallbackQuery", {"id": "str", "from": "User", "message": "MaybeInaccessibleMessage", "inline_message_id": "str", "chat_instance": "str", "data": "str", "game_short_name": "str"}, total=False)
 
 
+class WidgetQueryType(TypedDict, total=False):
+    pass
+
+
+class WidgetQueryTypeData(TypedDict, total=False):
+    type: str
+    wallet_card: TonWalletCard
+
+
+class WidgetQueryTypeSignData(TypedDict, total=False):
+    type: str
+    wallet: WidgetQueryWallet
+    sign_data: str
+
+
+class WidgetQueryTypeSentTransaction(TypedDict, total=False):
+    type: str
+    wallet: WidgetQueryWallet
+    msg_hash: str
+
+
+class WidgetQueryWallet(TypedDict, total=False):
+    address: str
+    amount: str
+    public_key: str
+    state_init: str
+
+
+WidgetQuery = TypedDict("WidgetQuery", {"id": "str", "from": "User", "chat": "Chat", "message_id": "int", "inline_message_id": "str", "chat_instance": "str", "chat_type": "str", "type": "WidgetQueryType", "data": "str", "widget_id": "str"}, total=False)
+
+
+SharedWidgetQuery = TypedDict("SharedWidgetQuery", {"id": "str", "from": "User", "type": "WidgetQueryType", "data": "str", "widget_id": "str"}, total=False)
+
+
 class ForceReply(TypedDict, total=False):
     force_reply: bool
     input_field_placeholder: str
@@ -22492,13 +23967,79 @@ class UserRating(TypedDict, total=False):
     next_level_rating: int
 
 
-class StoryAreaPosition(TypedDict, total=False):
+class AreaPosition(TypedDict, total=False):
     x_percentage: float
     y_percentage: float
     width_percentage: float
     height_percentage: float
     rotation_angle: float
     corner_radius_percentage: float
+
+
+class TonNft(TypedDict, total=False):
+    address: str
+    collection_address: str
+    index: str
+    name: str
+    description: str
+    attributes: list[TonNftAttribute]
+    gift: UniqueGift
+
+
+class TonNftAttribute(TypedDict, total=False):
+    trait_type: str
+    value: str
+
+
+class TonWalletCardSticker(TypedDict, total=False):
+    position: AreaPosition
+    nft: TonNft
+
+
+class TonWalletCard(TypedDict, total=False):
+    address: str
+    amount: str
+    stickers: list[TonWalletCardSticker]
+    background_nft_address: str
+
+
+class EmojiType(TypedDict, total=False):
+    pass
+
+
+class EmojiTypeEmoji(TypedDict, total=False):
+    type: str
+    emoji: str
+
+
+class EmojiTypeCustomEmoji(TypedDict, total=False):
+    type: str
+    custom_emoji_id: str
+
+
+class ChatShareTheme(TypedDict, total=False):
+    pass
+
+
+class ChatShareThemeEmoji(TypedDict, total=False):
+    type: str
+    emojis: list[EmojiType]
+    background_backdrop_id: int
+
+
+class ChatShareThemeUniqueGift(TypedDict, total=False):
+    type: str
+    gift: UniqueGift
+
+
+class ChatShareThemeBackdrops(TypedDict, total=False):
+    backdrops: list[ChatShareThemeBackdrop]
+
+
+class ChatShareThemeBackdrop(TypedDict, total=False):
+    id: int
+    name: str
+    colors: UniqueGiftBackdropColors
 
 
 class LocationAddress(TypedDict, total=False):
@@ -22544,7 +24085,7 @@ class StoryAreaTypeUniqueGift(TypedDict, total=False):
 
 
 class StoryArea(TypedDict, total=False):
-    position: StoryAreaPosition
+    position: AreaPosition
     type: StoryAreaType
 
 
@@ -23291,6 +24832,12 @@ class RichTextBankCardNumber(TypedDict, total=False):
     bank_card_number: str
 
 
+class RichTextTonAddress(TypedDict, total=False):
+    type: str
+    text: RichText
+    address: str
+
+
 class RichTextMention(TypedDict, total=False):
     type: str
     text: RichText
@@ -23419,7 +24966,7 @@ class RichBlockBlockQuotation(TypedDict, total=False):
 
 class RichBlockExpandableBlockQuotation(TypedDict, total=False):
     type: str
-    text: RichText
+    blocks: list[RichBlock]
     credit: RichText
 
 
@@ -23577,7 +25124,7 @@ class InputRichBlockBlockQuotation(TypedDict, total=False):
 
 class InputRichBlockExpandableBlockQuotation(TypedDict, total=False):
     type: str
-    text: RichText
+    blocks: list[InputRichBlock]
     credit: RichText
 
 
@@ -24030,6 +25577,29 @@ class InputInvoiceMessageContent(TypedDict, total=False):
     send_phone_number_to_provider: bool
     send_email_to_provider: bool
     is_flexible: bool
+
+
+class InputWidgetMessageContent(TypedDict, total=False):
+    html: str
+    width: int
+    height: int
+    public_data: str
+    chat_data: str
+    caption: str
+    parse_mode: str
+    caption_entities: list[MessageEntity]
+    show_caption_above_media: bool
+    allow_queries: bool
+    is_shared: bool
+
+
+class InputSharedWidgetMessageContent(TypedDict, total=False):
+    widget_id: str
+    chat_data: str
+    caption: str
+    parse_mode: str
+    caption_entities: list[MessageEntity]
+    show_caption_above_media: bool
 
 
 ChosenInlineResult = TypedDict("ChosenInlineResult", {"result_id": "str", "from": "User", "location": "Location", "inline_message_id": "str", "query": "str"}, total=False)
@@ -24671,6 +26241,53 @@ send_video_note = sendVideoNote
 mt_sendVideoNote = sendVideoNote
 mt_send_video_note = sendVideoNote
 
+class sendWidget(TypedDict, total=False):
+    chat_id: int | str
+    message_thread_id: int
+    html: str
+    width: int
+    height: int
+    public_data: str
+    chat_data: str
+    caption: str
+    parse_mode: str
+    caption_entities: list[MessageEntity]
+    show_caption_above_media: bool
+    allow_queries: bool
+    is_shared: bool
+    disable_notification: bool
+    protect_content: bool
+    allow_paid_broadcast: bool
+    message_effect_id: str
+    reply_parameters: ReplyParameters
+    reply_markup: InlineKeyboardMarkup | ReplyKeyboardMarkup | ReplyKeyboardRemove | ForceReply
+
+
+send_widget = sendWidget
+mt_sendWidget = sendWidget
+mt_send_widget = sendWidget
+
+class sendSharedWidget(TypedDict, total=False):
+    chat_id: int | str
+    message_thread_id: int
+    widget_id: str
+    chat_data: str
+    caption: str
+    parse_mode: str
+    caption_entities: list[MessageEntity]
+    show_caption_above_media: bool
+    disable_notification: bool
+    protect_content: bool
+    allow_paid_broadcast: bool
+    message_effect_id: str
+    reply_parameters: ReplyParameters
+    reply_markup: InlineKeyboardMarkup | ReplyKeyboardMarkup | ReplyKeyboardRemove | ForceReply
+
+
+send_shared_widget = sendSharedWidget
+mt_sendSharedWidget = sendSharedWidget
+mt_send_shared_widget = sendSharedWidget
+
 class sendPaidMedia(TypedDict, total=False):
     business_connection_id: str
     chat_id: int | str
@@ -25250,6 +26867,14 @@ get_chat_member = getChatMember
 mt_getChatMember = getChatMember
 mt_get_chat_member = getChatMember
 
+class getChatShareThemeBackdrops(TypedDict, total=False):
+    pass
+
+
+get_chat_share_theme_backdrops = getChatShareThemeBackdrops
+mt_getChatShareThemeBackdrops = getChatShareThemeBackdrops
+mt_get_chat_share_theme_backdrops = getChatShareThemeBackdrops
+
 class getUserPersonalChatMessages(TypedDict, total=False):
     user_id: int
     limit: int
@@ -25403,6 +27028,15 @@ answer_callback_query = answerCallbackQuery
 mt_answerCallbackQuery = answerCallbackQuery
 mt_answer_callback_query = answerCallbackQuery
 
+class answerWidgetQuery(TypedDict, total=False):
+    widget_query_id: str
+    data: str
+
+
+answer_widget_query = answerWidgetQuery
+mt_answerWidgetQuery = answerWidgetQuery
+mt_answer_widget_query = answerWidgetQuery
+
 class answerGuestQuery(TypedDict, total=False):
     guest_query_id: str
     result: InlineQueryResult
@@ -25462,6 +27096,28 @@ class setManagedBotAccessSettings(TypedDict, total=False):
 set_managed_bot_access_settings = setManagedBotAccessSettings
 mt_setManagedBotAccessSettings = setManagedBotAccessSettings
 mt_set_managed_bot_access_settings = setManagedBotAccessSettings
+
+class setMySettings(TypedDict, total=False):
+    supports_inline_queries: bool
+    inline_query_placeholder: str
+    needs_inline_query_location: bool
+    inline_feedback_share_denominator: int
+    can_join_groups: bool
+    can_read_all_group_messages: bool
+    can_connect_to_business: bool
+    can_manage_bots: bool
+    supports_guest_queries: bool
+    supports_join_request_queries: bool
+    has_topics_enabled: bool
+    allows_users_to_create_topics: bool
+    has_topic_sidebar: bool
+    can_communicate_with_bots: bool
+    callback_query_mode: str
+
+
+set_my_settings = setMySettings
+mt_setMySettings = setMySettings
+mt_set_my_settings = setMySettings
 
 class setMyCommands(TypedDict, total=False):
     commands: list[BotCommand]
@@ -25630,6 +27286,8 @@ mt_gift_premium_subscription = giftPremiumSubscription
 class verifyUser(TypedDict, total=False):
     user_id: int
     custom_description: str
+    custom_description_parse_mode: str
+    custom_description_entities: list[MessageEntity]
 
 
 verify_user = verifyUser
@@ -25639,6 +27297,8 @@ mt_verify_user = verifyUser
 class verifyChat(TypedDict, total=False):
     chat_id: int | str
     custom_description: str
+    custom_description_parse_mode: str
+    custom_description_entities: list[MessageEntity]
 
 
 verify_chat = verifyChat
@@ -25806,6 +27466,14 @@ get_chat_gifts = getChatGifts
 mt_getChatGifts = getChatGifts
 mt_get_chat_gifts = getChatGifts
 
+class getUniqueGift(TypedDict, total=False):
+    name: str
+
+
+get_unique_gift = getUniqueGift
+mt_getUniqueGift = getUniqueGift
+mt_get_unique_gift = getUniqueGift
+
 class convertGiftToStars(TypedDict, total=False):
     business_connection_id: str
     owned_gift_id: str
@@ -25836,6 +27504,15 @@ class transferGift(TypedDict, total=False):
 transfer_gift = transferGift
 mt_transferGift = transferGift
 mt_transfer_gift = transferGift
+
+class deleteBusinessAccountGift(TypedDict, total=False):
+    business_connection_id: str
+    owned_gift_id: str
+
+
+delete_business_account_gift = deleteBusinessAccountGift
+mt_deleteBusinessAccountGift = deleteBusinessAccountGift
+mt_delete_business_account_gift = deleteBusinessAccountGift
 
 class postStory(TypedDict, total=False):
     business_connection_id: str
@@ -26007,6 +27684,28 @@ class editMessageChecklist(TypedDict, total=False):
 edit_message_checklist = editMessageChecklist
 mt_editMessageChecklist = editMessageChecklist
 mt_edit_message_checklist = editMessageChecklist
+
+class editMessageWidgetData(TypedDict, total=False):
+    chat_id: int | str
+    message_id: int
+    inline_message_id: str
+    public_data: str
+    chat_data: str
+
+
+edit_message_widget_data = editMessageWidgetData
+mt_editMessageWidgetData = editMessageWidgetData
+mt_edit_message_widget_data = editMessageWidgetData
+
+class editSharedWidgetData(TypedDict, total=False):
+    widget_id: str
+    public_data: str
+    cache_time: int
+
+
+edit_shared_widget_data = editSharedWidgetData
+mt_editSharedWidgetData = editSharedWidgetData
+mt_edit_shared_widget_data = editSharedWidgetData
 
 class editMessageReplyMarkup(TypedDict, total=False):
     business_connection_id: str

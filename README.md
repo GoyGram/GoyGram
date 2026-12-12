@@ -95,6 +95,10 @@ asyncio.run(app.run())
 
 If your Bot API connection is direct and does not use environment proxies or `.netrc` credentials, set `bot_trust_env=False` to skip those lookups on every request. The default remains `True`.
 
+Use `dev_validate=True` in local Bot API development to catch misspelled arguments and basic type errors before sending a request. It is off by default. Methods not in the bundled parameter table still dispatch dynamically. Known RPCs have editor signatures for both arguments and results; type hints never validate or convert the runtime response.
+
+Use `offline_schema=True` for an MTProto client that must not fetch TL schemas. Start once online or provision `api.tl`, `mtproto.tl`, and `schema.layer` in `~/.goygram/cache` beforehand. The option does not disable the connection to Telegram. The native codec is shared by clients in the same process; use the flag for all MTProto clients there if none should start a schema updater. Online refresh checks the TL declarations used by core operations before activating a new layer.
+
 ### Key features
 
 - **Ready**: `pip install goygram`. Python 3.13 and newer, with wheels for Linux, Windows, macOS and Android.
@@ -105,6 +109,8 @@ If your Bot API connection is direct and does not use environment proxies or `.n
 - **Sessions in one place**: a `Session` is your in-memory state, the `.vault` file and a portable encrypted string at once. No separate MemorySession, StringSession and SQLiteSession classes to keep in sync.
 - **Encrypted session vault**: use `GOYGRAM_VAULT_KEY` for a separate secret. See the vault setup below before migrating an existing session.
 - **Light**: `aiohttp`, `rich` and `qrcode`. That is the whole dependency list.
+- **Opt-in middleware**: register `@app.middleware` to wrap updates; an app with no middleware uses the unchanged dispatcher.
+- **Persistent state and screens**: plug in point-based async storage or use the included SQLite WAL backend. Import `goygram.ui` to render persistent screens on either transport; no extra package is required.
 - **Streaming MTProto uploads**: upload up to four parts at once on one connection without buffering the entire file. Pass `concurrency=1` to `upload_file` for sequential uploads.
 - **Bots over MTProto**: pass `bot_token` together with `api_id` and `api_hash`, and the bot speaks raw MTProto instead of HTTP.
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Callable
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 
 class StateItem:
@@ -16,15 +16,32 @@ class StateItem:
         self.expiry = expiry
 
 
+StateKey = tuple[int, int]
+
+
+class AsyncStorage(Protocol):
+    async def get(self, key: StateKey) -> StateItem | None: ...
+
+    async def set(self, key: StateKey, item: StateItem) -> None: ...
+
+    async def update_data(self, key: StateKey, data: dict[str, Any]) -> dict[str, Any] | None: ...
+
+    async def clear(self, key: StateKey) -> None: ...
+
+
 class FSMEngine:
     def __init__(
         self,
         ttl: float = 3600.0,
         *,
         backend: Any | None = None,
+        storage: AsyncStorage | None = None,
         on_change: Callable[[list[dict[str, Any]]], Any] | None = None,
     ) -> None:
-        self._states: dict[tuple[int, int], StateItem] = {}
+        if storage is not None and (backend is not None or on_change is not None):
+            raise ValueError("AsyncStorage cannot be combined with snapshot persistence")
+        self._states: dict[StateKey, StateItem] = {}
+        self._storage = storage
         self._ttl = ttl
         self._backend = backend
         self._on_change = on_change
@@ -66,7 +83,17 @@ class FSMEngine:
             if expiry > now and type(data) is dict:
                 self._states[(chat_id, user_id)] = StateItem(state, cast(dict[str, Any], data).copy(), expiry)
 
+    @property
+    def is_async(self) -> bool:
+        return self._storage is not None
+
+    def _require_memory(self) -> None:
+        if self._storage is not None:
+            raise RuntimeError("use the asynchronous FSM methods with AsyncStorage")
+
     def _changed(self) -> None:
+        if self._backend is None and self._on_change is None:
+            return
         snap = self.snapshot()
         if self._backend is not None:
             self._backend.save(snap)
@@ -74,6 +101,7 @@ class FSMEngine:
             self._on_change(snap)
 
     def set(self, chat_id: int | str, user_id: int | str, state: str, data: dict[str, Any] | None = None, ttl: float | None = None) -> None:
+        self._require_memory()
         key = (int(chat_id), int(user_id))
         existing = self._states.get(key)
         now = time.time()
@@ -81,13 +109,14 @@ class FSMEngine:
         if existing is not None and existing.expiry > now:
             if data is not None:
                 existing.data.update(data)
-            existing.state = state
+            existing.state = str(state)
             existing.expiry = exp
         else:
-            self._states[key] = StateItem(state, dict(data) if data is not None else {}, exp)
+            self._states[key] = StateItem(str(state), dict(data) if data is not None else {}, exp)
         self._changed()
 
     def get(self, chat_id: int | str, user_id: int | str) -> str | None:
+        self._require_memory()
         key = (int(chat_id), int(user_id))
         item = self._states.get(key)
         if item is None:
@@ -99,6 +128,7 @@ class FSMEngine:
         return item.state
 
     def get_data(self, chat_id: int | str, user_id: int | str) -> dict[str, Any] | None:
+        self._require_memory()
         key = (int(chat_id), int(user_id))
         item = self._states.get(key)
         if item is None:
@@ -110,10 +140,68 @@ class FSMEngine:
         return item.data.copy()
 
     def clear(self, chat_id: int | str, user_id: int | str) -> None:
+        self._require_memory()
         self._states.pop((int(chat_id), int(user_id)), None)
         self._changed()
 
+    async def _load_item(self, key: StateKey) -> StateItem | None:
+        storage = self._storage
+        if storage is None:
+            return self._states.get(key)
+        item = await storage.get(key)
+        return item if item is not None and item.expiry > time.time() else None
+
+    async def aset(
+        self, chat_id: int | str, user_id: int | str, state: str,
+        data: dict[str, Any] | None = None, ttl: float | None = None,
+    ) -> None:
+        storage = self._storage
+        if storage is None:
+            self.set(chat_id, user_id, state, data, ttl)
+            return
+        key = (int(chat_id), int(user_id))
+        item = await self._load_item(key)
+        merged = {**(item.data if item is not None else {}), **(data or {})}
+        expiry = time.time() + (ttl if ttl is not None else self._ttl)
+        await storage.set(key, StateItem(str(state), merged, expiry))
+
+    async def aget(self, chat_id: int | str, user_id: int | str) -> str | None:
+        if self._storage is None:
+            return self.get(chat_id, user_id)
+        item = await self._load_item((int(chat_id), int(user_id)))
+        return item.state if item is not None else None
+
+    async def aget_data(self, chat_id: int | str, user_id: int | str) -> dict[str, Any] | None:
+        if self._storage is None:
+            return self.get_data(chat_id, user_id)
+        item = await self._load_item((int(chat_id), int(user_id)))
+        return item.data.copy() if item is not None else None
+
+    async def aupdate_data(
+        self, chat_id: int | str, user_id: int | str, data: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        storage = self._storage
+        key = (int(chat_id), int(user_id))
+        if storage is not None:
+            updated = await storage.update_data(key, data)
+            return updated.copy() if updated is not None else None
+        if self.get(*key) is None:
+            return None
+        item = self._states[key]
+        item.data.update(data)
+        self._changed()
+        return item.data.copy()
+
+    async def aclear(self, chat_id: int | str, user_id: int | str) -> None:
+        storage = self._storage
+        if storage is None:
+            self.clear(chat_id, user_id)
+            return
+        await storage.clear((int(chat_id), int(user_id)))
+
     async def start(self) -> None:
+        if self._storage is not None:
+            return
         self._stop_ev.clear()
         if self._task is None or self._task.done():
             self._task = asyncio.create_task(self._cleanup_loop())

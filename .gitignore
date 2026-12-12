@@ -30,3 +30,5 @@ tests/
 live.vault*
 observatory/
 uv.lock
+
+/docs/fsm-ui.md
