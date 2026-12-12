@@ -605,41 +605,48 @@ def _mt_result(result: object) -> object:
     return response.get("result")
 
 
+def _positive_message_id(value: object) -> int | None:
+    return value if type(value) is int and value > 0 else None
+
+
+def _sent_message_ids(updates: list[object]) -> set[int]:
+    assigned: set[int] = set()
+    outgoing: set[int] = set()
+    for value in updates:
+        if not isinstance(value, dict):
+            continue
+        update = cast(_Data, value)
+        constructor = update.get("_")
+        if constructor == "updateMessageID":
+            if (message_id := _positive_message_id(update.get("id"))) is not None:
+                assigned.add(message_id)
+        elif constructor in {"updateNewMessage", "updateNewChannelMessage"}:
+            message = update.get("message")
+            if not isinstance(message, dict):
+                continue
+            message = cast(_Data, message)
+            if message.get("out") and (message_id := _positive_message_id(message.get("id"))) is not None:
+                outgoing.add(message_id)
+    return assigned or outgoing
+
+
 def _message_id(result: object, transport: str) -> int:
     if transport == "mt":
         result = _mt_result(result)
     if isinstance(result, dict):
-        result = cast(_Data, result)
+        response = cast(_Data, result)
         if transport == "bot":
-            value = result.get("message_id")
-            if type(value) is int and value > 0:
-                return value
-        elif result.get("_") == "updateShortSentMessage":
-            value = result.get("id")
-            if type(value) is int and value > 0:
-                return value
+            message_id = _positive_message_id(response.get("message_id"))
+        elif response.get("_") == "updateShortSentMessage":
+            message_id = _positive_message_id(response.get("id"))
         else:
-            updates = result.get("updates")
-            if isinstance(updates, list):
-                ids: set[int] = set()
-                sent: set[int] = set()
-                for update in cast(list[object], updates):
-                    if not isinstance(update, dict):
-                        continue
-                    update = cast(_Data, update)
-                    if update.get("_") == "updateMessageID":
-                        value = update.get("id")
-                        if type(value) is int and value > 0:
-                            ids.add(value)
-                    elif update.get("_") in {"updateNewMessage", "updateNewChannelMessage"}:
-                        message = update.get("message")
-                        if isinstance(message, dict) and cast(_Data, message).get("out"):
-                            value = cast(_Data, message).get("id")
-                            if type(value) is int and value > 0:
-                                sent.add(value)
-                candidates = ids or sent
-                if len(candidates) == 1:
-                    return candidates.pop()
+            updates = response.get("updates")
+            candidates: set[int] = (
+                _sent_message_ids(cast(list[object], updates)) if isinstance(updates, list) else set()
+            )
+            message_id = candidates.pop() if len(candidates) == 1 else None
+        if message_id is not None:
+            return message_id
     raise RuntimeError("Telegram did not return a unique ID for the screen message")
 
 

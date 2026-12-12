@@ -1,4 +1,4 @@
-use super::{SchemaInput, TlConstructor, TlFieldDef, TlMethod};
+use crate::tl_schema::{SchemaInput, TlConstructor, TlFieldDef, TlMethod};
 use std::collections::HashMap;
 
 fn whitespace(c: char) -> bool {

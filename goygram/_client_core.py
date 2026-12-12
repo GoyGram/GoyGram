@@ -18,6 +18,7 @@ from goygram._client_parts import chats as _chats
 from goygram._client_parts import polls as _polls
 from goygram._client_parts import stories as _stories
 from goygram._client_parts import history as _history
+from goygram._client_parts.context import HandlerGroup as _HandlerGroup, UsingContext as _UsingCtx
 from goygram._client_parts.common import find_ctor, is_filter
 from goygram._client_parts.persistence import EntityPersistence, await_entity_io
 from goygram._client_iterators import _DialogIter, _HistoryIter, _SearchIter
@@ -34,7 +35,7 @@ from goygram.security import bootstrap_session
 from goygram.utils import parse_decimal_int, print_methods
 
 if TYPE_CHECKING:
-    from contextvars import ContextVar, Token
+    from contextvars import ContextVar
     from goygram.core.disp import Middleware
     from goygram.core.fsm import AsyncStorage
     from goygram.filters import Filter, FilterLike
@@ -54,110 +55,6 @@ async def _call(fn: Callable[..., Any], *args: Any, **kw: Any) -> Any:
     if inspect.iscoroutinefunction(fn) or asyncio.iscoroutine(out):
         return await out
     return out
-
-
-class _UsingCtx:
-    __slots__ = ("app", "which", "prev", "token", "route", "resolve")
-
-    def __init__(
-        self,
-        app: "AppCore",
-        which: str,
-        route: ContextVar[str | None] | None,
-        resolve: Callable[[str], str],
-    ) -> None:
-        self.app = app
-        self.which = which
-        self.prev = app.default_transport
-        self.token: Token[str | None] | None = None
-        self.route = route
-        self.resolve = resolve
-
-    async def __aenter__(self) -> "AppCore":
-        route = self.route
-        if route is None:
-            self.prev = self.app.default_transport
-            self.app.use(self.which)
-        else:
-            self.token = route.set(self.resolve(self.which))
-        return self.app
-
-    async def __aexit__(self, *exc: Any) -> None:
-        route = self.route
-        if route is None:
-            self.app.default_transport = self.prev
-        elif self.token is not None:
-            route.reset(self.token)
-            self.token = None
-
-
-class _HandlerGroup:
-    __slots__ = ("app", "name", "_members")
-
-    def __init__(self, app: "AppCore", name: str) -> None:
-        self.app = app
-        self.name = name
-        self._members: dict[str, list[Fn]] = {
-            "hook": [],
-            "edit_hook": [],
-            "cb_hook": [],
-            "inline_hook": [],
-            "poll_hook": [],
-            "member_hook": [],
-            "update_hook": [],
-        }
-
-    _names = {
-        "on_msg": "hook",
-        "on_edit": "edit_hook",
-        "on_cb": "cb_hook",
-        "on_inline": "inline_hook",
-        "on_poll": "poll_hook",
-        "on_member": "member_hook",
-        "on_update": "update_hook",
-    }
-
-    def __getattr__(self, item: str) -> Any:
-        if item.startswith("_"):
-            raise AttributeError(item)
-        key = self._names.get(item)
-        if key is None:
-            raise AttributeError(item)
-        target = self._members[key]
-
-        def _wrap(fn: Fn) -> Fn:
-            if is_filter(fn):
-                raise TypeError("pass filters via filt= keyword")
-            target.append(fn)
-            host = getattr(self.app, key)
-            host.append(fn)
-            return fn
-
-        return _wrap
-
-    def disable(self) -> None:
-        for hooks in self._members.values():
-            for fn in hooks:
-                for host in self._hosts():
-                    try:
-                        host.remove(fn)
-                    except ValueError:
-                        pass
-
-    def enable(self) -> None:
-        for key, hooks in self._members.items():
-            host = getattr(self.app, key)
-            for fn in hooks:
-                if fn not in host:
-                    host.append(fn)
-
-    def clear(self) -> None:
-        self.disable()
-        for hooks in self._members.values():
-            hooks.clear()
-
-    def _hosts(self) -> list[list[Fn]]:
-        return [getattr(self.app, key) for key in self._members]
 
 
 @dataclass(frozen=True)
@@ -1112,6 +1009,55 @@ class AppCore(EntityPersistence, ClientMedia):
                 if cancelled:
                     raise asyncio.CancelledError
 
+    async def _start_mt_intake(self, tasks: list[asyncio.Task[None]]) -> None:
+        if self.mt:
+            self.log.info("MT transport is enabled.")
+            await bootstrap_session(
+                self,
+                api_id=self.api_id,
+                api_hash=self.api_hash,
+                session_name=self.session_name,
+                bot_token=self.bot_token,
+                session=self.session,
+            )
+            if self.intake == "auto":
+                if self.bot is None:
+                    self.intake = "mtproto"
+                elif self.session.is_bot:
+                    self.intake = "mtproto"
+                else:
+                    self.intake = "dual"
+            await self.mt.start()
+            if self.mt.reader_task is not None:
+                tasks.append(self.mt.reader_task)
+            try:
+                await self.mt.call("updates.getState", api_id=self.api_id)
+            except Exception as exc:
+                self.log.debug("Initial MTProto state request failed: %s", type(exc).__name__)
+        elif self.intake == "auto":
+            self.intake = "api"
+
+    async def _start_bot_intake(self, tasks: list[asyncio.Task[None]]) -> None:
+        transport = self.bot
+        if transport is None:
+            return
+        self.log.info("Bot transport is enabled.")
+        if self.mt is not None:
+            if self.intake != "dual":
+                self.log.info("Hybrid mode: updates are served exclusively by MTProto; Bot API polling is off.")
+                return
+            self.log.info(
+                "Dual-intake mode: updates flow from BOTH MTProto and Bot API; cross-transport dedup is active."
+            )
+        if transport.webhook_url:
+            await transport.start_webhook()
+            return
+        try:
+            await self.bot_req("deleteWebhook", drop_pending_updates=False)
+        except Exception as error:
+            self.log.error("Failed to clear webhook before polling: %r", error)
+        tasks.append(asyncio.create_task(transport.spin(), name="bot"))
+
     async def run(self) -> None:
         """Run the client until shutdown, including configured update intake."""
         self.log.info("Starting GoyGram core.")
@@ -1120,48 +1066,8 @@ class AppCore(EntityPersistence, ClientMedia):
         try:
             tasks.append(asyncio.create_task(self.disp.consume(), name="disp"))
             await self.fsm.start()
-            if self.mt:
-                self.log.info("MT transport is enabled.")
-                await bootstrap_session(
-                    self,
-                    api_id=self.api_id,
-                    api_hash=self.api_hash,
-                    session_name=self.session_name,
-                    bot_token=self.bot_token,
-                    session=self.session,
-                )
-                if self.intake == "auto":
-                    if self.bot is None:
-                        self.intake = "mtproto"
-                    elif self.session.is_bot:
-                        self.intake = "mtproto"
-                    else:
-                        self.intake = "dual"
-                await self.mt.start()
-                if self.mt.reader_task is not None:
-                    tasks.append(self.mt.reader_task)
-                try:
-                    await self.mt.call("updates.getState", api_id=self.api_id)
-                except Exception as exc:
-                    self.log.debug("Initial MTProto state request failed: %s", type(exc).__name__)
-            elif self.intake == "auto":
-                self.intake = "api"
-            if self.bot:
-                self.log.info("Bot transport is enabled.")
-                if self.mt is not None and self.intake != "dual":
-                    self.log.info("Hybrid mode: updates are served exclusively by MTProto; Bot API polling is off.")
-                if self.mt is not None and self.intake == "dual":
-                    self.log.info(
-                        "Dual-intake mode: updates flow from BOTH MTProto and Bot API; cross-transport dedup is active."
-                    )
-                if self.bot.webhook_url and (self.mt is None or self.intake == "dual"):
-                    await self.bot.start_webhook()
-                elif self.mt is None or self.intake == "dual":
-                    try:
-                        await self.bot_req("deleteWebhook", drop_pending_updates=False)
-                    except Exception as e:
-                        self.log.error("Failed to clear webhook before polling: %r", e)
-                    tasks.append(asyncio.create_task(self.bot.spin(), name="bot"))
+            await self._start_mt_intake(tasks)
+            await self._start_bot_intake(tasks)
             stop_wait = asyncio.create_task(self.stop_ev.wait(), name="stop-wait")
             done, _ = await asyncio.wait({stop_wait, *tasks}, return_when=asyncio.FIRST_COMPLETED)
             if stop_wait not in done:

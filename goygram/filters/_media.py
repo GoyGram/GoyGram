@@ -74,9 +74,9 @@ class media_size(Filter):
     def __init__(self, min_bytes: int | None = None, max_bytes: int | None = None):
         self._mn = min_bytes
         self._mx = max_bytes
-        super().__init__(fn=self._chk, name=f"media_size({min_bytes},{max_bytes})")
+        super().__init__(fn=self._matches_event, name=f"media_size({min_bytes},{max_bytes})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         sz = media_bytes(e)
         if sz <= 0:
             return False
@@ -91,9 +91,9 @@ class media_duration(Filter):
     def __init__(self, min_secs: float | None = None, max_secs: float | None = None):
         self._mn = min_secs
         self._mx = max_secs
-        super().__init__(fn=self._chk, name=f"media_duration({min_secs},{max_secs})")
+        super().__init__(fn=self._matches_event, name=f"media_duration({min_secs},{max_secs})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         dur = event_media_duration(e)
         if dur <= 0:
             return False
@@ -107,9 +107,9 @@ class media_duration(Filter):
 class media_mime(Filter):
     def __init__(self, mime_prefix: str):
         self._mp = mime_prefix.lower()
-        super().__init__(fn=self._chk, name=f"media_mime({mime_prefix})")
+        super().__init__(fn=self._matches_event, name=f"media_mime({mime_prefix})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         return event_media_mime(e).lower().startswith(self._mp)
 
 
@@ -117,9 +117,9 @@ class media_width(Filter):
     def __init__(self, min_w: int | None = None, max_w: int | None = None):
         self._mn = min_w
         self._mx = max_w
-        super().__init__(fn=self._chk, name=f"media_width({min_w},{max_w})")
+        super().__init__(fn=self._matches_event, name=f"media_width({min_w},{max_w})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         for k in ("photo", "video", "animation", "sticker", "video_note"):
             obj: dict[str, Any] | list[dict[str, Any] | None] | None = event_get(e, k)
             w = 0
@@ -143,9 +143,9 @@ class media_height(Filter):
     def __init__(self, min_h: int | None = None, max_h: int | None = None):
         self._mn = min_h
         self._mx = max_h
-        super().__init__(fn=self._chk, name=f"media_height({min_h},{max_h})")
+        super().__init__(fn=self._matches_event, name=f"media_height({min_h},{max_h})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         for k in ("photo", "video", "animation", "sticker", "video_note"):
             obj: dict[str, Any] | list[dict[str, Any] | None] | None = event_get(e, k)
             h = 0
@@ -168,9 +168,9 @@ class media_height(Filter):
 class file_name(Filter):
     def __init__(self, pattern: str, flags: int = 0):
         self._rx = _re.compile(pattern, flags)
-        super().__init__(fn=self._chk, name=f"file_name({pattern!r})")
+        super().__init__(fn=self._matches_event, name=f"file_name({pattern!r})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         for k in (
             "document",
             "audio",
@@ -191,9 +191,9 @@ class file_name(Filter):
 class specific_media_group(Filter):
     def __init__(self, mgid: str | int):
         self._mg = str(mgid)
-        super().__init__(fn=self._chk, name=f"specific_media_group({mgid})")
+        super().__init__(fn=self._matches_event, name=f"specific_media_group({mgid})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         mg = event_get(e, "media_group_id")
         return str(mg) == self._mg if mg is not None else False
 
@@ -202,9 +202,9 @@ class album_len(Filter):
     def __init__(self, min_n: int | None = None, max_n: int | None = None):
         self._mn = min_n
         self._mx = max_n
-        super().__init__(fn=self._chk, name=f"album_len({min_n},{max_n})")
+        super().__init__(fn=self._matches_event, name=f"album_len({min_n},{max_n})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         arr: list[object] | dict[str, object] = event_get(e, "photo") or event_get(e, "media") or []
         if not isinstance(arr, list):
             return False
@@ -219,9 +219,9 @@ class album_len(Filter):
 class caption_regex(Filter):
     def __init__(self, pattern: str, flags: int = 0):
         self._rx = _re.compile(pattern, flags)
-        super().__init__(fn=self._chk, name=f"caption_regex({pattern!r})")
+        super().__init__(fn=self._matches_event, name=f"caption_regex({pattern!r})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         cap = event_get(e, "caption") or ""
         m = self._rx.search(str(cap))
         if m:
@@ -237,9 +237,9 @@ class caption_contains(Filter):
     def __init__(self, substring: str, ignore_case: bool = True):
         self._s = substring.lower() if ignore_case else substring
         self._ic = ignore_case
-        super().__init__(fn=self._chk, name=f"caption_contains({substring!r})")
+        super().__init__(fn=self._matches_event, name=f"caption_contains({substring!r})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         cap = str(event_get(e, "caption") or "")
         return self._s in (cap.lower() if self._ic else cap)
 
@@ -248,9 +248,9 @@ class caption_len(Filter):
     def __init__(self, min_len: int | None = None, max_len: int | None = None):
         self._mn = min_len
         self._mx = max_len
-        super().__init__(fn=self._chk, name=f"caption_len({min_len},{max_len})")
+        super().__init__(fn=self._matches_event, name=f"caption_len({min_len},{max_len})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         n = len(str(event_get(e, "caption") or ""))
         if self._mn is not None and n < self._mn:
             return False

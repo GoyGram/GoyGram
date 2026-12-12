@@ -21,12 +21,12 @@ class once(Filter):
         self._inner = inner
         self._async_inner = _async_inner(inner)
         super().__init__(
-            fn=self._chk,
+            fn=self._matches_event,
             name="once",
-            _async_fn=self._achk if self._async_inner is not None else None,
+            _async_fn=self._matches_event_async if self._async_inner is not None else None,
         )
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         if self._ok:
             return False
         ok = self._inner(e) if self._inner else True
@@ -34,10 +34,10 @@ class once(Filter):
             self._ok = True
         return ok
 
-    async def _achk(self, e: Obj) -> bool:
+    async def _matches_event_async(self, e: Obj) -> bool:
         inner = self._async_inner
         if inner is None:
-            return self._chk(e)
+            return self._matches_event(e)
         if self._ok or not await inner.matches(e) or self._ok:
             return False
         self._ok = True
@@ -51,12 +51,12 @@ class limit(Filter):
         self._inner = inner
         self._async_inner = _async_inner(inner)
         super().__init__(
-            fn=self._chk,
+            fn=self._matches_event,
             name=f"limit({n})",
-            _async_fn=self._achk if self._async_inner is not None else None,
+            _async_fn=self._matches_event_async if self._async_inner is not None else None,
         )
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         if self._cnt >= self._max:
             return False
         ok = self._inner(e) if self._inner else True
@@ -64,10 +64,10 @@ class limit(Filter):
             self._cnt += 1
         return ok
 
-    async def _achk(self, e: Obj) -> bool:
+    async def _matches_event_async(self, e: Obj) -> bool:
         inner = self._async_inner
         if inner is None:
-            return self._chk(e)
+            return self._matches_event(e)
         if self._cnt >= self._max or not await inner.matches(e) or self._cnt >= self._max:
             return False
         self._cnt += 1
@@ -83,22 +83,22 @@ class every_n(Filter):
         self._inner = inner
         self._async_inner = _async_inner(inner)
         super().__init__(
-            fn=self._chk,
+            fn=self._matches_event,
             name=f"every_n({n})",
-            _async_fn=self._achk if self._async_inner is not None else None,
+            _async_fn=self._matches_event_async if self._async_inner is not None else None,
         )
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         ok = self._inner(e) if self._inner else True
         if not ok:
             return False
         self._cnt = (self._cnt + 1) % self._n
         return not self._cnt
 
-    async def _achk(self, e: Obj) -> bool:
+    async def _matches_event_async(self, e: Obj) -> bool:
         inner = self._async_inner
         if inner is None:
-            return self._chk(e)
+            return self._matches_event(e)
         if not await inner.matches(e):
             return False
         self._cnt = (self._cnt + 1) % self._n
@@ -163,9 +163,9 @@ class cooldown(Filter):
         self._async_inner = _async_inner(inner)
         self._key = key
         super().__init__(
-            fn=self._chk,
+            fn=self._matches_event,
             name=f"cooldown({seconds}s)",
-            _async_fn=self._achk if self._async_inner is not None else None,
+            _async_fn=self._matches_event_async if self._async_inner is not None else None,
         )
 
     def _ready(self, key: str, now: float) -> bool:
@@ -175,17 +175,17 @@ class cooldown(Filter):
         previous = self._last.get(key)
         return now >= previous[0] if previous is not None else len(self._last) < _MAX_RATE_KEYS or self._last.evict
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         key = str(getattr(e, self._key, "__g__"))
         now = _time.monotonic()
         if not self._ready(key, now) or (self._inner is not None and not self._inner(e)):
             return False
         return self._secs <= 0 or self._last.remember(key, now + self._secs, None)
 
-    async def _achk(self, e: Obj) -> bool:
+    async def _matches_event_async(self, e: Obj) -> bool:
         inner = self._async_inner
         if inner is None:
-            return self._chk(e)
+            return self._matches_event(e)
         key = str(getattr(e, self._key, "__g__"))
         if not self._ready(key, _time.monotonic()) or not await inner.matches(e):
             return False
@@ -212,9 +212,9 @@ class throttled(Filter):
         self._async_inner = _async_inner(inner)
         self._key = key
         super().__init__(
-            fn=self._chk,
+            fn=self._matches_event,
             name=f"throttled({rate}/{per}s)",
-            _async_fn=self._achk if self._async_inner is not None else None,
+            _async_fn=self._matches_event_async if self._async_inner is not None else None,
         )
 
     def _ready(self, key: str, now: float) -> bool:
@@ -236,17 +236,17 @@ class throttled(Filter):
         ts.append(now)
         return self._win.remember(key, now + self._per, ts)
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         key = str(getattr(e, self._key, "__g__"))
         now = _time.monotonic()
         if not self._ready(key, now) or (self._inner is not None and not self._inner(e)):
             return False
         return self._record(key, now)
 
-    async def _achk(self, e: Obj) -> bool:
+    async def _matches_event_async(self, e: Obj) -> bool:
         inner = self._async_inner
         if inner is None:
-            return self._chk(e)
+            return self._matches_event(e)
         key = str(getattr(e, self._key, "__g__"))
         if not self._ready(key, _time.monotonic()) or not await inner.matches(e):
             return False

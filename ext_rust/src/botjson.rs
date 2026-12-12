@@ -20,7 +20,9 @@ fn parse_value<'py>(
             Some(py.None().into_bound(py))
         }
         Peek::True | Peek::False => Some(
-            PyBool::new(py, jiter.known_bool(peek).ok()?).to_owned().into_any()
+            PyBool::new(py, jiter.known_bool(peek).ok()?)
+                .to_owned()
+                .into_any(),
         ),
         Peek::String => Some(PyString::new(py, jiter.known_str().ok()?).into_any()),
         Peek::Array => {
@@ -56,15 +58,27 @@ fn parse_value<'py>(
             Some(dict.into_any())
         }
         _ => match jiter.known_number(peek) {
-            Ok(NumberAny::Int(NumberInt::Int(value))) => Some(value.into_pyobject(py).ok()?.into_any()),
+            Ok(NumberAny::Int(NumberInt::Int(value))) => {
+                Some(value.into_pyobject(py).ok()?.into_any())
+            }
             Ok(NumberAny::Float(value)) => Some(value.into_pyobject(py).ok()?.into_any()),
-            Err(JiterError { error_type: JiterErrorType::JsonError(JsonErrorType::NumberOutOfRange), .. }) => {
+            Err(JiterError {
+                error_type: JiterErrorType::JsonError(JsonErrorType::NumberOutOfRange),
+                ..
+            }) => {
                 let mut probe = jiter.clone();
                 let raw = probe.next_number_bytes().ok()?;
                 if !raw.iter().any(|byte| matches!(byte, b'.' | b'e' | b'E')) {
                     return None;
                 }
-                Some(jiter.known_float(peek).ok()?.into_pyobject(py).ok()?.into_any())
+                Some(
+                    jiter
+                        .known_float(peek)
+                        .ok()?
+                        .into_pyobject(py)
+                        .ok()?
+                        .into_any(),
+                )
             }
             Err(_) => None,
         },

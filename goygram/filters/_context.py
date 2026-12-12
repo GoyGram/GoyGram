@@ -38,9 +38,9 @@ class chat_type(Filter):
 class chat(Filter):
     def __init__(self, chat_id: int | str):
         self._cid = chat_id
-        super().__init__(fn=self._chk, name=f"chat({chat_id})")
+        super().__init__(fn=self._matches_event, name=f"chat({chat_id})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         cid = getattr(e, "chat_id", None)
         if cid is None:
             return False
@@ -53,9 +53,9 @@ class chat(Filter):
 class any_chat(Filter):
     def __init__(self, *chat_ids: int | str):
         self._ids = {str(c) for c in chat_ids}
-        super().__init__(fn=self._chk, name=f"any_chat({chat_ids})")
+        super().__init__(fn=self._matches_event, name=f"any_chat({chat_ids})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         cid = getattr(e, "chat_id", None)
         return str(cid) in self._ids if cid is not None else False
 
@@ -63,9 +63,9 @@ class any_chat(Filter):
 class not_chat(Filter):
     def __init__(self, *chat_ids: int | str):
         self._ids = {str(c) for c in chat_ids}
-        super().__init__(fn=self._chk, name=f"not_chat({chat_ids})")
+        super().__init__(fn=self._matches_event, name=f"not_chat({chat_ids})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         cid = getattr(e, "chat_id", None)
         return str(cid) not in self._ids if cid is not None else True
 
@@ -73,9 +73,9 @@ class not_chat(Filter):
 class topic(Filter):
     def __init__(self, topic_id: int):
         self._tid = topic_id
-        super().__init__(fn=self._chk, name=f"topic({topic_id})")
+        super().__init__(fn=self._matches_event, name=f"topic({topic_id})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         tid = event_get(e, "message_thread_id")
         if tid is None:
             return False
@@ -100,9 +100,9 @@ me = Filter(
 class from_user(Filter):
     def __init__(self, user_id: int):
         self._uid = user_id
-        super().__init__(fn=self._chk, name=f"from_user({user_id})")
+        super().__init__(fn=self._matches_event, name=f"from_user({user_id})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         fid = getattr(e, "from_id", None)
         if fid is None:
             return False
@@ -112,9 +112,9 @@ class from_user(Filter):
 class from_any(Filter):
     def __init__(self, *user_ids: int):
         self._ids = set(user_ids)
-        super().__init__(fn=self._chk, name=f"from_any({user_ids})")
+        super().__init__(fn=self._matches_event, name=f"from_any({user_ids})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         fid = getattr(e, "from_id", None)
         if fid is None:
             return False
@@ -127,9 +127,9 @@ class from_any(Filter):
 class not_from(Filter):
     def __init__(self, *user_ids: int):
         self._ids = set(user_ids)
-        super().__init__(fn=self._chk, name=f"not_from({user_ids})")
+        super().__init__(fn=self._matches_event, name=f"not_from({user_ids})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         fid = getattr(e, "from_id", None)
         if fid is None:
             return True
@@ -166,9 +166,9 @@ is_mutual_contact = Filter(lambda e: bool(event_get(e, "from", "is_mutual_contac
 class lang_code(Filter):
     def __init__(self, lang: str):
         self._lang = lang.lower()
-        super().__init__(fn=self._chk, name=f"lang_code({lang})")
+        super().__init__(fn=self._matches_event, name=f"lang_code({lang})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         lc = event_get(e, "from", "language_code")
         return str(lc or "").lower() == self._lang
 
@@ -244,9 +244,9 @@ noforwards = Filter(lambda e: bool(event_get(e, "noforwards")), name="noforwards
 class views(Filter):
     def __init__(self, min_views: int):
         self._min = min_views
-        super().__init__(fn=self._chk, name=f"views({min_views})")
+        super().__init__(fn=self._matches_event, name=f"views({min_views})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         v = event_get(e, "views")
         value = event_int(v if v is not None else 0)
         return value is not None and value >= self._min
@@ -255,9 +255,9 @@ class views(Filter):
 class forwards(Filter):
     def __init__(self, min_forwards: int):
         self._min = min_forwards
-        super().__init__(fn=self._chk, name=f"forwards({min_forwards})")
+        super().__init__(fn=self._matches_event, name=f"forwards({min_forwards})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         f = event_get(e, "forwards")
         value = event_int(f if f is not None else 0)
         return value is not None and value >= self._min
@@ -278,9 +278,9 @@ signature = Filter(lambda e: bool(event_get(e, "author_signature")), name="signa
 class message_id(Filter):
     def __init__(self, msg_id: int):
         self._mid = msg_id
-        super().__init__(fn=self._chk, name=f"message_id({msg_id})")
+        super().__init__(fn=self._matches_event, name=f"message_id({msg_id})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         mid = getattr(e, "id", None) or getattr(e, "msg_id", None)
         return same_event_int(mid, self._mid)
 
@@ -444,27 +444,27 @@ class update_type(Filter):
 
     def __init__(self, *types: str):
         self._ts = {self._MAP.get(t, t) for t in types}
-        super().__init__(fn=self._chk, name=f"update_type({types})")
+        super().__init__(fn=self._matches_event, name=f"update_type({types})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         return getattr(e, "kind", None) in self._ts or getattr(e, "update_type", None) in self._ts
 
 
 class network(Filter):
     def __init__(self, net: str):
         self._net = net
-        super().__init__(fn=self._chk, name=f"network({net})")
+        super().__init__(fn=self._matches_event, name=f"network({net})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         return getattr(e, "src", None) == self._net
 
 
 class user(Filter):
     def __init__(self, user_id: int):
         self._uid = user_id
-        super().__init__(fn=self._chk, name=f"user({user_id})")
+        super().__init__(fn=self._matches_event, name=f"user({user_id})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         fid = getattr(e, "from_id", None) or getattr(e, "user_id", None)
         return same_event_int(fid, self._uid)
 
@@ -482,14 +482,14 @@ def _state_key(e: Obj) -> tuple[int, int] | None:
 class state_any(Filter):
     def __init__(self, *names: str):
         self._names = set(names)
-        super().__init__(fn=self._chk, name=f"state_any({names})", _async_fn=self._achk)
+        super().__init__(fn=self._matches_event, name=f"state_any({names})", _async_fn=self._matches_event_async)
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         key = _state_key(e)
         fsm = getattr(e.app, "fsm", None)
         return key is not None and fsm is not None and fsm.get(*key) in self._names
 
-    async def _achk(self, e: Obj) -> bool:
+    async def _matches_event_async(self, e: Obj) -> bool:
         key = _state_key(e)
         fsm = getattr(e.app, "fsm", None)
         if key is None or fsm is None:

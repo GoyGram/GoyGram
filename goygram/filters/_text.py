@@ -34,9 +34,9 @@ class command(Filter):
         self._pfx = prefixes
         self._ic = ignore_case
         self._sep = sep
-        super().__init__(fn=self._chk, name=f"command({','.join(cmds)})")
+        super().__init__(fn=self._matches_event, name=f"command({','.join(cmds)})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         txt = (getattr(e, "text", "") or "").strip()
         if not txt:
             return False
@@ -66,9 +66,9 @@ class command(Filter):
 class regex(Filter):
     def __init__(self, pattern: str, flags: int = 0):
         self._rx = _re.compile(pattern, flags)
-        super().__init__(fn=self._chk, name=f"regex({pattern!r})")
+        super().__init__(fn=self._matches_event, name=f"regex({pattern!r})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         txt = getattr(e, "text", None) or ""
         m = self._rx.search(txt)
         if m:
@@ -83,9 +83,9 @@ class regex(Filter):
 class fullmatch(Filter):
     def __init__(self, pattern: str, flags: int = 0):
         self._rx = _re.compile(pattern, flags)
-        super().__init__(fn=self._chk, name=f"fullmatch({pattern!r})")
+        super().__init__(fn=self._matches_event, name=f"fullmatch({pattern!r})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         txt = getattr(e, "text", None) or ""
         m = self._rx.fullmatch(txt)
         if m:
@@ -100,9 +100,9 @@ class fullmatch(Filter):
 class findall(Filter):
     def __init__(self, pattern: str, flags: int = 0):
         self._rx = _re.compile(pattern, flags)
-        super().__init__(fn=self._chk, name=f"findall({pattern!r})")
+        super().__init__(fn=self._matches_event, name=f"findall({pattern!r})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         txt = getattr(e, "text", None) or ""
         res = self._rx.findall(txt)
         if res:
@@ -117,9 +117,9 @@ class findall(Filter):
 class finditer(Filter):
     def __init__(self, pattern: str, flags: int = 0):
         self._rx = _re.compile(pattern, flags)
-        super().__init__(fn=self._chk, name=f"finditer({pattern!r})")
+        super().__init__(fn=self._matches_event, name=f"finditer({pattern!r})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         txt = getattr(e, "text", None) or ""
         it = self._rx.finditer(txt)
         try:
@@ -137,9 +137,9 @@ class split(Filter):
     def __init__(self, pattern: str, maxsplit: int = 0, flags: int = 0):
         self._rx = _re.compile(pattern, flags)
         self._ms = maxsplit
-        super().__init__(fn=self._chk, name=f"split({pattern!r})")
+        super().__init__(fn=self._matches_event, name=f"split({pattern!r})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         txt = getattr(e, "text", None) or ""
         parts = self._rx.split(txt, maxsplit=self._ms)
         try:
@@ -153,9 +153,9 @@ class contains(Filter):
     def __init__(self, substring: str, ignore_case: bool = True):
         self._s = substring.lower() if ignore_case else substring
         self._ic = ignore_case
-        super().__init__(fn=self._chk, name=f"contains({substring!r})")
+        super().__init__(fn=self._matches_event, name=f"contains({substring!r})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         txt = getattr(e, "text", None) or ""
         return self._s in (txt.lower() if self._ic else txt)
 
@@ -164,9 +164,9 @@ class contains_any(Filter):
     def __init__(self, *substrings: str, ignore_case: bool = True):
         self._ss = tuple(s.lower() if ignore_case else s for s in substrings)
         self._ic = ignore_case
-        super().__init__(fn=self._chk, name=f"contains_any({substrings})")
+        super().__init__(fn=self._matches_event, name=f"contains_any({substrings})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         txt = getattr(e, "text", None) or ""
         t = txt.lower() if self._ic else txt
         return any(s in t for s in self._ss)
@@ -176,9 +176,9 @@ class contains_all(Filter):
     def __init__(self, *substrings: str, ignore_case: bool = True):
         self._ss = tuple(s.lower() if ignore_case else s for s in substrings)
         self._ic = ignore_case
-        super().__init__(fn=self._chk, name=f"contains_all({substrings})")
+        super().__init__(fn=self._matches_event, name=f"contains_all({substrings})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         txt = getattr(e, "text", None) or ""
         t = txt.lower() if self._ic else txt
         return all(s in t for s in self._ss)
@@ -188,9 +188,9 @@ class startswith(Filter):
     def __init__(self, prefix: str, ignore_case: bool = False):
         self._p = prefix.lower() if ignore_case else prefix
         self._ic = ignore_case
-        super().__init__(fn=self._chk, name=f"startswith({prefix!r})")
+        super().__init__(fn=self._matches_event, name=f"startswith({prefix!r})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         txt = getattr(e, "text", None) or ""
         return (txt.lower() if self._ic else txt).startswith(self._p)
 
@@ -199,9 +199,9 @@ class endswith(Filter):
     def __init__(self, suffix: str, ignore_case: bool = False):
         self._s = suffix.lower() if ignore_case else suffix
         self._ic = ignore_case
-        super().__init__(fn=self._chk, name=f"endswith({suffix!r})")
+        super().__init__(fn=self._matches_event, name=f"endswith({suffix!r})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         txt = getattr(e, "text", None) or ""
         return (txt.lower() if self._ic else txt).endswith(self._s)
 
@@ -210,9 +210,9 @@ class text_len(Filter):
     def __init__(self, min_len: int | None = None, max_len: int | None = None):
         self._mn = min_len
         self._mx = max_len
-        super().__init__(fn=self._chk, name=f"text_len({min_len},{max_len})")
+        super().__init__(fn=self._matches_event, name=f"text_len({min_len},{max_len})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         n = len(getattr(e, "text", None) or "")
         if self._mn is not None and n < self._mn:
             return False
@@ -225,9 +225,9 @@ class word_count(Filter):
     def __init__(self, min_w: int | None = None, max_w: int | None = None):
         self._mn = min_w
         self._mx = max_w
-        super().__init__(fn=self._chk, name=f"word_count({min_w},{max_w})")
+        super().__init__(fn=self._matches_event, name=f"word_count({min_w},{max_w})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         n = len((getattr(e, "text", None) or "").split())
         if self._mn is not None and n < self._mn:
             return False
@@ -240,9 +240,9 @@ class line_count(Filter):
     def __init__(self, min_l: int | None = None, max_l: int | None = None):
         self._mn = min_l
         self._mx = max_l
-        super().__init__(fn=self._chk, name=f"line_count({min_l},{max_l})")
+        super().__init__(fn=self._matches_event, name=f"line_count({min_l},{max_l})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         n = (getattr(e, "text", None) or "").count("\n") + 1
         if self._mn is not None and n < self._mn:
             return False
@@ -272,9 +272,9 @@ class is_language(Filter):
     def __init__(self, lang: str, min_confidence: float = 0.7):
         self._lang = lang.lower()
         self._conf = min_confidence
-        super().__init__(fn=self._chk, name=f"is_language({lang})")
+        super().__init__(fn=self._matches_event, name=f"is_language({lang})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         txt = getattr(e, "text", None) or ""
         if len(txt) < 4:
             return False
@@ -357,9 +357,9 @@ has_bank_card = Filter(lambda e: event_has_entity(e, "bank_card"), name="has_ban
 class _mentioned(Filter):
     def __init__(self, user_id: int | None = None):
         self._uid = user_id
-        super().__init__(fn=self._chk, name=f"mentioned({user_id})" if user_id else "mentioned")
+        super().__init__(fn=self._matches_event, name=f"mentioned({user_id})" if user_id else "mentioned")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         raw: dict[str, Any] | None = getattr(e, "raw", None)
         if not isinstance(raw, dict):
             return False

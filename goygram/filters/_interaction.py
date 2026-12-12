@@ -14,18 +14,18 @@ from ._event import event_get, same_event_int
 class cb_data(Filter):
     def __init__(self, data: str):
         self._d = data
-        super().__init__(fn=self._chk, name=f"cb_data({data!r})")
+        super().__init__(fn=self._matches_event, name=f"cb_data({data!r})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         return getattr(e, "data", None) == self._d
 
 
 class cb_startswith(Filter):
     def __init__(self, prefix: str):
         self._p = prefix
-        super().__init__(fn=self._chk, name=f"cb_startswith({prefix!r})")
+        super().__init__(fn=self._matches_event, name=f"cb_startswith({prefix!r})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         d = getattr(e, "data", None) or ""
         return d.startswith(self._p)
 
@@ -33,9 +33,9 @@ class cb_startswith(Filter):
 class cb_endswith(Filter):
     def __init__(self, suffix: str):
         self._s = suffix
-        super().__init__(fn=self._chk, name=f"cb_endswith({suffix!r})")
+        super().__init__(fn=self._matches_event, name=f"cb_endswith({suffix!r})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         d = getattr(e, "data", None) or ""
         return d.endswith(self._s)
 
@@ -43,9 +43,9 @@ class cb_endswith(Filter):
 class cb_contains(Filter):
     def __init__(self, substring: str):
         self._s = substring
-        super().__init__(fn=self._chk, name=f"cb_contains({substring!r})")
+        super().__init__(fn=self._matches_event, name=f"cb_contains({substring!r})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         d = getattr(e, "data", None) or ""
         return self._s in d
 
@@ -53,9 +53,9 @@ class cb_contains(Filter):
 class cb_regex(Filter):
     def __init__(self, pattern: str, flags: int = 0):
         self._rx = _re.compile(pattern, flags)
-        super().__init__(fn=self._chk, name=f"cb_regex({pattern!r})")
+        super().__init__(fn=self._matches_event, name=f"cb_regex({pattern!r})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         d = getattr(e, "data", None) or ""
         m = self._rx.search(d)
         if m:
@@ -70,9 +70,9 @@ class cb_regex(Filter):
 class cb_payload(Filter):
     def __init__(self, prefix: str, sep: str = ":"):
         self._p = prefix + sep
-        super().__init__(fn=self._chk, name=f"cb_payload({prefix!r})")
+        super().__init__(fn=self._matches_event, name=f"cb_payload({prefix!r})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         d = getattr(e, "data", None) or ""
         if d.startswith(self._p):
             try:
@@ -87,9 +87,9 @@ class cb_json(Filter):
     def __init__(self, key: str, value: Any = None):
         self._key = key
         self._val = value
-        super().__init__(fn=self._chk, name=f"cb_json({key!r})")
+        super().__init__(fn=self._matches_event, name=f"cb_json({key!r})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         d = getattr(e, "data", None) or ""
         try:
             obj = _json.loads(d)
@@ -114,9 +114,9 @@ class cb_kvp(Filter):
         self._key = key
         self._sep = sep
         self._ps = pair_sep
-        super().__init__(fn=self._chk, name=f"cb_kvp({key!r})")
+        super().__init__(fn=self._matches_event, name=f"cb_kvp({key!r})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         d = getattr(e, "data", None) or ""
         for pair in d.split(self._ps):
             if self._sep in pair:
@@ -133,9 +133,9 @@ class cb_kvp(Filter):
 class cb_from(Filter):
     def __init__(self, user_id: int):
         self._uid = user_id
-        super().__init__(fn=self._chk, name=f"cb_from({user_id})")
+        super().__init__(fn=self._matches_event, name=f"cb_from({user_id})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         fid = getattr(e, "from_id", None)
         return same_event_int(fid, self._uid)
 
@@ -143,9 +143,9 @@ class cb_from(Filter):
 class cb_chat(Filter):
     def __init__(self, chat_id: int):
         self._cid = chat_id
-        super().__init__(fn=self._chk, name=f"cb_chat({chat_id})")
+        super().__init__(fn=self._matches_event, name=f"cb_chat({chat_id})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         cid = getattr(e, "chat_id", None)
         return same_event_int(cid, self._cid)
 
@@ -153,9 +153,9 @@ class cb_chat(Filter):
 class cb_msg(Filter):
     def __init__(self, msg_id: int):
         self._mid = msg_id
-        super().__init__(fn=self._chk, name=f"cb_msg({msg_id})")
+        super().__init__(fn=self._matches_event, name=f"cb_msg({msg_id})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         mid = getattr(e, "msg_id", None)
         return same_event_int(mid, self._mid)
 
@@ -181,18 +181,18 @@ poll_open = Filter(
 class poll_question(Filter):
     def __init__(self, question: str):
         self._q = question
-        super().__init__(fn=self._chk, name=f"poll_question({question!r})")
+        super().__init__(fn=self._matches_event, name=f"poll_question({question!r})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         return (getattr(e, "question", None) or "") == self._q
 
 
 class poll_contains(Filter):
     def __init__(self, text: str):
         self._t = text.lower()
-        super().__init__(fn=self._chk, name=f"poll_contains({text!r})")
+        super().__init__(fn=self._matches_event, name=f"poll_contains({text!r})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         q = (getattr(e, "question", None) or "").lower()
         return self._t in q
 
@@ -200,9 +200,9 @@ class poll_contains(Filter):
 class poll_regex(Filter):
     def __init__(self, pattern: str, flags: int = 0):
         self._rx = _re.compile(pattern, flags)
-        super().__init__(fn=self._chk, name=f"poll_regex({pattern!r})")
+        super().__init__(fn=self._matches_event, name=f"poll_regex({pattern!r})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         q = getattr(e, "question", None) or ""
         return bool(self._rx.search(q))
 
@@ -210,18 +210,18 @@ class poll_regex(Filter):
 class poll_type(Filter):
     def __init__(self, pt: str):
         self._pt = pt
-        super().__init__(fn=self._chk, name=f"poll_type({pt})")
+        super().__init__(fn=self._matches_event, name=f"poll_type({pt})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         return event_get(e, "type") == self._pt
 
 
 class poll_chat(Filter):
     def __init__(self, chat_id: int):
         self._cid = chat_id
-        super().__init__(fn=self._chk, name=f"poll_chat({chat_id})")
+        super().__init__(fn=self._matches_event, name=f"poll_chat({chat_id})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         cid = getattr(e, "chat_id", None)
         return same_event_int(cid, self._cid)
 
@@ -229,9 +229,9 @@ class poll_chat(Filter):
 class poll_option(Filter):
     def __init__(self, idx: int):
         self._idx = idx
-        super().__init__(fn=self._chk, name=f"poll_option({idx})")
+        super().__init__(fn=self._matches_event, name=f"poll_option({idx})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         raw: dict[str, Any] | None = getattr(e, "raw", None)
         if not isinstance(raw, dict):
             return False
@@ -290,18 +290,18 @@ member_unrestricted = Filter(lambda e: _mtrans(e, "restricted", "member"), name=
 class member_status(Filter):
     def __init__(self, status: str):
         self._st = status
-        super().__init__(fn=self._chk, name=f"member_status({status})")
+        super().__init__(fn=self._matches_event, name=f"member_status({status})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         return getattr(e, "new", None) == self._st
 
 
 class member_chat(Filter):
     def __init__(self, chat_id: int):
         self._cid = chat_id
-        super().__init__(fn=self._chk, name=f"member_chat({chat_id})")
+        super().__init__(fn=self._matches_event, name=f"member_chat({chat_id})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         cid = getattr(e, "chat_id", None)
         return same_event_int(cid, self._cid)
 
@@ -309,9 +309,9 @@ class member_chat(Filter):
 class member_user(Filter):
     def __init__(self, user_id: int):
         self._uid = user_id
-        super().__init__(fn=self._chk, name=f"member_user({user_id})")
+        super().__init__(fn=self._matches_event, name=f"member_user({user_id})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         uid = getattr(e, "user_id", None)
         return same_event_int(uid, self._uid)
 
@@ -319,9 +319,9 @@ class member_user(Filter):
 class member_by(Filter):
     def __init__(self, admin_id: int):
         self._aid = admin_id
-        super().__init__(fn=self._chk, name=f"member_by({admin_id})")
+        super().__init__(fn=self._matches_event, name=f"member_by({admin_id})")
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         fid = getattr(e, "from_id", None)
         return same_event_int(fid, self._aid)
 

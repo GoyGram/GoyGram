@@ -24,7 +24,9 @@ pub fn html_lex(text: &str) -> Option<(Vec<Token<'_>>, &str)> {
                 break;
             }
         }
-        let Some(separator) = bytes.get(attr) else { break };
+        let Some(separator) = bytes.get(attr) else {
+            break;
+        };
         if !separator.is_ascii() {
             return None;
         }
@@ -36,14 +38,21 @@ pub fn html_lex(text: &str) -> Option<(Vec<Token<'_>>, &str)> {
             match bytes.get(end) {
                 None | Some(b'<') => break,
                 Some(b'>') => {
-                    tokens.push((&text[last..left], text[first..attr].to_ascii_lowercase(),
-                                 &text[attr..end], closing, bytes[end-1] == b'/'));
+                    tokens.push((
+                        &text[last..left],
+                        text[first..attr].to_ascii_lowercase(),
+                        &text[attr..end],
+                        closing,
+                        bytes[end - 1] == b'/',
+                    ));
                     search = end + 1;
                     last = search;
                     break;
                 }
                 Some(quote @ (b'\'' | b'"')) => {
-                    let Some(close) = bytes[end + 1..].iter().position(|byte| byte == quote) else { break };
+                    let Some(close) = bytes[end + 1..].iter().position(|byte| byte == quote) else {
+                        break;
+                    };
                     end += close + 2;
                 }
                 _ => end += 1,

@@ -1,6 +1,6 @@
 // CopyLeft 2026 github.com/sepiol026-wq | telegram:@goymods. Licensed under AGPLv3.
-use aes::{Aes256, Block};
 use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
+use aes::{Aes256, Block};
 use std::mem::MaybeUninit;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 use zeroize::Zeroizing;
@@ -91,7 +91,10 @@ unsafe fn ige_expand_keys(key: &[u8; 32]) -> [std::arch::x86_64::__m128i; 15] {
     let mut round_constant = 1;
     for index in (2..15).step_by(2) {
         let last_word = _mm_shuffle_epi32::<0xff>(keys[index - 1]);
-        let rotated = _mm_or_si128(_mm_srli_epi32::<8>(last_word), _mm_slli_epi32::<24>(last_word));
+        let rotated = _mm_or_si128(
+            _mm_srli_epi32::<8>(last_word),
+            _mm_slli_epi32::<24>(last_word),
+        );
         let transformed = _mm_aesenclast_si128(rotated, _mm_set1_epi32(round_constant));
         keys[index] = expand_key!(keys[index - 2], transformed);
         if index < 14 {
@@ -162,7 +165,10 @@ unsafe fn aes_ige_x86<const DECRYPT: bool>(
         } else {
             _mm_aesenclast_si128(block, final_round_key)
         };
-        _mm_storeu_si128(output.as_mut_ptr().add(offset).cast(), _mm_xor_si128(state, first_key));
+        _mm_storeu_si128(
+            output.as_mut_ptr().add(offset).cast(),
+            _mm_xor_si128(state, first_key),
+        );
         previous_input = input;
     }
 }
@@ -217,13 +223,25 @@ mod arm64 {
         direction: u8,
         output: &mut [MaybeUninit<u8>],
     ) {
-        let mut x = vld1q_u8(if direction == 0 { iv.as_ptr().add(16) } else { iv.as_ptr() });
-        let mut y = vld1q_u8(if direction == 0 { iv.as_ptr() } else { iv.as_ptr().add(16) });
+        let mut x = vld1q_u8(if direction == 0 {
+            iv.as_ptr().add(16)
+        } else {
+            iv.as_ptr()
+        });
+        let mut y = vld1q_u8(if direction == 0 {
+            iv.as_ptr()
+        } else {
+            iv.as_ptr().add(16)
+        });
         let mut off = 0usize;
         while off < data.len() {
             let m = vld1q_u8(data.as_ptr().add(off));
             let t = veorq_u8(m, x);
-            let out = if direction == 0 { dec_block(t, keys) } else { enc_block(t, keys) };
+            let out = if direction == 0 {
+                dec_block(t, keys)
+            } else {
+                enc_block(t, keys)
+            };
             let out = veorq_u8(out, y);
             vst1q_u8(output.as_mut_ptr().add(off).cast(), out);
             x = out;
@@ -256,17 +274,32 @@ pub(crate) struct AesIge<'a> {
 }
 
 impl<'a> AesIge<'a> {
-    pub(crate) fn new(data: &'a [u8], key: &'a [u8], iv: &'a [u8], direction: u8) -> Result<Self, &'static str> {
+    pub(crate) fn new(
+        data: &'a [u8],
+        key: &'a [u8],
+        iv: &'a [u8],
+        direction: u8,
+    ) -> Result<Self, &'static str> {
         if data.len() % 16 != 0 {
             return Err("AES-IGE data length must be a multiple of 16");
         }
         let key = key.try_into().map_err(|_| "AES-IGE key must be 32 bytes")?;
         let iv = iv.try_into().map_err(|_| "AES-IGE IV must be 32 bytes")?;
-        Ok(Self { data, key, iv, direction })
+        Ok(Self {
+            data,
+            key,
+            iv,
+            direction,
+        })
     }
 
     pub(crate) fn write(&self, output: &mut [MaybeUninit<u8>]) {
-        let Self { data, key, iv, direction } = *self;
+        let Self {
+            data,
+            key,
+            iv,
+            direction,
+        } = *self;
         assert_eq!(data.len(), output.len());
         if data.is_empty() {
             return;
@@ -289,7 +322,11 @@ impl<'a> AesIge<'a> {
         if has_hardware_aes() {
             unsafe {
                 let keys = arm64::expand(key);
-                let keys = if direction == 0 { arm64::inverse(keys) } else { keys };
+                let keys = if direction == 0 {
+                    arm64::inverse(keys)
+                } else {
+                    keys
+                };
                 arm64::run(data, &keys, iv, direction, output);
             }
             return;
@@ -322,7 +359,12 @@ impl<'a> AesIge<'a> {
     }
 
     pub(crate) fn write_prepared(&self, schedule: &Schedule, output: &mut [MaybeUninit<u8>]) {
-        let Self { data, iv, direction, .. } = *self;
+        let Self {
+            data,
+            iv,
+            direction,
+            ..
+        } = *self;
         assert_eq!(data.len(), output.len());
         match schedule {
             #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
@@ -334,14 +376,25 @@ impl<'a> AesIge<'a> {
                     aes_ige_x86::<false>(data, enc, iv, output);
                 }
                 #[cfg(target_arch = "aarch64")]
-                arm64::run(data, if direction == 0 { dec } else { enc }, iv, direction, output);
+                arm64::run(
+                    data,
+                    if direction == 0 { dec } else { enc },
+                    iv,
+                    direction,
+                    output,
+                );
             },
             Schedule::Portable(cipher) => self.write_portable(cipher, output),
         }
     }
 
     fn write_portable(&self, cipher: &Aes256, output: &mut [MaybeUninit<u8>]) {
-        let Self { data, iv, direction, .. } = *self;
+        let Self {
+            data,
+            iv,
+            direction,
+            ..
+        } = *self;
         let mut previous_input: [u8; 16] = iv[16..].try_into().unwrap();
         let mut previous_output: [u8; 16] = iv[..16].try_into().unwrap();
         if direction == 0 {
@@ -349,7 +402,9 @@ impl<'a> AesIge<'a> {
         }
 
         for (input, output) in data.chunks_exact(16).zip(output.chunks_exact_mut(16)) {
-            let mut block = Block::from(std::array::from_fn::<_, 16, _>(|i| input[i] ^ previous_output[i]));
+            let mut block = Block::from(std::array::from_fn::<_, 16, _>(|i| {
+                input[i] ^ previous_output[i]
+            }));
             if direction == 0 {
                 cipher.decrypt_block(&mut block);
             } else {
@@ -374,7 +429,12 @@ pub(crate) enum Schedule {
 }
 
 #[cfg(test)]
-pub(crate) fn aes_ige_impl(data: &[u8], key: &[u8], iv: &[u8], direction: u8) -> Result<Vec<u8>, &'static str> {
+pub(crate) fn aes_ige_impl(
+    data: &[u8],
+    key: &[u8],
+    iv: &[u8],
+    direction: u8,
+) -> Result<Vec<u8>, &'static str> {
     let cipher = AesIge::new(data, key, iv, direction)?;
     let mut output = Vec::with_capacity(data.len());
     cipher.write(&mut output.spare_capacity_mut()[..data.len()]);
@@ -430,12 +490,18 @@ mod tests {
                 let cipher = AesIge::new(input, &KEY, &IV, direction).unwrap();
                 let mut prepared = vec![MaybeUninit::uninit(); len];
                 cipher.write_prepared(&cipher.prepare(), &mut prepared);
-                let prepared: Vec<_> = prepared.into_iter().map(|byte| unsafe { byte.assume_init() }).collect();
+                let prepared: Vec<_> = prepared
+                    .into_iter()
+                    .map(|byte| unsafe { byte.assume_init() })
+                    .collect();
                 assert_eq!(&prepared, expected);
 
                 let mut output = vec![MaybeUninit::uninit(); len];
                 cipher.write_portable(&Aes256::new((&KEY).into()), &mut output);
-                let output: Vec<_> = output.into_iter().map(|byte| unsafe { byte.assume_init() }).collect();
+                let output: Vec<_> = output
+                    .into_iter()
+                    .map(|byte| unsafe { byte.assume_init() })
+                    .collect();
                 assert_eq!(&output, expected);
             }
         }
@@ -454,8 +520,14 @@ mod tests {
             }
             let hw = unsafe { super::ige_expand_keys(&key) };
             let mut hw_bytes = [0u8; 240];
-            unsafe { std::ptr::copy_nonoverlapping(hw.as_ptr() as *const u8, hw_bytes.as_mut_ptr(), 240) };
-            assert_eq!(aes256_round_keys(&key), hw_bytes, "round keys diverged for seed {seed}");
+            unsafe {
+                std::ptr::copy_nonoverlapping(hw.as_ptr() as *const u8, hw_bytes.as_mut_ptr(), 240)
+            };
+            assert_eq!(
+                aes256_round_keys(&key),
+                hw_bytes,
+                "round keys diverged for seed {seed}"
+            );
         }
     }
 }

@@ -17,14 +17,7 @@ from collections.abc import Sequence
 from typing import Any, cast
 from urllib.parse import unquote
 
-from goygram.transports._botapi_updates import (
-    normalize_poll,
-    normalize_member,
-    normalize_callback,
-    normalize_inline,
-    normalize_chosen_inline_result,
-    normalize_extended,
-)
+from goygram.transports._botapi_updates import normalize_update
 from goygram.logging import get_logger
 from goygram.transports._async_files import atomic_output
 from goygram.transports._botapi_files import PathUpload
@@ -595,43 +588,7 @@ class BotNet:
         form.add_field(k, str(cast(object, v)))
 
     def norm(self, upd: dict[str, Any]) -> dict[str, Any] | None:
-        update = upd
-        poll: dict[str, Any] | None = update.get("poll")
-        if isinstance(poll, dict):
-            return normalize_poll(update, poll)
-        member: dict[str, Any] | None = update.get("chat_member") or update.get("my_chat_member")
-        if isinstance(member, dict):
-            return normalize_member(update, member)
-        callback: dict[str, Any] | None = update.get("callback_query")
-        if isinstance(callback, dict):
-            return normalize_callback(update, callback)
-        inline: dict[str, Any] | None = update.get("inline_query")
-        if isinstance(inline, dict):
-            return normalize_inline(update, inline)
-        chosen: dict[str, Any] | None = update.get("chosen_inline_result")
-        if isinstance(chosen, dict):
-            return normalize_chosen_inline_result(update, chosen)
-        for message_key in ("message", "edited_message", "channel_post", "edited_channel_post"):
-            if not isinstance(update.get(message_key), dict):
-                continue
-            message = update[message_key]
-            chat: dict[str, Any] = message.get("chat") or {}
-            sender: dict[str, Any] = message.get("from") or {}
-            text = message.get("text")
-            if text is None:
-                text = message.get("caption") or ""
-            return {
-                "kind": "edit" if message_key.startswith("edited_") else "msg",
-                "src": "bot",
-                "update_type": message_key,
-                "upd_id": update.get("update_id"),
-                "msg_id": message.get("message_id"),
-                "chat_id": chat.get("id"),
-                "from_id": sender.get("id"),
-                "text": text,
-                "raw": update,
-            }
-        return normalize_extended(update)
+        return normalize_update(upd)
 
     async def send_msg(
         self,

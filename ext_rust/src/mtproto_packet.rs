@@ -1,5 +1,9 @@
 use crate::{aes_ige::AesIge, allocate_ige_output, bulk_crypto};
-use pyo3::{exceptions::PyValueError, prelude::*, types::{PyBytes, PyDict}};
+use pyo3::{
+    exceptions::PyValueError,
+    prelude::*,
+    types::{PyBytes, PyDict},
+};
 use sha2::{Digest, Sha256};
 use std::mem::MaybeUninit;
 use subtle::ConstantTimeEq;
@@ -84,11 +88,22 @@ pub(crate) fn mtproto_seal_rpc(
     args: Bound<'_, PyDict>,
     random_padding: &[u8],
 ) -> PyResult<Py<PyBytes>> {
-    let body = crate::encode_rpc_method(method, &args)?;
+    let body = crate::tl_encode::encode_rpc_method(method, &args)?;
     let padding_len = 12 + ((16 - ((44 + body.len()) % 16)) % 16);
-    let padding = random_padding.get(..padding_len)
+    let padding = random_padding
+        .get(..padding_len)
         .ok_or_else(|| PyValueError::new_err("invalid MTProto padding"))?;
-    mtproto_seal(py, auth, auth_key_id, salt, session_id, msg_id, seq, &body, padding)
+    mtproto_seal(
+        py,
+        auth,
+        auth_key_id,
+        salt,
+        session_id,
+        msg_id,
+        seq,
+        &body,
+        padding,
+    )
 }
 
 #[inline]
@@ -140,10 +155,15 @@ fn open_packet(
     };
     let digest = bulk_crypto(py, ciphertext.len(), || {
         cipher.write(output);
-        let plaintext = unsafe { std::slice::from_raw_parts(output.as_ptr().cast::<u8>(), output.len()) };
-        Sha256::new().chain_update(&auth[96..128]).chain_update(plaintext).finalize()
+        let plaintext =
+            unsafe { std::slice::from_raw_parts(output.as_ptr().cast::<u8>(), output.len()) };
+        Sha256::new()
+            .chain_update(&auth[96..128])
+            .chain_update(plaintext)
+            .finalize()
     });
-    let plaintext = unsafe { std::slice::from_raw_parts(output.as_ptr().cast::<u8>(), output.len()) };
+    let plaintext =
+        unsafe { std::slice::from_raw_parts(output.as_ptr().cast::<u8>(), output.len()) };
     if !bool::from(digest[8..24].ct_eq(message_key)) {
         return Err(PyValueError::new_err("msg_key mismatch"));
     }
@@ -161,12 +181,19 @@ fn open_packet(
     }
     if split_rpc && is_rpc {
         let request = i64::from_le_bytes(body[4..12].try_into().unwrap());
-        let qr_prefix = body[..body.len().min(15)].windows(4).any(|w| w == [0x91, 0xe6, 0x4f, 0x56]);
-        return Ok((msg_id, seq, Some(request), qr_prefix, PyBytes::new(py, &body[12..]).unbind()));
+        let qr_prefix = body[..body.len().min(15)]
+            .windows(4)
+            .any(|w| w == [0x91, 0xe6, 0x4f, 0x56]);
+        return Ok((
+            msg_id,
+            seq,
+            Some(request),
+            qr_prefix,
+            PyBytes::new(py, &body[12..]).unbind(),
+        ));
     }
     Ok((msg_id, seq, None, false, PyBytes::new(py, body).unbind()))
 }
-
 
 type ReceivedFrame = (i64, i32, Option<i64>, bool, Py<PyBytes>);
 
@@ -198,12 +225,21 @@ pub(crate) fn mtproto_open_frames(
     let mut rejected = 0;
     for _ in 0..64 {
         let rest = &data[pos..];
-        let Some(header) = rest.get(..4) else { break; };
+        let Some(header) = rest.get(..4) else {
+            break;
+        };
         let length = u32::from_le_bytes(header.try_into().unwrap()) as usize;
         if length > rest.len() - 4 {
             break;
         }
-        match open_packet(py, &rest[4..4 + length], auth, auth_key_id, session_id, true) {
+        match open_packet(
+            py,
+            &rest[4..4 + length],
+            auth,
+            auth_key_id,
+            session_id,
+            true,
+        ) {
             Ok(frame) => frames.push(frame),
             Err(_) => rejected += 1,
         }
@@ -211,7 +247,6 @@ pub(crate) fn mtproto_open_frames(
     }
     Ok((pos, frames, rejected))
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -226,6 +261,9 @@ mod tests {
         assert_eq!(body_size(48, 5, 17), Err("invalid MTProto body length"));
         assert_eq!(body_size(48, 0, 17), Err("invalid MTProto body length"));
         assert_eq!(body_size(48, 20, 17), Err("invalid MTProto body length"));
-        assert_eq!(body_size(48, 4, 16), Err("invalid MTProto server message id"));
+        assert_eq!(
+            body_size(48, 4, 16),
+            Err("invalid MTProto server message id")
+        );
     }
 }

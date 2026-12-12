@@ -140,12 +140,12 @@ class filter_data(Filter):
         self._spec = kwargs
         has_async = any(isinstance(v, Filter) and v.requires_async for v in kwargs.values())
         super().__init__(
-            fn=self._chk,
+            fn=self._matches_event,
             name=f"filter_data({kwargs})",
-            _async_fn=self._achk if has_async else None,
+            _async_fn=self._matches_event_async if has_async else None,
         )
 
-    def _chk(self, e: Obj) -> bool:
+    def _matches_event(self, e: Obj) -> bool:
         for k, v in self._spec.items():
             if isinstance(v, Filter):
                 if not v(e):
@@ -154,7 +154,7 @@ class filter_data(Filter):
                 return False
         return True
 
-    async def _achk(self, e: Obj) -> bool:
+    async def _matches_event_async(self, e: Obj) -> bool:
         for k, v in self._spec.items():
             if isinstance(v, Filter):
                 if not await v.matches(e):

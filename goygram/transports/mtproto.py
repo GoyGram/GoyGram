@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import secrets
 import struct
 import time
@@ -28,6 +27,7 @@ from goygram.protocol.srp import compute_password_check
 from goygram.protocol.tl_core import IntermediateTransport, MTMessage, MsgIdGen, Reader, build_msg_container
 from goygram.transports._mtproto_auth import TELEGRAM_RSA_KEYS as TELEGRAM_RSA_KEYS, AuthCrypto, exchange_auth_key
 from goygram.transports import (
+    _mtproto_cursor,
     _mtproto_entities,
     _mtproto_envelopes,
     _mtproto_files,
@@ -276,23 +276,8 @@ class MTNet:
         path = self.cursor_path
         if not self._cursor_dirty or path is None:
             return
-        from tempfile import NamedTemporaryFile
-
-        temp_path: Path | None = None
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as handle:
-                temp_path = Path(handle.name)
-                json.dump(self.cursor, handle, separators=(",", ":"))
-            os.chmod(temp_path, 0o600)
-            os.replace(temp_path, path)
+        if _mtproto_cursor.save_cursor(path, self.cursor):
             self._cursor_dirty = False
-        except OSError:
-            log.warning("Could not save the MTProto update cursor", exc_info=True)
-        finally:
-            if temp_path is not None and self._cursor_dirty:
-                with suppress(OSError):
-                    temp_path.unlink()
 
     def pick(self, obj: dict[str, Any], *keys: str) -> Any:
         for key in keys:
@@ -541,15 +526,7 @@ class MTNet:
         self._ingest_entities(result)
         recovered: list[dict[str, Any] | None] | None = result.get("new_messages")
         if isinstance(recovered, list):
-            for message in recovered:
-                if not isinstance(message, dict):
-                    continue
-                parsed = self._parse_new_message(message)
-                if parsed is None:
-                    continue
-                parsed["update_type"] = "updateNewMessage"
-                parsed["raw_update"] = message
-                self._emit_update(parsed)
+            self._dispatch_recovered_messages(recovered, "updateNewMessage")
         other: list[object] | None = result.get("other_updates")
         if isinstance(other, list):
             for update in other:
@@ -571,6 +548,17 @@ class MTNet:
             return
         if str(result.get("_", "")).startswith("update"):
             self._dispatch_update(result)
+
+    def _dispatch_recovered_messages(self, messages: list[dict[str, Any] | None], update_type: str) -> None:
+        for message in messages:
+            if not isinstance(message, dict):
+                continue
+            parsed = self._parse_new_message(message)
+            if parsed is None:
+                continue
+            parsed["update_type"] = update_type
+            parsed["raw_update"] = message
+            self._emit_update(parsed)
 
     async def _post_reconnect_recovery(self) -> None:
         try:
@@ -658,13 +646,7 @@ class MTNet:
                 self._update_channel_pts(channel_id, new_pts)
             messages: list[dict[str, Any] | None] | None = result.get("messages")
             if isinstance(messages, list):
-                for message in messages:
-                    if isinstance(message, dict):
-                        parsed = self._parse_new_message(message)
-                        if parsed is not None:
-                            parsed["update_type"] = "updateNewChannelMessage"
-                            parsed["raw_update"] = message
-                            self._emit_update(parsed)
+                self._dispatch_recovered_messages(messages, "updateNewChannelMessage")
             other: list[object] | None = result.get("other_updates")
             if isinstance(other, list):
                 for update in other:
@@ -1945,6 +1927,28 @@ class MTNet:
                 self._keepalive_task = None
                 await self._cancel_tasks(keepalive)
 
+    def _reset_lost_connection(self) -> None:
+        for entry in self.pending.values():
+            if isinstance(entry, tuple):
+                future = entry[0]
+                if not future.done():
+                    future.set_exception(ConnectionClosedError("MTProto connection lost"))
+                try:
+                    future.exception()
+                except (asyncio.CancelledError, asyncio.InvalidStateError):
+                    pass
+        self.pending.clear()
+        self._pending_containers.clear()
+        self._retry_msg_ids.clear()
+        try:
+            if self.wr:
+                self.wr.close()
+        except Exception as exc:
+            log.debug("Could not close the previous MTProto socket (%s)", type(exc).__name__)
+        self.wr = None
+        self.rd = None
+        self.buf.clear()
+
     async def _read_loop(self) -> None:
         backoff = 1.0
         max_backoff = 60.0
@@ -1964,26 +1968,7 @@ class MTNet:
                     len(self.pending),
                     backoff,
                 )
-                for entry in self.pending.values():
-                    if isinstance(entry, tuple):
-                        fut = entry[0]
-                        if not fut.done():
-                            fut.set_exception(ConnectionClosedError("MTProto connection lost"))
-                        try:
-                            fut.exception()
-                        except (asyncio.CancelledError, asyncio.InvalidStateError):
-                            pass
-                self.pending.clear()
-                self._pending_containers.clear()
-                self._retry_msg_ids.clear()
-                try:
-                    if self.wr:
-                        self.wr.close()
-                except Exception as exc:
-                    log.debug("Could not close the previous MTProto socket (%s)", type(exc).__name__)
-                self.wr = None
-                self.rd = None
-                self.buf.clear()
+                self._reset_lost_connection()
                 await asyncio.sleep(backoff)
                 if self.stop_ev.is_set():
                     break
