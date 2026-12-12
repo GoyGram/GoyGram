@@ -4,13 +4,19 @@ from __future__ import annotations
 import asyncio
 import inspect
 import time as _time
+from collections import deque
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any, Protocol
 
+from goygram.core._hooks import HookList as HookList
 from goygram.logging import get_logger
 
 from goygram.errors import StopPropagation
 from goygram.types.obj import Obj
+
+if TYPE_CHECKING:
+    from contextlib import AbstractContextManager
+    from types import CoroutineType
 
 Fn = Callable[["Obj"], Awaitable[Any]]
 CbFn = Fn
@@ -19,6 +25,14 @@ MemFn = Fn
 InlineFn = Fn
 Next = Callable[[], Awaitable[None]]
 Middleware = Callable[[Obj, Next], Awaitable[None]]
+
+class _Dispatch(Protocol):
+    def __call__(self, pkt: dict[str, Any]) -> CoroutineType[Any, Any, None]: ...
+
+
+class _ScopedFSM(Protocol):
+    def event_scope(self, raw: dict[str, Any]) -> AbstractContextManager[None]: ...
+
 
 _EVENT_HOOKS: dict[object, str] = {
     "edit": "edit_hook",
@@ -29,16 +43,48 @@ _EVENT_HOOKS: dict[object, str] = {
 }
 
 
+class _PoolRun:
+    def __init__(self) -> None:
+        self.tasks: set[asyncio.Task[Any]] = set()
+        self.closing: set[asyncio.Task[Any]] = set()
+        self.done = asyncio.Event()
+
+
 class Disp:
+    _pool: _PoolRun | None = None
+    _async_fsm: _ScopedFSM | None = None
     _middlewares: tuple[Middleware, ...] = ()
 
-    def __init__(self, app: Any, bus: Any) -> None:
+    def __init__(self, app: Any, bus: Any, *, workers: int = 1, max_pending: int = 0) -> None:
+        if type(workers) is not int or workers < 1:
+            raise ValueError("dispatch workers must be a positive integer")
+        if type(max_pending) is not int or (max_pending and max_pending < workers):
+            raise ValueError("dispatch max_pending must be zero or at least the worker count")
         self.app = app
         self.bus = bus
         self.stop_ev = asyncio.Event()
         self.log = get_logger("goygram.disp")
         self._seen: dict[tuple[object, ...], float] = {}
         self._seen_sweep = 0.0
+        if workers > 1:
+            self._workers = workers
+            self._max_pending = max_pending or max(16, 4 * workers)
+            self.consume = self._consume_parallel
+        fsm = getattr(app, "fsm", None)
+        if fsm is not None and fsm.is_async:
+            self._async_fsm = fsm
+            self.one = self._state_scope(self.one, fsm)
+
+    @staticmethod
+    def _state_scope(dispatch: _Dispatch, fsm: _ScopedFSM) -> _Dispatch:
+        async def scoped(pkt: dict[str, Any]) -> None:
+            data: dict[str, Any] | None = pkt.get("data")
+            if not isinstance(data, dict):
+                await dispatch(pkt)
+                return
+            with fsm.event_scope(data):
+                await dispatch(pkt)
+        return scoped
 
     def middleware[M: Middleware](self, fn: M, /) -> M:
         if not self._middlewares:
@@ -81,7 +127,12 @@ class Disp:
         return False
 
     async def close(self) -> None:
+        pool = self._pool
+        if pool is not None and (current := asyncio.current_task()) is not None and current in pool.tasks:
+            pool.closing.add(current)
         self.stop_ev.set()
+        if pool is not None and not pool.closing:
+            await pool.done.wait()
 
     async def _report_error(self, e: Exception, data: Obj | dict[str, Any] | None) -> None:
         self.log.error("Handler failure: %r", e)
@@ -135,7 +186,8 @@ class Disp:
             await self._through_middleware(Obj(pkt.get("src", "sys"), data, self.app), finish)
 
         self._is_duplicate = skip_admitted
-        self.one = layered
+        fsm = self._async_fsm
+        self.one = self._state_scope(layered, fsm) if fsm is not None else layered
 
     async def _through_middleware(self, evt: Obj, finish: Next) -> None:
         layers = self._middlewares
@@ -176,10 +228,11 @@ class Disp:
         if self._is_duplicate(data):
             self.log.debug("Duplicate update dropped (kind=%s chat=%s msg=%s)", data.get("kind"), data.get("chat_id"), data.get("msg_id"))
             return
-        update_hooks = tuple(self.app.update_hook)
+        update_hooks: list[Fn] = self.app.update_hook
         if update_hooks:
+            update_snapshot = update_hooks.snapshot if isinstance(update_hooks, HookList) else tuple(update_hooks)
             update = Obj(pkt.get("src", "sys"), data, self.app)
-            for fn in update_hooks:
+            for fn in update_snapshot:
                 try:
                     await fn(update)
                 except StopPropagation:
@@ -191,16 +244,18 @@ class Disp:
         if kind == "msg":
             evt = Obj(pkt.get("src", "sys"), data, self.app)
             await self.app._conv_dispatch(evt)
-            handlers = tuple(self.app.hook)
+            handlers: list[Fn] = self.app.hook
+            snapshot = handlers.snapshot if isinstance(handlers, HookList) else tuple(handlers)
         else:
             hook_name = _EVENT_HOOKS.get(kind)
             if hook_name is None:
                 return
-            handlers = tuple(getattr(self.app, hook_name))
+            handlers = getattr(self.app, hook_name)
             if not handlers:
                 return
+            snapshot = handlers.snapshot if isinstance(handlers, HookList) else tuple(handlers)
             evt = Obj(pkt.get("src", "sys"), data, self.app)
-        for fn in handlers:
+        for fn in snapshot:
             try:
                 await fn(evt)
             except StopPropagation:
@@ -217,3 +272,80 @@ class Disp:
                 raise
             except Exception as e:
                 await self._report_error(e, None)
+
+
+    async def _consume_parallel(self) -> None:
+        pending = asyncio.BoundedSemaphore(self._max_pending)
+        ready: asyncio.Queue[int | str | None] = asyncio.Queue()
+        lanes: dict[int | str | None, deque[dict[str, Any]]] = {}
+
+        async def submit() -> None:
+            while not self.stop_ev.is_set():
+                await pending.acquire()
+                try:
+                    pkt = await self.bus.fetch()
+                    chat = _chat_key(pkt)
+                except asyncio.CancelledError:
+                    pending.release()
+                    raise
+                except Exception as e:
+                    pending.release()
+                    await self._report_error(e, None)
+                    continue
+                lane = lanes.get(chat)
+                if lane is None:
+                    lanes[chat] = deque((pkt,))
+                    ready.put_nowait(chat)
+                else:
+                    lane.append(pkt)
+
+        async def worker() -> None:
+            while not self.stop_ev.is_set():
+                chat = await ready.get()
+                lane = lanes[chat]
+                pkt = lane.popleft()
+                try:
+                    await self.one(pkt)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    await self._report_error(e, None)
+                finally:
+                    pending.release()
+                    if lane:
+                        ready.put_nowait(chat)
+                    else:
+                        del lanes[chat]
+
+        if self._pool is not None:
+            raise RuntimeError("the dispatcher is already consuming")
+        pool = self._pool = _PoolRun()
+        try:
+            async with asyncio.TaskGroup() as group:
+                for i in range(self._workers):
+                    pool.tasks.add(group.create_task(worker(), name=f"goygram-dispatch-{i}"))
+                pool.tasks.add(group.create_task(submit(), name="goygram-dispatch-reader"))
+                pool.tasks.add(group.create_task(self.stop_ev.wait(), name="goygram-dispatch-stop"))
+                try:
+                    await asyncio.wait(pool.tasks, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    for task in pool.tasks - pool.closing:
+                        task.cancel()
+        finally:
+            self._pool = None
+            pool.done.set()
+
+
+def _chat_key(pkt: dict[str, Any]) -> int | str | None:
+    data: dict[str, Any] | None = pkt.get("data")
+    if not isinstance(data, dict):
+        return None
+    chat = data.get("chat_id")
+    if isinstance(chat, int):
+        return chat
+    if isinstance(chat, str):
+        try:
+            return int(chat)
+        except ValueError:
+            return chat
+    return None

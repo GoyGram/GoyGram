@@ -3,8 +3,14 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Callable
-from typing import Any, Protocol, cast
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import TYPE_CHECKING, Any, Protocol, cast
+from weakref import WeakKeyDictionary, WeakValueDictionary
+
+if TYPE_CHECKING:
+    from goygram.types.obj import Obj
 
 
 class StateItem:
@@ -29,6 +35,36 @@ class AsyncStorage(Protocol):
     async def clear(self, key: StateKey) -> None: ...
 
 
+class _StateEpoch:
+    __slots__ = ("revision", "__weakref__")
+
+    def __init__(self) -> None:
+        self.revision = 0
+
+
+class _StateRead:
+    __slots__ = ("key", "epoch", "lock", "revision", "value", "expiry")
+
+    def __init__(self, key: StateKey, epoch: _StateEpoch) -> None:
+        self.key = key
+        self.epoch = epoch
+        self.lock = asyncio.Lock()
+        self.revision = -1
+        self.value: str | None = None
+        self.expiry = 0.0
+
+    def current(self) -> str | None:
+        return self.value if self.value is not None and self.expiry > time.time() else None
+
+
+class _StateScope:
+    __slots__ = ("raw", "reads")
+
+    def __init__(self, raw: dict[str, Any]) -> None:
+        self.raw: dict[str, Any] | None = raw
+        self.reads: dict[StateKey, _StateRead] = {}
+
+
 class FSMEngine:
     def __init__(
         self,
@@ -42,6 +78,15 @@ class FSMEngine:
             raise ValueError("AsyncStorage cannot be combined with snapshot persistence")
         self._states: dict[StateKey, StateItem] = {}
         self._storage = storage
+        self._event_epochs: WeakValueDictionary[StateKey, _StateEpoch] | None = (
+            WeakValueDictionary() if storage is not None else None
+        )
+        self._event_reads: WeakKeyDictionary[Obj, _StateRead] | None = (
+            WeakKeyDictionary() if storage is not None else None
+        )
+        self._event_context: ContextVar[_StateScope | None] | None = (
+            ContextVar("goygram_fsm_event", default=None) if storage is not None else None
+        )
         self._ttl = ttl
         self._backend = backend
         self._on_change = on_change
@@ -151,6 +196,65 @@ class FSMEngine:
         item = await storage.get(key)
         return item if item is not None and item.expiry > time.time() else None
 
+    @contextmanager
+    def event_scope(self, raw: dict[str, Any]) -> Generator[None]:
+        context = self._event_context
+        if context is None:
+            yield
+            return
+        outer = context.get()
+        if outer is not None and outer.raw is raw:
+            yield
+            return
+        scope = _StateScope(raw)
+        token = context.set(scope)
+        try:
+            yield
+        finally:
+            scope.raw = None
+            scope.reads.clear()
+            context.reset(token)
+
+    def _event_read(self, event: Obj, key: StateKey) -> _StateRead:
+        epochs = self._event_epochs
+        context = self._event_context
+        events = self._event_reads
+        assert epochs is not None and context is not None and events is not None
+        scope = context.get()
+        reads = scope.reads if scope is not None and scope.raw is event.raw else None
+        read = reads.get(key) if reads is not None else events.get(event)
+        if read is not None and read.key == key:
+            return read
+        epoch = epochs.get(key)
+        if epoch is None:
+            epoch = epochs[key] = _StateEpoch()
+        read = _StateRead(key, epoch)
+        if reads is not None:
+            reads[key] = read
+        else:
+            events[event] = read
+        return read
+
+    def _invalidate_event_state(self, key: StateKey) -> None:
+        epochs = self._event_epochs
+        if epochs is not None and (epoch := epochs.get(key)) is not None:
+            epoch.revision += 1
+
+    async def aget_event_state(self, event: Obj, key: StateKey) -> str | None:
+        if self._storage is None:
+            return self.get(*key)
+        read = self._event_read(event, key)
+        if read.revision == read.epoch.revision:
+            return read.current()
+        async with read.lock:
+            while read.revision != (revision := read.epoch.revision):
+                item = await self._load_item(key)
+                if revision == read.epoch.revision:
+                    read.value = item.state if item is not None else None
+                    read.expiry = item.expiry if item is not None else 0.0
+                    read.revision = revision
+            return read.current()
+
     async def aset(
         self, chat_id: int | str, user_id: int | str, state: str,
         data: dict[str, Any] | None = None, ttl: float | None = None,
@@ -164,6 +268,7 @@ class FSMEngine:
         merged = {**(item.data if item is not None else {}), **(data or {})}
         expiry = time.time() + (ttl if ttl is not None else self._ttl)
         await storage.set(key, StateItem(str(state), merged, expiry))
+        self._invalidate_event_state(key)
 
     async def aget(self, chat_id: int | str, user_id: int | str) -> str | None:
         if self._storage is None:
@@ -197,7 +302,9 @@ class FSMEngine:
         if storage is None:
             self.clear(chat_id, user_id)
             return
-        await storage.clear((int(chat_id), int(user_id)))
+        key = (int(chat_id), int(user_id))
+        await storage.clear(key)
+        self._invalidate_event_state(key)
 
     async def start(self) -> None:
         if self._storage is not None:

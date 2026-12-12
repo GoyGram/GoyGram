@@ -110,7 +110,8 @@ Use `offline_schema=True` for an MTProto client that must not fetch TL schemas. 
 - **Encrypted session vault**: use `GOYGRAM_VAULT_KEY` for a separate secret. See the vault setup below before migrating an existing session.
 - **Light**: `aiohttp`, `rich` and `qrcode`. That is the whole dependency list.
 - **Opt-in middleware**: register `@app.middleware` to wrap updates; an app with no middleware uses the unchanged dispatcher.
-- **Persistent state and screens**: plug in point-based async storage or use the included SQLite WAL backend. Import `goygram.ui` to render persistent screens on either transport; no extra package is required.
+- **Concurrent dispatch**: the default is serial. Set `dispatch_workers=4` to let separate chats make progress independently while still processing each chat in order. Control the pending limit with `dispatch_max_pending` and the ingress queue with `bus_max`.
+- **Persistent state and screens**: plug in point-based async storage or use the included SQLite WAL backend. State filters share one read per update until the state is changed. Import `goygram.ui` to render persistent screens on either transport; no extra package is required.
 - **Streaming MTProto uploads**: upload up to four parts at once on one connection without buffering the entire file. Pass `concurrency=1` to `upload_file` for sequential uploads.
 - **Bots over MTProto**: pass `bot_token` together with `api_id` and `api_hash`, and the bot speaks raw MTProto instead of HTTP.
 

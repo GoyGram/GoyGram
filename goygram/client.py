@@ -15,7 +15,7 @@ from goygram._client_iterators import _DialogIter, _HistoryIter, _SearchIter
 from goygram.api.methods import BotAPI
 from goygram.api.types import dump, camel, mtname
 from goygram.core.bus import Bus
-from goygram.core.disp import Disp
+from goygram.core.disp import Disp, HookList
 from goygram.core.fsm import FSMEngine
 from goygram.types.obj import Obj
 from goygram.logging import get_logger
@@ -24,6 +24,7 @@ from goygram.dc_fetcher import get_dynamic_dc_config, pick_reachable_dc
 from goygram.utils import print_methods
 
 if TYPE_CHECKING:
+    from contextvars import ContextVar, Token
     from goygram.core.disp import Middleware
     from goygram.core.fsm import AsyncStorage
     from goygram.filters import Filter, FilterLike
@@ -126,20 +127,34 @@ def _is_filter(obj: object) -> bool:
 
 
 class _UsingCtx:
-    __slots__ = ("app", "which", "prev")
+    __slots__ = ("app", "which", "prev", "token", "route", "resolve")
 
-    def __init__(self, app: "AppCore", which: str) -> None:
+    def __init__(
+        self, app: "AppCore", which: str, route: ContextVar[str | None] | None, resolve: Callable[[str], str],
+    ) -> None:
         self.app = app
         self.which = which
         self.prev = app.default_transport
+        self.token: Token[str | None] | None = None
+        self.route = route
+        self.resolve = resolve
 
     async def __aenter__(self) -> "AppCore":
-        self.prev = self.app.default_transport
-        self.app.use(self.which)
+        route = self.route
+        if route is None:
+            self.prev = self.app.default_transport
+            self.app.use(self.which)
+        else:
+            self.token = route.set(self.resolve(self.which))
         return self.app
 
     async def __aexit__(self, *exc: Any) -> None:
-        self.app.default_transport = self.prev
+        route = self.route
+        if route is None:
+            self.app.default_transport = self.prev
+        elif self.token is not None:
+            route.reset(self.token)
+            self.token = None
 
 
 class _HandlerGroup:
@@ -235,6 +250,8 @@ class AppCfg:
 
 
 class AppCore:
+    _transport_override: ContextVar[str | None] | None = None
+
     def __init__(
         self,
         cfg: AppCfg,
@@ -257,6 +274,8 @@ class AppCore:
         intake: str = "auto",
         offline_schema: bool = False,
         fsm_storage: AsyncStorage | None = None,
+        dispatch_workers: int = 1,
+        dispatch_max_pending: int = 0,
     ) -> None:
         self.cfg = cfg
         self.bus = Bus(cfg.bus_max)
@@ -290,15 +309,19 @@ class AppCore:
             )
             self.api = BotAPI(self.bot)
         self.fsm = FSMEngine(backend=fsm_backend, on_change=fsm_on_change, storage=fsm_storage)
-        self.disp = Disp(self, self.bus)
+        self.disp = Disp(self, self.bus, workers=dispatch_workers, max_pending=dispatch_max_pending)
+        if dispatch_workers > 1:
+            from contextvars import ContextVar
+
+            self._transport_override = ContextVar("goygram_transport", default=None)
         self._conv: dict[tuple[int | str, int | str | None], tuple[asyncio.Future[Obj], _ConvFilter | None]] = {}
-        self.hook: list[Fn] = []
-        self.edit_hook: list[Fn] = []
-        self.update_hook: list[Fn] = []
-        self.cb_hook: list[CbFn] = []
-        self.inline_hook: list[InlineFn] = []
-        self.poll_hook: list[PollFn] = []
-        self.member_hook: list[MemFn] = []
+        self.hook: list[Fn] = HookList()
+        self.edit_hook: list[Fn] = HookList()
+        self.update_hook: list[Fn] = HookList()
+        self.cb_hook: list[CbFn] = HookList()
+        self.inline_hook: list[InlineFn] = HookList()
+        self.poll_hook: list[PollFn] = HookList()
+        self.member_hook: list[MemFn] = HookList()
         self.stop_ev = asyncio.Event()
         self.log = get_logger("goygram.app")
         self.api_id = api_id
@@ -559,7 +582,7 @@ class AppCore:
             return "api"
         return "api" if self.via(0) == "bot" else "mtproto"
 
-    def use(self, which: str) -> None:
+    def _transport_name(self, which: str) -> str:
         norm = {"api": "api", "bot": "api", "botapi": "api", "mt": "mtproto", "mtproto": "mtproto"}
         target = norm.get(str(which).lower())
         if target is None:
@@ -568,7 +591,15 @@ class AppCore:
             raise RuntimeError("bot net is not configured")
         if target == "mtproto" and self.mt is None:
             raise RuntimeError("mt net is not configured")
-        self.default_transport = target
+        return target
+
+    def use(self, which: str) -> None:
+        target = self._transport_name(which)
+        route = self._transport_override
+        if route is not None and route.get() is not None:
+            route.set(target)
+        else:
+            self.default_transport = target
 
     def use_api(self) -> "AppCore":
         self.use("api")
@@ -582,7 +613,7 @@ class AppCore:
         self.use(which)
 
     def using(self, which: str) -> "_UsingCtx":
-        return _UsingCtx(self, which)
+        return _UsingCtx(self, which, self._transport_override, self._transport_name)
 
     @property
     def me(self) -> int | None:
@@ -848,9 +879,13 @@ class AppCore:
             if self.mt is None:
                 raise RuntimeError("mt net is not configured")
             return "mt"
-        if self.default_transport == "api" and self.bot is not None:
+        selected = self.default_transport
+        route = self._transport_override
+        if route is not None:
+            selected = route.get() or selected
+        if selected == "api" and self.bot is not None:
             return "bot"
-        if self.default_transport == "mtproto" and self.mt is not None:
+        if selected == "mtproto" and self.mt is not None:
             return "mt"
         if self.bot is not None:
             return "bot"
@@ -2143,8 +2178,8 @@ class AppCore:
             self._entity_cache_flush(final=True)
         except Exception:
             pass
-        await self.fsm.stop()
         await self.disp.close()
+        await self.fsm.stop()
         if self.bot:
             await self.bot.close()
         if self.mt:
@@ -2245,6 +2280,8 @@ class GoyGram:
         dev_validate: bool = False,
         offline_schema: bool = False,
         fsm_storage: AsyncStorage | None = None,
+        dispatch_workers: int = 1,
+        dispatch_max_pending: int = 0,
     ) -> None:
         if webhook_url is not None and bot_token is None:
             raise ValueError("webhook_url requires bot_token")
@@ -2299,6 +2336,8 @@ class GoyGram:
             intake=intake,
             offline_schema=offline_schema,
             fsm_storage=fsm_storage,
+            dispatch_workers=dispatch_workers,
+            dispatch_max_pending=dispatch_max_pending,
         )
 
     def on_msg(self, fn: Fn | None = None, filt: FilterLike | None = None, once: bool = False):

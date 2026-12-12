@@ -10,6 +10,7 @@ from operator import eq, ge, le
 from collections.abc import Awaitable, Callable, Hashable, Iterable
 from typing import Any, Protocol, cast
 
+from goygram.core.fsm import FSMEngine
 from goygram.types.obj import Obj
 from goygram.utils import utf16_slice
 
@@ -1403,7 +1404,11 @@ class state_any(Filter):
     async def _achk(self, e: Obj) -> bool:
         key = _state_key(e)
         fsm = getattr(e.app, "fsm", None)
-        return key is not None and fsm is not None and await fsm.aget(*key) in self._names
+        if key is None or fsm is None:
+            return False
+        if type(fsm) is FSMEngine:
+            return await fsm.aget_event_state(e, key) in self._names
+        return await fsm.aget(*key) in self._names
 
 
 class state(state_any):
