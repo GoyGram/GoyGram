@@ -39,7 +39,7 @@
 [![Python 3.13+][python-shield]][python-url]
 [![Rust core][rust-shield]][rust-url]
 [![PyPI version][pypi-shield]][pypi-url]
-[![Versioning: EffVer](https://img.shields.io/badge/versioning-EffVer-242424)](https://github.com/GoyGram/GoyGram/blob/main/VERSIONING.md)
+[![Versioning: EffVer](https://img.shields.io/badge/versioning-EffVer-242424?style=for-the-badge)](https://github.com/GoyGram/GoyGram/blob/main/VERSIONING.md)
 [![PyPI downloads][downloads-shield]][pypi-url]
 [![License: AGPL v3][license-shield]][license-url]
 [![Strict CI][strict-shield]][strict-url]
