@@ -9,6 +9,35 @@ class GoyGramError(Exception):
     pass
 
 
+class BotAPIError(GoyGramError, RuntimeError):
+    def __init__(self, method: str, code: int, description: str, http_status: int | None = None) -> None:
+        self.method = method
+        self.code = code
+        self.description = description
+        self.http_status = http_status
+        super().__init__(f"botapi {method} [{code}]: {description}")
+
+
+class BotAPIBadRequestError(BotAPIError):
+    pass
+
+
+class BotAPIUnauthorizedError(BotAPIError):
+    pass
+
+
+class BotAPIForbiddenError(BotAPIError):
+    pass
+
+
+class BotAPINotFoundError(BotAPIError):
+    pass
+
+
+class BotAPITransportError(BotAPIError):
+    pass
+
+
 class StopPropagation(GoyGramError):
     pass
 

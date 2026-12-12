@@ -4,6 +4,7 @@ from collections.abc import Sequence
 import json
 from typing import cast
 
+from goygram.transports._botapi_files import PathUpload
 from goygram.transports._botapi_parameters import PARAMETERS
 
 _ALIASES = {
@@ -23,7 +24,7 @@ def _structured(value: object) -> object:
 
 
 def _file(value: object) -> bool:
-    if isinstance(value, _FILE_TYPES):
+    if isinstance(value, _FILE_TYPES + (PathUpload,)):
         return True
     if not isinstance(value, tuple):
         return False

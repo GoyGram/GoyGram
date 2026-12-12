@@ -65,3 +65,12 @@ def pick_reachable_dc(dc_map: dict[int, list[DcEndpoint]], preferred_dc: int | N
             if probe_dc_endpoint(ep):
                 return ep
     return dc_map[preferred_dc or 4][0] if (preferred_dc or 4) in dc_map else dc_map[4][0]
+
+
+
+async def pick_reachable_dc_async(
+    dc_map: dict[int, list[DcEndpoint]], preferred_dc: int | None = None,
+) -> DcEndpoint:
+    import asyncio
+
+    return await asyncio.to_thread(pick_reachable_dc, dc_map, preferred_dc=preferred_dc)

@@ -19,7 +19,7 @@ from typing import Any, Protocol, TypeVar, cast
 import hashlib
 import secrets as _secrets
 
-from goygram.dc_fetcher import get_dynamic_dc_config, pick_dc_endpoint, pick_reachable_dc
+from goygram.dc_fetcher import get_dynamic_dc_config, pick_dc_endpoint, pick_reachable_dc_async
 from goygram.errors import GoyGramError
 from goygram.logging import get_logger
 
@@ -499,7 +499,7 @@ async def _mt_req_with_migrate(app: Any, act: str, **kw: Any) -> dict[str, Any]:
                 return res
         dc_map = get_dynamic_dc_config()
         try:
-            endpoint = pick_reachable_dc(dc_map, preferred_dc=dc_id)
+            endpoint = await pick_reachable_dc_async(dc_map, preferred_dc=dc_id)
         except Exception:
             endpoint = pick_dc_endpoint(dc_map, preferred_dc=dc_id)
         await app.mt.close()
@@ -653,7 +653,7 @@ async def _mt_qr_auth_flow(app: Any, vault: Path, session_name: str, api_id: int
                             "api_id": api_id,
                             "api_hash": api_hash,
                         }
-                        _write_vault(vault, payload, session_name)
+                        await asyncio.to_thread(_write_vault, vault, payload, session_name)
                         uid = user.get("id", 0)
                         if uid and uid != 0:
                             app.self_id = uid
@@ -677,7 +677,7 @@ async def _mt_qr_auth_flow(app: Any, vault: Path, session_name: str, api_id: int
                     dc_id = poll_res["dc_id"]
                     token_m = poll_res["token"]
                     dc_map = get_dynamic_dc_config()
-                    endpoint = pick_reachable_dc(dc_map, preferred_dc=dc_id)
+                    endpoint = await pick_reachable_dc_async(dc_map, preferred_dc=dc_id)
                     await app.mt.close()
                     app.mt.stop_ev.clear()
                     app.mt.host = endpoint.host
@@ -744,7 +744,7 @@ async def _mt_qr_auth_flow(app: Any, vault: Path, session_name: str, api_id: int
                         "api_id": api_id,
                         "api_hash": api_hash,
                     }
-                    _write_vault(vault, payload, session_name)
+                    await asyncio.to_thread(_write_vault, vault, payload, session_name)
                     uid = user.get("id", 0)
                     if uid and uid != 0:
                         app.self_id = uid
@@ -930,7 +930,7 @@ async def _mt_auth_flow(app: Any, vault: Path, session_name: str, api_id: int | 
                 "api_id": api_id,
                 "api_hash": api_hash,
             }
-            _write_vault(vault, payload, session_name)
+            await asyncio.to_thread(_write_vault, vault, payload, session_name)
             uid = user.get("id", 0)
             if uid and uid != 0:
                 app.self_id = uid
@@ -997,7 +997,7 @@ async def _mt_bot_auth_flow(app: Any, vault: Path, session_name: str, api_id: in
         "bot_token": bot_token,
         "is_bot": True,
     }
-    _write_vault(vault, payload, session_name)
+    await asyncio.to_thread(_write_vault, vault, payload, session_name)
     target_session = getattr(app, "session", None)
     if target_session is not None:
         target_session.data = payload
@@ -1030,7 +1030,7 @@ async def bootstrap_session(app: Any | None = None, api_id: int | str | None = N
             log.info("Vault %s detected. Session bootstrap completed without MT context.", vault.name)
             return {"source": "vault"}
         try:
-            data = _read_vault(vault, Path(name).name)
+            data = await asyncio.to_thread(_read_vault, vault, Path(name).name)
             if not isinstance(data, dict):
                 raise ValueError("vault payload is not a dict")
             auth_key = data.get("auth_key")
@@ -1047,7 +1047,7 @@ async def bootstrap_session(app: Any | None = None, api_id: int | str | None = N
                     dc_map = get_dynamic_dc_config()
                     preferred = int(dc)
                     try:
-                        endpoint = pick_reachable_dc(dc_map, preferred_dc=preferred)
+                        endpoint = await pick_reachable_dc_async(dc_map, preferred_dc=preferred)
                     except Exception:
                         endpoint = pick_dc_endpoint(dc_map, preferred_dc=preferred)
                     if app.mt.auth_key is not None and endpoint.dc_id != preferred and data.get("auth_key"):
@@ -1106,7 +1106,7 @@ async def bootstrap_session(app: Any | None = None, api_id: int | str | None = N
                     result = await _mt_bot_auth_flow(app, vault, session_name=name, api_id=int(str(bot_api_id).strip()), api_hash=str(bot_api_hash).strip(), bot_token=str(bot_token).strip())
                     if not result:
                         raise RuntimeError("bot authorization did not complete")
-                    fresh = _read_vault(vault, Path(name).name, warn_machine=False)
+                    fresh = await asyncio.to_thread(_read_vault, vault, Path(name).name, warn_machine=False)
                     if isinstance(fresh, dict):
                         session.data = fresh
                     return result
@@ -1125,7 +1125,7 @@ async def bootstrap_session(app: Any | None = None, api_id: int | str | None = N
                     "bot_token": str(bot_token).strip(),
                     "is_bot": True,
                 })
-                _write_vault(vault, data, name)
+                await asyncio.to_thread(_write_vault, vault, data, name)
             session.data = data
             if getattr(app, "mt", None) is not None:
                 app.mt.session = session
@@ -1149,7 +1149,7 @@ async def bootstrap_session(app: Any | None = None, api_id: int | str | None = N
             if payload is None:
                 raise ValueError("no usable auth_key in the sessions table")
 
-            _write_vault(vault, payload, name)
+            await asyncio.to_thread(_write_vault, vault, payload, name)
             _zeroize_and_remove(sess)
             for suffix in ("-wal", "-shm", "-journal"):
                 sidecar = Path(f"{sess}{suffix}")
@@ -1170,7 +1170,7 @@ async def bootstrap_session(app: Any | None = None, api_id: int | str | None = N
         result = await _mt_auth_flow(app, vault, session_name=name, api_id=api_id, api_hash=api_hash)
     if vault.exists() and vault.stat().st_size > 0:
         try:
-            session.data = _read_vault(vault, Path(name).name, warn_machine=False) or session.data
+            session.data = await asyncio.to_thread(_read_vault, vault, Path(name).name, warn_machine=False) or session.data
         except Exception:
             pass
     if getattr(app, "mt", None) is not None:

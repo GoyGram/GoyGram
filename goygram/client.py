@@ -13,6 +13,7 @@ from typing import Any, TYPE_CHECKING, cast, overload
 
 from goygram._client_iterators import _DialogIter, _HistoryIter, _SearchIter
 from goygram._client_media import ClientMedia, guess_mime as _guess_mime, input_upload as _input_upload
+from goygram._entity_cache import EntityCache
 from goygram.api.methods import BotAPI
 from goygram.api.types import dump, camel, mtname
 from goygram.core.bus import Bus
@@ -169,6 +170,7 @@ class BotCfg:
     webhook_secret_token: str | None = None
     webhook_max_body: int = 1024 * 1024
     webhook_drop_pending_updates: bool = False
+    webhook_delete_on_close: bool = False
     offset_path: str | None = None
     trust_env: bool = True
     dev_validate: bool = False
@@ -225,8 +227,8 @@ class AppCore(ClientMedia):
         self._mt_rpc = None
         self.self_id: int | None = None
         self._me_cache: dict[str, Any] | None = None
-        self._chats: dict[Any, Any] = {}
-        self._users: dict[Any, Any] = {}
+        self._chats = EntityCache()
+        self._users = EntityCache()
         self._error_handlers: list[Callable[[Obj, Exception], Awaitable[None] | None]] = []
         if cfg.bot:
             from goygram.transports.botapi import BotNet
@@ -243,6 +245,7 @@ class AppCore(ClientMedia):
                 webhook_secret_token=cfg.bot.webhook_secret_token,
                 webhook_max_body=cfg.bot.webhook_max_body,
                 webhook_drop_pending_updates=cfg.bot.webhook_drop_pending_updates,
+                webhook_delete_on_close=cfg.bot.webhook_delete_on_close,
                 offset_path=cfg.bot.offset_path,
                 trust_env=cfg.bot.trust_env,
                 dev_validate=cfg.bot.dev_validate,
@@ -1020,12 +1023,13 @@ class AppCore(ClientMedia):
         return await self.mt_req("messages.deleteMessages", id=ids, revoke=revoke)
 
     async def get_chat(self, chat_id: int | str, *, via: str | None = None, refresh: bool = False) -> Any:
+        transport = self.via(chat_id, via)
         target = self.raw_chat(chat_id)
+        key = (transport, target)
         if not refresh:
-            cached = self._chats.get(target)
+            cached = self._chats.get(key)
             if cached is not None:
                 return cached
-        transport = self.via(chat_id, via)
         if transport == "bot":
             info = await self.bot_req("getChat", chat_id=target)
         else:
@@ -1033,7 +1037,7 @@ class AppCore(ClientMedia):
                 raise RuntimeError("mt net is not configured")
             peer = await self.mt.resolve_peer(target)
             info = await self.mt_req("messages.getPeerDialogs", peers=[{"_": "inputDialogPeer", "peer": peer}])
-        self._chats[target] = info
+        self._chats.put(key, info)
         return info
 
     async def _typed_peer(self, target: Any, kind: str) -> dict[str, Any]:
@@ -1051,12 +1055,13 @@ class AppCore(ClientMedia):
         return peer
 
     async def get_user(self, user_id: int | str, *, via: str | None = None, refresh: bool = False) -> Any:
+        transport = self.via(user_id, via)
         target = self.raw_chat(user_id)
+        key = (transport, target)
         if not refresh:
-            cached = self._users.get(target)
+            cached = self._users.get(key)
             if cached is not None:
                 return cached
-        transport = self.via(user_id, via)
         if transport == "bot":
             info = await self.bot_req("getChat", chat_id=target)
         else:
@@ -1064,7 +1069,7 @@ class AppCore(ClientMedia):
                 raise RuntimeError("mt net is not configured")
             info = await self.mt_req("users.getUsers", id=[await self._typed_peer(target, "user")])
             info = _find_ctor(info, "user") or info
-        self._users[target] = info
+        self._users.put(key, info)
         return info
 
     async def copy_msg(self, from_chat: int | str, msg_id: int, *, to: int | str, via: str | None = None, **kw: Any) -> Any:
@@ -1968,6 +1973,7 @@ class GoyGram:
         intake: str = "auto",
         *,
         bot_trust_env: bool = True,
+        webhook_delete_on_close: bool = False,
         dev_validate: bool = False,
         offline_schema: bool = False,
         fsm_storage: AsyncStorage | None = None,
@@ -1987,6 +1993,7 @@ class GoyGram:
             webhook_secret_token=webhook_secret_token,
             webhook_max_body=webhook_max_body,
             webhook_drop_pending_updates=webhook_drop_pending_updates,
+            webhook_delete_on_close=webhook_delete_on_close,
             offset_path=bot_offset_path,
             trust_env=bot_trust_env,
             dev_validate=dev_validate,

@@ -1,10 +1,11 @@
 # CopyLeft 2026 github.com/sepiol026-wq | telegram:@goymods. Licensed under AGPLv3.
 from __future__ import annotations
 import asyncio, json, os, secrets, struct, time, logging
+from collections import deque
 from contextlib import suppress
 from hashlib import sha1
 from pathlib import Path
-from collections.abc import Sequence
+from collections.abc import Coroutine, Sequence
 from typing import Any, Literal, Protocol, TYPE_CHECKING, TypedDict, cast
 from goygram.errors import ChannelNotFoundError, ConnectionClosedError, FileReferenceExpiredError as FileReferenceExpiredError, FloodWaitError, GoyGramError, RPCError
 from goygram.api.types import mtname
@@ -18,6 +19,7 @@ import re as _re
 
 log = logging.getLogger("goygram.mtproto")
 _RPC_TIMEOUT = 30.0
+_SERVER_MESSAGE_WINDOW = 4096
 
 
 def _expire_rpc(future: asyncio.Future[dict[str, Any]]) -> None:
@@ -150,6 +152,7 @@ class MTNet:
         self.transport=IntermediateTransport(); self.msg_ids=MsgIdGen(); self.wrote_tag=False
         self.auth_key:bytes|None=None; self.server_salt:bytes=b'\x00'*8; self.session_id=secrets.token_bytes(8)
         self._seen_server_msg_ids: set[int] = set()
+        self._server_msg_order: deque[int] = deque()
         self._pending_acks: set[int] = set()
         self._rx_events: list[dict[str, Any]] | None = None
         self.entities: dict[tuple[str, int], dict[str, Any]] = {}
@@ -195,6 +198,8 @@ class MTNet:
         self._keepalive_task: asyncio.Task[None] | None = None
         self._reader_lock = asyncio.Lock()
         self._auth_lock = asyncio.Lock()
+        self._close_lock = asyncio.Lock()
+        self._background_tasks: set[asyncio.Task[None]] = set()
 
     def update_layer(self, layer: int) -> None:
         self.layer = int(layer)
@@ -454,19 +459,43 @@ class MTNet:
                     await self.ensure_reader()
             self.auth_ready.set()
 
-    async def _pause_reader(self)->bool:
-        task = self.reader_task
-        if task is None or task.done() or task is asyncio.current_task():
-            return False
+    @staticmethod
+    async def _cancel_tasks(*tasks: asyncio.Task[None] | None) -> None:
+        current = asyncio.current_task()
+        pending = [task for task in tasks if task is not None and task is not current and not task.done()]
+        if pending:
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+
+    @staticmethod
+    def _observe_task(task: asyncio.Task[None]) -> None:
+        if not task.cancelled() and (error := task.exception()) is not None:
+            if isinstance(error, asyncio.QueueShutDown) and task.get_name() == "goygram-mt-bus":
+                return
+            log.warning("MTProto task %s failed: %s", task.get_name(), type(error).__name__)
+
+    def _finish_background(self, task: asyncio.Task[None]) -> None:
+        self._background_tasks.discard(task)
+        self._observe_task(task)
+
+    def _spawn_background(self, work: Coroutine[Any, Any, None], name: str) -> None:
+        if self.stop_ev.is_set():
+            work.close()
+            return
+        task = asyncio.create_task(work, name=name)
+        self._background_tasks.add(task)
+        task.add_done_callback(self._finish_background)
+
+    async def _pause_reader(self) -> bool:
         async with self._reader_lock:
+            task = self.reader_task
+            if task is None or task.done() or task is asyncio.current_task():
+                return False
+            keepalive = self._keepalive_task
             self.reader_task = None
-        keepalive = self._keepalive_task
-        if keepalive is not None:
-            keepalive.cancel()
-            await asyncio.gather(keepalive, return_exceptions=True)
             self._keepalive_task = None
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
+        await self._cancel_tasks(task, keepalive)
         return True
 
     async def _ensure_auth_key_inner(self) -> None:
@@ -483,7 +512,7 @@ class MTNet:
         if events is not None:
             events.append(event)
         else:
-            asyncio.create_task(self.bus.push("mt", event))
+            self._spawn_background(self.bus.push("mt", event), "goygram-mt-bus")
 
     def _dispatch_update(self, update: Any) -> None:
         if not isinstance(update, dict):
@@ -496,7 +525,7 @@ class MTNet:
             if isinstance(channel_id, int):
                 if isinstance(update.get("pts"), int):
                     self._update_channel_pts(channel_id, update["pts"])
-                asyncio.create_task(self._recover_channel_difference(channel_id))
+                self._spawn_background(self._recover_channel_difference(channel_id), "goygram-mt-channel-recovery")
             return
         if update_type in {"updateNewChannelMessage", "updateEditChannelMessage", "updateDeleteChannelMessages", "updateReadChannelInbox", "updatePinnedChannelMessages", "updateChannelMessageViews"} and isinstance(update.get("channel_id"), int):
             if isinstance(update.get("pts"), int):
@@ -818,7 +847,7 @@ class MTNet:
             for update in other:
                 self._dispatch_update(update)
         if result.get("_") == "updatesTooLong":
-            asyncio.create_task(self._recover_difference())
+            self._spawn_background(self._recover_difference(), "goygram-mt-update-recovery")
             return
         nested = result.get("result")
         if isinstance(nested, dict):
@@ -846,7 +875,7 @@ class MTNet:
             state = await self.call("updates.getState")
             self.update_cursor(state)
         except Exception as exc:
-            log.error("MTProto post-reconnect recovery failed: %s: %s", type(exc).__name__, exc)
+            log.error("MTProto post-reconnect recovery failed: %s", type(exc).__name__)
 
     async def _recover_difference(self) -> None:
         if self._difference_lock.locked():
@@ -865,8 +894,8 @@ class MTNet:
                             self.update_cursor(state)
                             continue
                         except Exception as state_exc:
-                            log.warning("MTProto state resync failed: %s", state_exc)
-                    log.warning("MTProto update difference recovery failed: %s", exc)
+                            log.warning("MTProto state resync failed: %s", type(state_exc).__name__)
+                    log.warning("MTProto update difference recovery failed: %s", type(exc).__name__)
                     return
                 ctor = str(result.get("_", ""))
                 if ctor == "updates.differenceTooLong":
@@ -906,7 +935,7 @@ class MTNet:
             try:
                 result = await self.call("updates.getChannelDifference", channel=peer, filter=filter_ctor, pts=pts, limit=100, force=force)
             except Exception as exc:
-                log.warning("MTProto channel difference recovery failed for %s: %s", channel_id, exc)
+                log.warning("MTProto channel difference recovery failed: %s", type(exc).__name__)
                 return
             ctor = str(result.get("_", ""))
             if ctor == "updates.channelDifferenceTooLong":
@@ -1087,11 +1116,14 @@ class MTNet:
     def _track_message(self, inner_id: int, seq: int, cid: int) -> bool:
         if seq & 1:
             self._pending_acks.add(inner_id)
-        if inner_id in self._seen_server_msg_ids and cid != 0x73f1f8dc:
-            return False
-        self._seen_server_msg_ids.add(inner_id)
-        if len(self._seen_server_msg_ids) > 4096:
-            self._seen_server_msg_ids = set(list(self._seen_server_msg_ids)[-2048:])
+        seen = self._seen_server_msg_ids
+        if inner_id in seen:
+            return cid == 0x73f1f8dc
+        order = self._server_msg_order
+        if len(order) == _SERVER_MESSAGE_WINDOW:
+            seen.remove(order.popleft())
+        seen.add(inner_id)
+        order.append(inner_id)
         return True
 
     def _finish_rpc(self, req_msg_id: int, result: bytes) -> None:
@@ -1256,7 +1288,7 @@ class MTNet:
                         new_container_id = self.msg_ids.next()
                         self.pending[new_container_id] = {'type': 'container', 'msg_ids': new_sub_ids}
                         self._pending_containers.add(new_container_id)
-                        asyncio.create_task(self._resend_container(new_container_id, saved_objs, new_sub_ids))
+                        self._spawn_background(self._resend_container(new_container_id, saved_objs, new_sub_ids), "goygram-mt-resend-container")
                 else:
                     if isinstance(entry, tuple):
                         fut, saved_obj = entry[0], entry[1]
@@ -1267,7 +1299,7 @@ class MTNet:
                         self.pending[new_msg_id] = entry
                         if len(entry) == 4:
                             self._retry_msg_ids[fut] = new_msg_id
-                        asyncio.create_task(self._resend(new_msg_id, saved_obj))
+                        self._spawn_background(self._resend(new_msg_id, saved_obj), "goygram-mt-resend")
             except Exception as exc:
                 log.error('bad_server_salt handler error: %r', exc)
             return
@@ -1762,7 +1794,7 @@ class MTNet:
                 self._init_done = True
             await writer.drain()
         except Exception as e:
-            log.error('Resend container failed for container_msg_id=%s: %r', container_msg_id, e)
+            log.error("MTProto container resend failed: %s", type(e).__name__)
             self.pending.pop(container_msg_id, None)
             self._pending_containers.discard(container_msg_id)
             for sub_id in sub_msg_ids:
@@ -1778,7 +1810,7 @@ class MTNet:
         try:
             await self.send(obj, req_msg_id=msg_id)
         except Exception as e:
-            log.error('Resend failed for msg_id=%s: %r', msg_id, e)
+            log.error("MTProto resend failed: %s", type(e).__name__)
             entry = self.pending.pop(msg_id, None)
             if isinstance(entry, tuple):
                 fut = entry[0]
@@ -1827,52 +1859,50 @@ class MTNet:
         writer.write(pkt); await writer.drain()
         return msg_id
 
-    async def close(self)->None:
-        self.stop_ev.set()
-        task = self.reader_task
-        keepalive = self._keepalive_task
-        if keepalive is not None:
-            keepalive.cancel()
-            await asyncio.gather(keepalive, return_exceptions=True)
+    async def close(self) -> None:
+        async with self._close_lock:
+            self.stop_ev.set()
+            reader, keepalive = self.reader_task, self._keepalive_task
             self._keepalive_task = None
-        if task is not None and task is not asyncio.current_task() and not task.done():
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
-        if task is not asyncio.current_task():
-            self.reader_task = None
-        self._flush_cursor()
-        writer = self.wr
-        self.wr = None; self.rd = None
-        self.buf.clear()
-        self._pending_acks.clear()
-        self.auth_ready.clear()
-        for entry in self.pending.values():
-            if isinstance(entry, tuple):
-                future = entry[0]
-                if not future.done():
-                    future.cancel()
-        self.pending.clear()
-        self._pending_containers.clear()
-        self._retry_msg_ids.clear()
-        self._key_id_source = None
-        self._key_id_value = b""
-        if writer is not None:
-            writer.close()
-            with suppress(Exception):
-                await writer.wait_closed()
-        if hasattr(self, "_dc_senders"):
-            senders = list(self._dc_senders.values())
-            self._dc_senders.clear()
-            await asyncio.gather(*(sender.close() for sender in senders), return_exceptions=True)
+            if reader is not asyncio.current_task():
+                self.reader_task = None
+            await self._cancel_tasks(reader, keepalive, *self._background_tasks)
+            self._flush_cursor()
+            writer = self.wr
+            self.wr = None; self.rd = None
+            self.buf.clear()
+            self._pending_acks.clear()
+            self.auth_ready.clear()
+            for entry in self.pending.values():
+                if isinstance(entry, tuple):
+                    future = entry[0]
+                    if not future.done():
+                        future.cancel()
+            self.pending.clear()
+            self._pending_containers.clear()
+            self._retry_msg_ids.clear()
+            self._key_id_source = None
+            self._key_id_value = b""
+            if writer is not None:
+                writer.close()
+                with suppress(Exception):
+                    await writer.wait_closed()
+            if hasattr(self, "_dc_senders"):
+                senders = list(self._dc_senders.values())
+                self._dc_senders.clear()
+                await asyncio.gather(*(sender.close() for sender in senders), return_exceptions=True)
 
     async def ensure_reader(self) -> None:
         task = self.reader_task
         if task is not None and not task.done():
             return
         async with self._reader_lock:
+            if self._close_lock.locked():
+                raise ConnectionClosedError("MTProto transport is closing")
             if self.reader_task is None or self.reader_task.done():
                 self.stop_ev.clear()
                 self.reader_task = asyncio.create_task(self.spin(), name="goygram-mt-reader")
+                self.reader_task.add_done_callback(self._observe_task)
 
     async def start(self) -> None:
         if self.auth_key is None:
@@ -1999,12 +2029,12 @@ class MTNet:
         if callable(hook):
             try:
                 hook()
-            except Exception:
-                pass
+            except Exception as error:
+                log.debug("MTProto auxiliary session persistence hook failed: %s", type(error).__name__)
         return sender
 
     async def call_dc(self, dc_id: int, act: str, **kw: Any) -> dict[str, Any]:
-        from goygram.dc_fetcher import get_dynamic_dc_config, pick_reachable_dc
+        from goygram.dc_fetcher import get_dynamic_dc_config, pick_reachable_dc_async
         dc_id = int(dc_id)
         if not hasattr(self, "_dc_senders"):
             self._dc_senders: dict[int, MTNet] = {}
@@ -2012,7 +2042,7 @@ class MTNet:
         visited: set[int] = set()
         while True:
             visited.add(dc_id)
-            endpoint = pick_reachable_dc(get_dynamic_dc_config(), preferred_dc=dc_id)
+            endpoint = await pick_reachable_dc_async(get_dynamic_dc_config(), preferred_dc=dc_id)
             if endpoint.host == self.host and endpoint.port == self.port:
                 return await self.call(act, _on_dc=True, **kw)
             try:
@@ -2053,8 +2083,8 @@ class MTNet:
         raise RuntimeError("call_dc failed after retries")
 
     async def _switch_home_dc(self, dc_id: int) -> None:
-        from goygram.dc_fetcher import get_dynamic_dc_config, pick_reachable_dc
-        endpoint = pick_reachable_dc(get_dynamic_dc_config(), preferred_dc=int(dc_id))
+        from goygram.dc_fetcher import get_dynamic_dc_config, pick_reachable_dc_async
+        endpoint = await pick_reachable_dc_async(get_dynamic_dc_config(), preferred_dc=int(dc_id))
         if endpoint.host == self.host and endpoint.port == self.port:
             return
         await self.close()
@@ -2065,6 +2095,8 @@ class MTNet:
         self.seq = 0
         self._init_done = False
         self.session_id = secrets.token_bytes(8)
+        self._seen_server_msg_ids.clear()
+        self._server_msg_order.clear()
         await self.boot()
         await self.ensure_auth_key()
         await self.ensure_reader()
@@ -2099,8 +2131,8 @@ class MTNet:
         if callable(hook):
             try:
                 hook()
-            except Exception:
-                pass
+            except Exception as error:
+                log.debug("MTProto home session persistence hook failed: %s", type(error).__name__)
 
     @staticmethod
     def _session_value(value: object) -> object:
@@ -2177,11 +2209,11 @@ class MTNet:
                 return await self.call_dc(kind[1], act, **kw)
 
     async def _connect(self) -> None:
-        from goygram.dc_fetcher import get_dynamic_dc_config, pick_reachable_dc
+        from goygram.dc_fetcher import get_dynamic_dc_config, pick_reachable_dc_async
         if self._preferred_dc is not None:
             try:
                 dc_map = get_dynamic_dc_config()
-                selected = pick_reachable_dc(dc_map, preferred_dc=self._preferred_dc)
+                selected = await pick_reachable_dc_async(dc_map, preferred_dc=self._preferred_dc)
                 self.host, self.port = selected.host, selected.port
             except Exception:
                 pass
@@ -2190,16 +2222,19 @@ class MTNet:
         await self.ensure_auth_key()
 
     async def _keepalive_loop(self) -> None:
+        current = asyncio.current_task()
         while not self.stop_ev.is_set():
             try:
                 await asyncio.sleep(30.0)
-                if self.stop_ev.is_set():
+                if self.stop_ev.is_set() or self._keepalive_task is not current:
                     return
                 await self._rpc_call("ping", ping_id=secrets.randbits(63))
             except asyncio.CancelledError:
                 raise
-            except Exception:
-                pass
+            except Exception as error:
+                log.debug("MTProto keepalive failed: %s", type(error).__name__)
+            if self._keepalive_task is not current:
+                return
 
     async def _read_native_batch(self) -> None:
         reader = self.rd
@@ -2262,7 +2297,17 @@ class MTNet:
 
     async def spin(self) -> None:
         await self.auth_ready.wait()
-        self._keepalive_task = asyncio.create_task(self._keepalive_loop(), name="goygram-mt-keepalive")
+        keepalive = asyncio.create_task(self._keepalive_loop(), name="goygram-mt-keepalive")
+        self._keepalive_task = keepalive
+        keepalive.add_done_callback(self._observe_task)
+        try:
+            await self._read_loop()
+        finally:
+            if self._keepalive_task is keepalive:
+                self._keepalive_task = None
+                await self._cancel_tasks(keepalive)
+
+    async def _read_loop(self) -> None:
         backoff = 1.0
         max_backoff = 60.0
         while not self.stop_ev.is_set():
@@ -2301,9 +2346,9 @@ class MTNet:
                 try:
                     await self._connect()
                     backoff = 1.0
-                    asyncio.create_task(self._post_reconnect_recovery())
+                    self._spawn_background(self._post_reconnect_recovery(), "goygram-mt-reconnect-recovery")
                 except Exception as e:
-                    log.error("MTProto reconnect failed: %r", e)
+                    log.error("MTProto reconnect failed: %s", type(e).__name__)
                     backoff = min(backoff * 2, max_backoff)
                     continue
             except Exception as exc:

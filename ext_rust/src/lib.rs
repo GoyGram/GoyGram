@@ -318,7 +318,19 @@ impl<'schema, 'py> FieldKeys<'schema, 'py> {
     }
 }
 
-fn read_field_value<'schema, 'py>(py: Python<'py>, schema: Option<&'schema Schema>, keys: &mut FieldKeys<'schema, 'py>, data: &[u8], pos: &mut usize, f: &TlFieldDef) -> PyResult<PyObject> {
+const MAX_TL_DECODE_DEPTH: u8 = 64;
+
+#[cold]
+fn tl_depth_error() -> PyErr {
+    PyValueError::new_err("TL decode nesting limit exceeded")
+}
+
+#[inline]
+fn tl_child_budget(remaining: u8) -> PyResult<u8> {
+    remaining.checked_sub(1).ok_or_else(tl_depth_error)
+}
+
+fn read_field_value<'schema, 'py>(py: Python<'py>, schema: Option<&'schema Schema>, keys: &mut FieldKeys<'schema, 'py>, data: &[u8], pos: &mut usize, f: &TlFieldDef, remaining: u8) -> PyResult<PyObject> {
     match f.ftype.as_str() {
         "#" => Ok(read_u32(data, pos).map_err(PyValueError::new_err)?.to_object(py)),
         "int" | "Int" => Ok(read_i32(data, pos).map_err(PyValueError::new_err)?.to_object(py)),
@@ -351,17 +363,19 @@ fn read_field_value<'schema, 'py>(py: Python<'py>, schema: Option<&'schema Schem
         "true" | "True" => Ok(true.to_object(py)),
         _ => {
             if f.is_vector {
-                read_tl_vector(py, schema, keys, data, pos, f)
+                read_tl_vector(py, schema, keys, data, pos, f, remaining)
             } else if let Some(ctor) = schema.and_then(|s| s.ctors.get(&f.ftype)) {
-                Ok(deserialize_fields(py, schema, keys, data, pos, &ctor.fields, ctor.has_flags, &f.ftype)?.into_any().unbind())
+                let next = tl_child_budget(remaining)?;
+                Ok(deserialize_fields(py, schema, keys, data, pos, &ctor.fields, ctor.has_flags, &f.ftype, next)?.into_any().unbind())
             } else {
-                deserialize_tl(py, schema, keys, data, pos)
+                deserialize_tl(py, schema, keys, data, pos, remaining)
             }
         }
     }
 }
 
-fn read_tl_vector<'schema, 'py>(py: Python<'py>, schema: Option<&'schema Schema>, keys: &mut FieldKeys<'schema, 'py>, data: &[u8], pos: &mut usize, f: &TlFieldDef) -> PyResult<PyObject> {
+fn read_tl_vector<'schema, 'py>(py: Python<'py>, schema: Option<&'schema Schema>, keys: &mut FieldKeys<'schema, 'py>, data: &[u8], pos: &mut usize, f: &TlFieldDef, remaining: u8) -> PyResult<PyObject> {
+    let next = tl_child_budget(remaining)?;
     if !f.vector_bare {
         let vec_cid = read_u32(data, pos).map_err(PyValueError::new_err)?;
         if vec_cid != 0x1cb5c415 {
@@ -394,7 +408,7 @@ fn read_tl_vector<'schema, 'py>(py: Python<'py>, schema: Option<&'schema Schema>
     };
     let arr = PyList::empty_bound(py);
     for _ in 0..count {
-        arr.append(read_field_value(py, schema, keys, data, pos, &inner_field)?)?;
+        arr.append(read_field_value(py, schema, keys, data, pos, &inner_field, next)?)?;
     }
     Ok(arr.into_any().unbind())
 }
@@ -408,6 +422,7 @@ fn deserialize_fields<'schema, 'py>(
     fields: &'schema [TlFieldDef],
     has_flags: bool,
     name: &str,
+    remaining: u8,
 ) -> PyResult<Bound<'py, PyDict>> {
     let obj = PyDict::new_bound(py);
     obj.set_item("_", name)?;
@@ -438,14 +453,15 @@ fn deserialize_fields<'schema, 'py>(
             }
         }
 
-        let val = read_field_value(py, schema, keys, data, pos, f)?;
+        let val = read_field_value(py, schema, keys, data, pos, f, remaining)?;
         keys.insert(&obj, &f.name, val)?;
     }
 
     Ok(obj)
 }
 
-fn deserialize_tl<'schema, 'py>(py: Python<'py>, schema: Option<&'schema Schema>, keys: &mut FieldKeys<'schema, 'py>, data: &[u8], pos: &mut usize) -> PyResult<PyObject> {
+fn deserialize_tl<'schema, 'py>(py: Python<'py>, schema: Option<&'schema Schema>, keys: &mut FieldKeys<'schema, 'py>, data: &[u8], pos: &mut usize, remaining: u8) -> PyResult<PyObject> {
+    let next = tl_child_budget(remaining)?;
     let cid = read_u32(data, pos).map_err(PyValueError::new_err)?;
     if cid == 0x1cb5c415 {
         let count = read_i32(data, pos).map_err(PyValueError::new_err)?;
@@ -456,12 +472,12 @@ fn deserialize_tl<'schema, 'py>(py: Python<'py>, schema: Option<&'schema Schema>
         keys.repeated_objects(count);
         let arr = PyList::empty_bound(py);
         for _ in 0..count {
-            arr.append(deserialize_tl(py, schema, keys, data, pos)?)?;
+            arr.append(deserialize_tl(py, schema, keys, data, pos, next)?)?;
         }
         return Ok(arr.into_any().unbind());
     }
     if let Some((name, ctor)) = schema.and_then(|s| s.by_cid.get(&cid)) {
-        let result = deserialize_fields(py, schema, keys, data, pos, &ctor.fields, ctor.has_flags, name.as_ref())?;
+        let result = deserialize_fields(py, schema, keys, data, pos, &ctor.fields, ctor.has_flags, name.as_ref(), next)?;
         Ok(result.into_any().unbind())
     } else {
         let start = *pos - 4;
@@ -480,7 +496,7 @@ fn deserialize_constructor(py: Python<'_>, data: &[u8]) -> PyResult<PyObject> {
     let mut pos = 0;
     let schema = schema_arc();
     let mut keys = FieldKeys { entries: None };
-    deserialize_tl(py, schema.as_deref(), &mut keys, data, &mut pos)
+    deserialize_tl(py, schema.as_deref(), &mut keys, data, &mut pos, MAX_TL_DECODE_DEPTH)
 }
 
 

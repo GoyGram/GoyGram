@@ -4,6 +4,7 @@ from __future__ import annotations
 import json as _json
 import re as _re
 import time as _time
+from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 from importlib import import_module
 from operator import eq, ge, le
@@ -1493,11 +1494,16 @@ def unless(filter_a: Filter, filter_b: Filter) -> Filter:
 
 
 
+def _async_inner(inner: FilterLike | None) -> Filter | None:
+    return inner if isinstance(inner, Filter) and inner.requires_async else None
+
+
 class once(Filter):
-    def __init__(self, inner: Filter | None = None):
+    def __init__(self, inner: FilterLike | None = None):
         self._ok = False
         self._inner = inner
-        super().__init__(fn=self._chk, name="once")
+        self._async_inner = _async_inner(inner)
+        super().__init__(fn=self._chk, name="once", _async_fn=self._achk if self._async_inner is not None else None)
 
     def _chk(self, e: Obj) -> bool:
         if self._ok:
@@ -1507,13 +1513,21 @@ class once(Filter):
             self._ok = True
         return ok
 
+    async def _achk(self, e: Obj) -> bool:
+        assert self._async_inner is not None
+        if self._ok or not await self._async_inner.matches(e) or self._ok:
+            return False
+        self._ok = True
+        return True
+
 
 class limit(Filter):
-    def __init__(self, n: int, inner: Filter | None = None):
+    def __init__(self, n: int, inner: FilterLike | None = None):
         self._max = n
         self._cnt = 0
         self._inner = inner
-        super().__init__(fn=self._chk, name=f"limit({n})")
+        self._async_inner = _async_inner(inner)
+        super().__init__(fn=self._chk, name=f"limit({n})", _async_fn=self._achk if self._async_inner is not None else None)
 
     def _chk(self, e: Obj) -> bool:
         if self._cnt >= self._max:
@@ -1523,13 +1537,21 @@ class limit(Filter):
             self._cnt += 1
         return ok
 
+    async def _achk(self, e: Obj) -> bool:
+        assert self._async_inner is not None
+        if self._cnt >= self._max or not await self._async_inner.matches(e) or self._cnt >= self._max:
+            return False
+        self._cnt += 1
+        return True
+
 
 class every_n(Filter):
-    def __init__(self, n: int, inner: Filter | None = None):
+    def __init__(self, n: int, inner: FilterLike | None = None):
         self._n = n
         self._cnt = 0
         self._inner = inner
-        super().__init__(fn=self._chk, name=f"every_n({n})")
+        self._async_inner = _async_inner(inner)
+        super().__init__(fn=self._chk, name=f"every_n({n})", _async_fn=self._achk if self._async_inner is not None else None)
 
     def _chk(self, e: Obj) -> bool:
         ok = self._inner(e) if self._inner else True
@@ -1538,49 +1560,120 @@ class every_n(Filter):
         self._cnt += 1
         return self._cnt % self._n == 0
 
+    async def _achk(self, e: Obj) -> bool:
+        assert self._async_inner is not None
+        if not await self._async_inner.matches(e):
+            return False
+        self._cnt += 1
+        return self._cnt % self._n == 0
+
+
+_MAX_RATE_KEYS = 4096
+_RATE_PRUNE_LIMIT = 16
+
+
+class _RateBuckets[T](OrderedDict[str, tuple[float, T]]):
+    _sweep_at = float("inf")
+
+    def age(self, now: float, *, inclusive: bool = False) -> None:
+        if now < self._sweep_at or (now == self._sweep_at and not inclusive):
+            return
+        for _ in range(_RATE_PRUNE_LIMIT):
+            if not self:
+                self._sweep_at = float("inf")
+                return
+            first = next(iter(self))
+            expires = self[first][0]
+            if now < expires or (now == expires and not inclusive):
+                self._sweep_at = expires
+                return
+            self.popitem(last=False)
+
+    def remember(self, key: str, expires: float, value: T) -> bool:
+        if len(self) >= _MAX_RATE_KEYS and key not in self:
+            return False
+        if not self:
+            self._sweep_at = expires
+        self[key] = (expires, value)
+        self.move_to_end(key)
+        return True
+
 
 class cooldown(Filter):
-    def __init__(self, seconds: float, inner: Filter | None = None, key: str = "chat_id"):
+    def __init__(self, seconds: float, inner: FilterLike | None = None, key: str = "chat_id"):
         self._secs = seconds
-        self._last: dict[str, float] = {}
+        self._last = _RateBuckets[None]()
         self._inner = inner
+        self._async_inner = _async_inner(inner)
         self._key = key
-        super().__init__(fn=self._chk, name=f"cooldown({seconds}s)")
+        super().__init__(fn=self._chk, name=f"cooldown({seconds}s)", _async_fn=self._achk if self._async_inner is not None else None)
+
+    def _ready(self, key: str, now: float) -> bool:
+        if self._secs <= 0:
+            return True
+        self._last.age(now, inclusive=True)
+        previous = self._last.get(key)
+        return now >= previous[0] if previous is not None else len(self._last) < _MAX_RATE_KEYS
 
     def _chk(self, e: Obj) -> bool:
-        k = str(getattr(e, self._key, "__g__"))
+        key = str(getattr(e, self._key, "__g__"))
         now = _time.monotonic()
-        if now - self._last.get(k, 0) < self._secs:
+        if not self._ready(key, now) or (self._inner is not None and not self._inner(e)):
             return False
-        ok = self._inner(e) if self._inner else True
-        if ok:
-            self._last[k] = now
-        return ok
+        return self._secs <= 0 or self._last.remember(key, now + self._secs, None)
+
+    async def _achk(self, e: Obj) -> bool:
+        assert self._async_inner is not None
+        key = str(getattr(e, self._key, "__g__"))
+        if not self._ready(key, _time.monotonic()) or not await self._async_inner.matches(e):
+            return False
+        now = _time.monotonic()
+        return self._ready(key, now) and (self._secs <= 0 or self._last.remember(key, now + self._secs, None))
 
 
 class throttled(Filter):
-    def __init__(self, rate: int, per: float, inner: Filter | None = None, key: str = "chat_id"):
+    def __init__(self, rate: int, per: float, inner: FilterLike | None = None, key: str = "chat_id"):
         self._rate = rate
         self._per = per
-        self._win: dict[str, list[float]] = {}
+        self._win = _RateBuckets[deque[float]]()
         self._inner = inner
+        self._async_inner = _async_inner(inner)
         self._key = key
-        super().__init__(fn=self._chk, name=f"throttled({rate}/{per}s)")
+        super().__init__(fn=self._chk, name=f"throttled({rate}/{per}s)", _async_fn=self._achk if self._async_inner is not None else None)
 
-    def _chk(self, e: Obj) -> bool:
-        k = str(getattr(e, self._key, "__g__"))
-        now = _time.monotonic()
-        ts = self._win.setdefault(k, [])
+    def _ready(self, key: str, now: float) -> bool:
+        if self._rate <= 0:
+            return False
+        self._win.age(now)
+        previous = self._win.get(key)
+        if previous is None:
+            return len(self._win) < _MAX_RATE_KEYS
+        ts = previous[1]
         cutoff = now - self._per
         while ts and ts[0] < cutoff:
-            ts.pop(0)
-        if len(ts) >= self._rate:
-            return False
-        ok = self._inner(e) if self._inner else True
-        if ok:
-            ts.append(now)
-        return ok
+            ts.popleft()
+        return len(ts) < self._rate
 
+    def _record(self, key: str, now: float) -> bool:
+        previous = self._win.get(key)
+        ts = previous[1] if previous is not None else deque[float]()
+        ts.append(now)
+        return self._win.remember(key, now + self._per, ts)
+
+    def _chk(self, e: Obj) -> bool:
+        key = str(getattr(e, self._key, "__g__"))
+        now = _time.monotonic()
+        if not self._ready(key, now) or (self._inner is not None and not self._inner(e)):
+            return False
+        return self._record(key, now)
+
+    async def _achk(self, e: Obj) -> bool:
+        assert self._async_inner is not None
+        key = str(getattr(e, self._key, "__g__"))
+        if not self._ready(key, _time.monotonic()) or not await self._async_inner.matches(e):
+            return False
+        now = _time.monotonic()
+        return self._ready(key, now) and self._record(key, now)
 
 
 def _safe_cmp(a: Any, b: Any, op: str) -> bool:
@@ -1672,20 +1765,26 @@ F = _MagicAttr()
 class filter_data(Filter):
     def __init__(self, **kwargs: Any):
         self._spec = kwargs
-        super().__init__(fn=self._chk, name=f"filter_data({kwargs})")
+        has_async = any(isinstance(v, Filter) and v.requires_async for v in kwargs.values())
+        super().__init__(fn=self._chk, name=f"filter_data({kwargs})", _async_fn=self._achk if has_async else None)
 
     def _chk(self, e: Obj) -> bool:
         for k, v in self._spec.items():
-            ev = getattr(e, k, None)
             if isinstance(v, Filter):
                 if not v(e):
                     return False
-            elif ev != v:
+            elif getattr(e, k, None) != v:
                 return False
         return True
 
-
-
+    async def _achk(self, e: Obj) -> bool:
+        for k, v in self._spec.items():
+            if isinstance(v, Filter):
+                if not await v.matches(e):
+                    return False
+            elif getattr(e, k, None) != v:
+                return False
+        return True
 
 
 class has_photo(Filter):

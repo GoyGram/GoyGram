@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import inspect
 import secrets
 from pathlib import Path
@@ -222,10 +223,18 @@ class ClientMedia:
                 data[kind] = (file_name or "file.bin", bytes(source))
             elif isinstance(source, str) and (source.startswith("http://") or source.startswith("https://")):
                 data[kind] = source
-            elif isinstance(source, str) and source.startswith("file://"):
-                data[kind] = (file_name or source[7:].split("/")[-1], open(source[7:], "rb").read())
-            elif isinstance(source, (str, Path)) and Path(source).exists():
-                data[kind] = (file_name or Path(source).name, open(source, "rb").read())
+            elif isinstance(source, (str, Path)):
+                from goygram.transports._botapi_files import PathUpload
+
+                if isinstance(source, Path):
+                    path, force_file = source, True
+                else:
+                    force_file = source.startswith("file://")
+                    path = Path(source[7:] if force_file else source)
+                if force_file or await asyncio.to_thread(path.is_file):
+                    data[kind] = PathUpload(path, file_name or path.name)
+                else:
+                    data[kind] = str(source)
             else:
                 data[kind] = source
             return await self.bot_req(_SEND_METHODS.get(kind, "sendDocument"), chat_id=target, **data)

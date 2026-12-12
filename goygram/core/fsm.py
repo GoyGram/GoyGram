@@ -219,7 +219,8 @@ class FSMEngine:
         epochs = self._event_epochs
         context = self._event_context
         events = self._event_reads
-        assert epochs is not None and context is not None and events is not None
+        if epochs is None or context is None or events is None:
+            raise RuntimeError("async FSM event cache is not configured")
         scope = context.get()
         reads = scope.reads if scope is not None and scope.raw is event.raw else None
         read = reads.get(key) if reads is not None else events.get(event)

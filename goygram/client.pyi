@@ -80,6 +80,7 @@ class GoyGram:
         intake: str = "auto",
         *,
         bot_trust_env: bool = True,
+        webhook_delete_on_close: bool = False,
         dev_validate: bool = False,
         offline_schema: bool = False,
         fsm_storage: AsyncStorage | None = None,

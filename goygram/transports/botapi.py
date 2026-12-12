@@ -8,13 +8,19 @@ import json
 import os
 import re
 import sys
+import stat
 import tempfile
 from pathlib import Path
 from collections.abc import Sequence
 from typing import Any, cast
+from urllib.parse import unquote
 
 from goygram.logging import get_logger
-from goygram.errors import FloodWaitError
+from goygram.transports._botapi_files import PathUpload
+from goygram.errors import (
+    BotAPIBadRequestError, BotAPIError, BotAPIForbiddenError, BotAPINotFoundError,
+    BotAPITransportError, BotAPIUnauthorizedError, FloodWaitError,
+)
 from goygram.api.types import dump
 
 try:
@@ -55,6 +61,15 @@ def _environment_is_direct() -> bool:
     return False
 
 
+_BOT_ERRORS = {
+    400: BotAPIBadRequestError,
+    401: BotAPIUnauthorizedError,
+    403: BotAPIForbiddenError,
+    404: BotAPINotFoundError,
+}
+_ENVIRONMENT_CHANGED = "Bot API environment changed during redirect"
+
+
 class BotNet:
     def __init__(
         self,
@@ -73,6 +88,7 @@ class BotNet:
         *,
         trust_env: bool = True,
         dev_validate: bool = False,
+        webhook_delete_on_close: bool = False,
     ) -> None:
         if dev_validate:
             from goygram.transports._botapi_validation import validate
@@ -80,9 +96,15 @@ class BotNet:
             request = self.req
 
             async def validated_req(m: str, data: dict[str, Any] | None = None, _attempt: int = 0) -> Any:
-                if _attempt == 0:
+                if _attempt != 0:
+                    return await request(m, data, _attempt)
+                try:
                     validate(m, data)
-                return await request(m, data, _attempt)
+                except (ValueError, TypeError) as exc:
+                    error = type(exc)(self._redact(str(exc)))
+                else:
+                    return await request(m, data, _attempt)
+                raise error
 
             self.req = validated_req
         self.token = token
@@ -92,16 +114,26 @@ class BotNet:
         self.base = f"{base}/bot{token}"
         self.sess: Any | None = None
         self._direct_sess: Any | None = None
+        self._default_offset_path = offset_path is None
         if offset_path is None:
             offset_path = Path.home() / ".goygram" / "offsets" / f"{hashlib.sha256(token.encode()).hexdigest()[:24]}.offset"
         self.offset_path = Path(offset_path)
+        if self._default_offset_path:
+            self._default_offset_dirs(create=False)
+        self._offset_write: asyncio.Task[None] | None = None
+        self._offset_dirty = False
         try:
+            if self._default_offset_path:
+                info = self.offset_path.lstat()
+                if not stat.S_ISREG(info.st_mode) or (os.name == "posix" and info.st_uid != os.geteuid()):
+                    raise PermissionError("Unsafe default Bot API offset file")
             self.off = max(0, int(self.offset_path.read_text().strip()))
         except (OSError, ValueError):
             self.off = 0
         self.stop_ev = asyncio.Event()
         self.log = get_logger("goygram.botapi")
         self.webhook_url = webhook_url
+        self.webhook_delete_on_close = webhook_delete_on_close
         self.webhook_host = webhook_host
         self.webhook_port = int(webhook_port)
         self.webhook_path = "/" + webhook_path.strip("/")
@@ -123,13 +155,75 @@ class BotNet:
         self._webhook_lock = asyncio.Lock()
         self.webhook_highest_update_id = -1
 
+    def _default_offset_dirs(self, *, create: bool) -> None:
+        directory = self.offset_path.parent
+        for path in (directory.parent, directory):
+            if create:
+                path.mkdir(mode=0o700, exist_ok=True)
+            try:
+                info = path.lstat()
+            except FileNotFoundError:
+                if not create:
+                    return
+                raise
+            if not stat.S_ISDIR(info.st_mode):
+                raise PermissionError(f"Bot API default offset path is not a real directory: {path}")
+            if os.name == "posix":
+                if info.st_uid != os.geteuid() or info.st_mode & 0o022:
+                    raise PermissionError(f"Bot API default offset directory is not exclusively writable by its owner: {path}")
+                if path == directory and create and info.st_mode & 0o077:
+                    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                    try:
+                        actual = os.fstat(fd)
+                        if actual.st_uid != os.geteuid() or actual.st_mode & 0o022:
+                            raise PermissionError(f"Bot API default offset directory is unsafe: {path}")
+                        os.fchmod(fd, 0o700)
+                    finally:
+                        os.close(fd)
+
     def _save_offset(self, offset: int) -> None:
-        self.offset_path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(mode="w", dir=self.offset_path.parent, delete=False) as handle:
-            handle.write(str(offset))
-            temp_path = Path(handle.name)
-        os.chmod(temp_path, 0o600)
-        os.replace(temp_path, self.offset_path)
+        if self._default_offset_path:
+            self._default_offset_dirs(create=True)
+        else:
+            self.offset_path.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", dir=self.offset_path.parent, delete=False) as handle:
+                temp_path = Path(handle.name)
+                handle.write(str(offset))
+            os.replace(temp_path, self.offset_path)
+        finally:
+            if temp_path is not None:
+                temp_path.unlink(missing_ok=True)
+
+    async def _persist_offset(self) -> None:
+        task = asyncio.create_task(asyncio.to_thread(self._save_offset, self.off))
+        self._offset_write = task
+        cancelled = False
+        try:
+            while not task.done():
+                try:
+                    await asyncio.shield(task)
+                except asyncio.CancelledError:
+                    cancelled = True
+            task.result()
+            self._offset_dirty = False
+        finally:
+            self._offset_write = None
+            if cancelled:
+                raise asyncio.CancelledError
+
+    def _redact(self, text: str) -> str:
+        if self.token:
+            text = unquote(text).replace(self.token, "[redacted]")
+        return " ".join(text.split())[:1024]
+
+    def _api_error(self, method: str, status: int, raw: dict[str, Any] | None) -> BotAPIError:
+        code: object = raw.get("error_code") if raw is not None else None
+        error_code = code if type(code) is int and status < 400 else status
+        description: object = raw.get("description") if raw is not None else None
+        safe = self._redact(description) if isinstance(description, str) else "Invalid or unsuccessful Bot API response"
+        return _BOT_ERRORS.get(error_code, BotAPIError)(self._redact(method), error_code, safe, status)
 
     def mod(self) -> Any:
         if aiohttp is None:
@@ -149,7 +243,8 @@ class BotNet:
         )
 
     def _request_session(self) -> Any:
-        assert self.sess is not None
+        if self.sess is None or self.sess.closed:
+            raise BotAPITransportError("connect", 0, "Bot API session is not open")
         if not self.trust_env or not _environment_is_direct():
             return self.sess
         if self._direct_sess is None or self._direct_sess.closed:
@@ -158,7 +253,7 @@ class BotNet:
 
             async def guard_redirect(session: Any, context: Any, params: Any) -> None:
                 if not _environment_is_direct():
-                    raise mod.ClientConnectionError("Bot API environment changed during redirect")
+                    raise mod.ClientConnectionError(_ENVIRONMENT_CHANGED)
 
             trace.on_request_redirect.append(guard_redirect)
             self._direct_sess = mod.ClientSession(
@@ -173,7 +268,12 @@ class BotNet:
 
     async def close(self) -> None:
         self.stop_ev.set()
-        await self.stop_webhook(delete_remote=True)
+        if self._offset_write is not None:
+            try:
+                await asyncio.shield(self._offset_write)
+            except OSError:
+                self.log.warning("Failed to persist Bot API polling offset during shutdown")
+        await self.stop_webhook(delete_remote=self.webhook_delete_on_close)
         if self._direct_sess is not None:
             await self._direct_sess.close()
             self._direct_sess = None
@@ -248,16 +348,16 @@ class BotNet:
         app.router.add_post(self.webhook_path, self._webhook_request)
         runner = web_mod.AppRunner(app, access_log=None)
         self.web_runner = runner
-        await runner.setup()
-        site = web_mod.TCPSite(runner, self.webhook_host, self.webhook_port)
-        self.web_site = site
-        await site.start()
         try:
+            await runner.setup()
+            site = web_mod.TCPSite(runner, self.webhook_host, self.webhook_port)
+            self.web_site = site
+            await site.start()
             await self.set_webhook()
-        except Exception:
+        except (Exception, asyncio.CancelledError):
             await self.stop_webhook(delete_remote=False)
             raise
-        self.log.info("Bot webhook is enabled at %s", self.webhook_path)
+        self.log.info("Bot webhook is enabled")
 
     async def stop_webhook(self, delete_remote: bool = True) -> None:
         if self.web_runner is None:
@@ -265,77 +365,86 @@ class BotNet:
         if delete_remote and self.sess and not self.sess.closed:
             try:
                 await self.delete_webhook(drop_pending_updates=False)
-            except Exception as exc:
-                self.log.warning("Failed to delete webhook during shutdown: %r", exc)
+            except Exception:
+                self.log.warning("Failed to delete webhook during shutdown")
         if self.web_runner is not None:
             await self.web_runner.cleanup()
         self.web_site = None
         self.web_runner = None
 
     async def req(self, m: str, data: dict[str, Any] | None = None, _attempt: int = 0) -> Any:
-        await self.boot()
-        assert self.sess is not None
-        body = self.body(data or {})
-        self.log.debug("Outgoing request method=%s payload=%s", m, data)
-        async with self._request_session().post(f"{self.base}/{m}", **body) as r:
-            try:
-                raw: dict[str, Any] | None = None
-                if _botapi_decode_json is not None and r.status == 200:
-                    media_type = r.headers.get("Content-Type", "")
-                    if media_type == "application/json" or (
-                        media_type.partition(";")[0].strip().lower() == "application/json"
-                        and r.get_encoding() == "utf-8"
-                    ):
-                        raw = _botapi_decode_json(await r.read())
-                if raw is None:
-                    raw = await r.json(content_type=None)
-            except Exception:
-                txt = await r.text()
+        try:
+            await self.boot()
+            body = self.body(data or {})
+            async with self._request_session().post(f"{self.base}/{m}", **body) as r:
+                status = r.status
+                raw: object = None
                 try:
-                    raw = json.loads(txt)
-                except Exception:
-                    raw = {"ok": False, "text": txt}
-        if r.status >= 400:
-            if r.status == 429 and _attempt < 5:
-                parameters: dict[str, int] | None = raw.get("parameters") if isinstance(raw, dict) else None
-                retry_after = parameters.get("retry_after", 1) if isinstance(parameters, dict) else 1
-                await asyncio.sleep(max(1, min(int(retry_after), 300)))
-                return await self.req(m, data, _attempt + 1)
-            if r.status == 429:
-                parameters = raw.get("parameters") if isinstance(raw, dict) else None
-                retry_after = parameters.get("retry_after", 1) if isinstance(parameters, dict) else 1
-                raise FloodWaitError(429, "BOT_API_RATE_LIMIT", max(1, int(retry_after)))
-            raise RuntimeError(f"botapi {m} http {r.status}: {raw}")
-        raw = cast(dict[str, Any], raw)
-        if not raw.get("ok"):
-            raise RuntimeError(f"botapi {m} fail: {raw}")
-        return raw["result"]
+                    if _botapi_decode_json is not None and status == 200:
+                        media_type = r.headers.get("Content-Type", "")
+                        if media_type == "application/json" or (
+                            media_type.partition(";")[0].strip().lower() == "application/json"
+                            and r.get_encoding() == "utf-8"
+                        ):
+                            raw = _botapi_decode_json(await r.read())
+                    if raw is None:
+                        raw = await r.json(content_type=None)
+                except (TypeError, ValueError):
+                    raw = None
+        except Exception as exc:
+            if exc.args == (_ENVIRONMENT_CHANGED,) and isinstance(exc, self.mod().ClientConnectionError):
+                raise
+            failure = type(exc).__name__
+        else:
+            payload = cast("dict[str, Any] | None", raw if isinstance(raw, dict) else None)
+            if status < 400 and payload is not None and payload.get("ok") is True and "result" in payload:
+                return payload["result"]
+            if status == 429 or (status < 400 and payload is not None and payload.get("error_code") == 429):
+                parameters: object = payload.get("parameters") if payload is not None else None
+                retry: object = cast("dict[object, object]", parameters).get("retry_after", 1) if isinstance(parameters, dict) else 1
+                try:
+                    retry_after = max(1, int(retry)) if isinstance(retry, (int, str)) else 1
+                except ValueError:
+                    retry_after = 1
+                if _attempt < 5:
+                    await asyncio.sleep(min(retry_after, 300))
+                    return await self.req(m, data, _attempt + 1)
+                raise FloodWaitError(429, "BOT_API_RATE_LIMIT", retry_after)
+            raise self._api_error(m, status, payload)
+        raise BotAPITransportError(self._redact(m), 0, failure)
 
     async def download_file(self, file_id: str, destination: str | Path | None = None) -> bytes | Path:
         info: dict[str, object] | None = await self.req("getFile", {"file_id": file_id})
         if not isinstance(info, dict) or not isinstance(info.get("file_path"), str):
-            raise RuntimeError("botapi getFile returned no file_path")
-        await self.boot()
-        assert self.sess is not None
-        url = f"{self.base.rsplit('/bot', 1)[0]}/file/bot{self.token}/{info['file_path']}"
-        async with self._request_session().get(url) as response:
-            if response.status >= 400:
-                raise RuntimeError(f"botapi download file http {response.status}")
-            if destination is None:
-                return await response.read()
-            target = Path(destination)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            temp_path = None
-            try:
-                with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as handle:
-                    temp_path = Path(handle.name)
-                    async for chunk in response.content.iter_chunked(1024 * 1024):
-                        handle.write(chunk)
-                os.replace(temp_path, target)
-                return target
-            finally:
-                if temp_path is not None:
-                    temp_path.unlink(missing_ok=True)
+            raise BotAPIError("getFile", 200, "Bot API getFile returned no file_path", 200)
+        try:
+            await self.boot()
+            url = f"{self.base.rsplit('/bot', 1)[0]}/file/bot{self.token}/{info['file_path']}"
+            async with self._request_session().get(url) as response:
+                if response.status >= 400:
+                    raise self._api_error("downloadFile", response.status, None)
+                if destination is None:
+                    return await response.read()
+                target = Path(destination)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                temp_path = None
+                try:
+                    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as handle:
+                        temp_path = Path(handle.name)
+                        async for chunk in response.content.iter_chunked(1024 * 1024):
+                            handle.write(chunk)
+                    os.replace(temp_path, target)
+                    return target
+                finally:
+                    if temp_path is not None:
+                        temp_path.unlink(missing_ok=True)
+        except BotAPIError:
+            raise
+        except Exception as exc:
+            if not isinstance(exc, (self.mod().ClientError, asyncio.TimeoutError)):
+                raise
+            failure = type(exc).__name__
+        raise BotAPITransportError("downloadFile", 0, failure)
 
     def body(self, data: dict[str, Any]) -> dict[str, Any]:
         mod = self.mod()
@@ -345,7 +454,7 @@ class BotNet:
         attachments: dict[str, Any] = {}
 
         def attach(value: Any) -> Any:
-            if isinstance(value, (bytes, bytearray, memoryview)) or (
+            if isinstance(value, (bytes, bytearray, memoryview, PathUpload)) or (
                 isinstance(value, tuple) and len(cast(tuple[object, ...], value)) >= 2
                 and isinstance(value[1], (bytes, bytearray, memoryview))
             ):
@@ -367,7 +476,7 @@ class BotNet:
         return {"data": form}
 
     def has_file(self, v: Any) -> bool:
-        if isinstance(v, (bytes, bytearray, memoryview)):
+        if isinstance(v, (bytes, bytearray, memoryview, PathUpload)):
             return True
         if isinstance(v, tuple) and len(cast(tuple[object, ...], v)) >= 2 and isinstance(v[1], (bytes, bytearray, memoryview)):
             return True
@@ -379,6 +488,9 @@ class BotNet:
 
     def add_form(self, form: Any, k: str, v: Any) -> None:
         if v is None:
+            return
+        if isinstance(v, PathUpload):
+            form.add_field(k, v.payload(), filename=v.filename, content_type=v.content_type)
             return
         fn = getattr(cast(type[object], type(v)), "to_dict", None)
         if fn is not None:
@@ -548,6 +660,8 @@ class BotNet:
         await self.boot()
         while not self.stop_ev.is_set():
             try:
+                if self._offset_dirty:
+                    await self._persist_offset()
                 res = await self.req(
                     "getUpdates",
                     {
@@ -557,23 +671,27 @@ class BotNet:
                     },
                 )
                 for upd in res:
+                    if self.stop_ev.is_set():
+                        break
                     uid = int(upd.get("update_id", 0))
                     if uid < self.off:
                         continue
                     pkt = self.norm(upd)
                     if pkt:
-                        self.log.debug("Incoming packet: %s", pkt)
                         await self.bus.push("bot", pkt)
                     self.off = uid + 1
-                    self._save_offset(self.off)
+                    self._offset_dirty = True
+                    await self._persist_offset()
             except asyncio.CancelledError:
                 raise
             except Exception as e:
-                message = str(e)
-                if "botapi getUpdates http 401" in message or "botapi getUpdates http 404" in message:
+                if self.stop_ev.is_set():
+                    break
+                if isinstance(e, (BotAPIUnauthorizedError, BotAPINotFoundError)):
                     self.log.critical("Bot API authentication or endpoint failure; polling stopped.")
                     self.stop_ev.set()
                     break
-                self.log.error("Polling error: %r", e)
-                await self.bus.push("sys", {"kind": "err", "src": "bot", "text": repr(e)})
+                detail = type(e).__name__
+                self.log.error("Bot API polling failed: %s", detail)
+                await self.bus.push("sys", {"kind": "err", "src": "bot", "text": detail})
                 await asyncio.sleep(1.0)
