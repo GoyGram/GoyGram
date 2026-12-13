@@ -1,0 +1,13 @@
+[package]
+name = "goy-bench-network-peers"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+goygram-net = { path = "../../../ext_rust/network" }
+mtproto-core = { git = "https://github.com/TelegramMessenger/mtproto-engine", rev = "f2807beb89bc0d33dd4613a1d6297fa1096f7362" }
+grammers-mtproto = "=0.12.0"
+libc = "0.2"
+serde_json = "1"
+tokio = { version = "=1.54.2", features = ["rt-multi-thread", "net", "sync", "time", "io-util", "macros"] }

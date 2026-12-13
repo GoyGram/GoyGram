@@ -1,0 +1,32 @@
+[
+  {
+    "group": "tg-secret",
+    "case": "secret-text-batch-32",
+    "repeat": 0,
+    "reason": "worker status exit status: 1:   File \"venv31318/lib/python3.13/site-packages/tg_secret/client.py\", line 497, in _handle_encrypted_update\n    key = await self._get_or_switch_chat_key(chat, key_fp)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"venv31318/lib/python3.13/site-packages/tg_secret/client.py\", line 383, in _get_or_switch_chat_key\n    raise RuntimeError(\"Unreachable\")\nRuntimeError: Unreachable"
+  },
+  {
+    "group": "tg-secret",
+    "case": "secret-text-batch-32",
+    "repeat": 1,
+    "reason": "worker status exit status: 1:   File \"venv31318/lib/python3.13/site-packages/tg_secret/client.py\", line 497, in _handle_encrypted_update\n    key = await self._get_or_switch_chat_key(chat, key_fp)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"venv31318/lib/python3.13/site-packages/tg_secret/client.py\", line 383, in _get_or_switch_chat_key\n    raise RuntimeError(\"Unreachable\")\nRuntimeError: Unreachable"
+  },
+  {
+    "group": "tg-secret",
+    "case": "secret-text-batch-32",
+    "repeat": 2,
+    "reason": "worker status exit status: 1:   File \"venv31318/lib/python3.13/site-packages/tg_secret/client.py\", line 497, in _handle_encrypted_update\n    key = await self._get_or_switch_chat_key(chat, key_fp)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"venv31318/lib/python3.13/site-packages/tg_secret/client.py\", line 383, in _get_or_switch_chat_key\n    raise RuntimeError(\"Unreachable\")\nRuntimeError: Unreachable"
+  },
+  {
+    "group": "tg-secret",
+    "case": "secret-text-batch-32",
+    "repeat": 3,
+    "reason": "worker status exit status: 1:   File \"venv31318/lib/python3.13/site-packages/tg_secret/client.py\", line 497, in _handle_encrypted_update\n    key = await self._get_or_switch_chat_key(chat, key_fp)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"venv31318/lib/python3.13/site-packages/tg_secret/client.py\", line 383, in _get_or_switch_chat_key\n    raise RuntimeError(\"Unreachable\")\nRuntimeError: Unreachable"
+  },
+  {
+    "group": "tg-secret",
+    "case": "secret-text-batch-32",
+    "repeat": 5,
+    "reason": "worker status exit status: 1:   File \"venv31318/lib/python3.13/site-packages/tg_secret/client.py\", line 497, in _handle_encrypted_update\n    key = await self._get_or_switch_chat_key(chat, key_fp)\n          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"venv31318/lib/python3.13/site-packages/tg_secret/client.py\", line 383, in _get_or_switch_chat_key\n    raise RuntimeError(\"Unreachable\")\nRuntimeError: Unreachable"
+  }
+]

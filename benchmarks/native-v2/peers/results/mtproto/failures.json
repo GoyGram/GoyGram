@@ -1,0 +1,8 @@
+[
+  {
+    "group": "telethon-cryptg-mtproto",
+    "case": "charged-download-disk/c1/5ms",
+    "repeat": 2,
+    "reason": "worker status exit status: 1:            ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \".venv/lib/python3.13/site-packages/telethon/network/mtprotosender.py\", line 138, in connect\n    await self._connect()\n  File \".venv/lib/python3.13/site-packages/telethon/network/mtprotosender.py\", line 281, in _connect\n    raise e\nConnectionError: auth_key generation failed 0 time(s)"
+  }
+]

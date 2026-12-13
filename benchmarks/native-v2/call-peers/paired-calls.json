@@ -1,0 +1,85 @@
+{
+  "repeats": 7,
+  "timeout_seconds": 45,
+  "output_identity": {
+    "goygram": "2.0.0",
+    "source_commit": "428a75d112d6f470948716c215c0d37850e458e9",
+    "native_transport": "exact GoyGram 2.0.0 network crate, release profile",
+    "wheel": "goygram-2.0.0-cp313-abi3-manylinux_2_34_x86_64.whl",
+    "wheel_sha256": "6c0ad6b2e9832e1969b73dbe5d542589a4f98b4a1a9235989213d50a768e6051",
+    "python": "3.13.18",
+    "rust": "1.100.1",
+    "host": "Linux 6.18.64 x86_64, AMD EPYC 9V74, shared",
+    "pion_rtp": "v1.10.6 (9a8f93554133824676326b43f068167fef01a884)",
+    "pion_srtp": "v3.1.3 (508d3e9955121cfe30d7e15791d5810d1290c438)",
+    "pion_toolchain": "go1.27.5 linux/amd64",
+    "pyav": "19.1.0; libavformat 63.16.100",
+    "comparison_scope": "Established standard media and same-payload container round trips only; no equivalent full Telegram SDK here"
+  },
+  "suites": [
+    {
+      "group": "goygram-calls",
+      "command": [
+        ".venv/bin/python",
+        "-I",
+        "benchmarks/native-v2/calls.py"
+      ],
+      "cpu": "3,6",
+      "default_iterations": 32,
+      "iterations": {
+        "call-p2p-voice-setup": 3,
+        "call-p2p-video-setup": 3,
+        "call-group-srtp-setup": 3,
+        "call-group-e2e-setup": 3,
+        "call-conference-key-rotation": 6,
+        "call-rtmp-publish": 8
+      }
+    },
+    {
+      "group": "goygram-call-delivery",
+      "command": [
+        ".venv/bin/python",
+        "-I",
+        "benchmarks/native-v2/call_latency.py"
+      ],
+      "cpu": "3,6",
+      "default_iterations": 128,
+      "iterations": {}
+    },
+    {
+      "group": "pion-rtp-srtp-reference",
+      "command": [
+        "benchmarks/native-v2/call-peers/pion/pion-media"
+      ],
+      "cpu": "3,6",
+      "default_iterations": 32,
+      "iterations": {
+        "call-group-srtp-h264-32005b-delivery": 128,
+        "call-group-srtp-h264-4205b-delivery": 128,
+        "call-group-srtp-opus-251b-delivery": 128,
+        "call-group-srtp-opus-51b-delivery": 128,
+        "call-group-srtp-vp8-3601b-delivery": 128,
+        "call-group-srtp-vp9-3601b-delivery": 128,
+        "call-p2p-duplex-h264-delivery": 128,
+        "call-p2p-duplex-mixed-delivery": 128,
+        "call-p2p-duplex-opus-delivery": 128,
+        "call-p2p-h264-32005b-delivery": 128,
+        "call-p2p-h264-4205b-delivery": 128,
+        "call-p2p-opus-251b-delivery": 128,
+        "call-p2p-opus-51b-delivery": 128,
+        "call-p2p-vp8-3601b-delivery": 128,
+        "call-p2p-vp9-3601b-delivery": 128
+      }
+    },
+    {
+      "group": "pyav-container-reference",
+      "command": [
+        ".bench-call-refs/bin/python",
+        "-I",
+        "benchmarks/native-v2/calls_pyav.py"
+      ],
+      "cpu": "3,6",
+      "default_iterations": 32
+    }
+  ]
+}

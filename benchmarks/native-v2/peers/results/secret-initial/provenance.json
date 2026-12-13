@@ -1,0 +1,21 @@
+{
+  "cases": 20,
+  "cpu": {
+    "goygram-secret": "8",
+    "tg-secret": "8"
+  },
+  "identity": {
+    "cpu_affinity": "8",
+    "goygram": "2.0.0",
+    "host": "Linux 6.18.64 x86_64, AMD EPYC 9V74, shared",
+    "native_transport": "exact GoyGram 2.0.0 network crate, release profile",
+    "peer": "tg-secret 0.1.3; cryptg 0.6.1; Kurigram 2.2.28 import dependency",
+    "python": "3.13.18",
+    "rust": "1.100.1",
+    "source_commit": "428a75d112d6f470948716c215c0d37850e458e9",
+    "wheel": "goygram-2.0.0-cp313-abi3-manylinux_2_34_x86_64.whl",
+    "wheel_sha256": "6c0ad6b2e9832e1969b73dbe5d542589a4f98b4a1a9235989213d50a768e6051"
+  },
+  "repeats": 7,
+  "seed": 15644229825968365060
+}

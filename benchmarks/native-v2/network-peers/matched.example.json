@@ -1,0 +1,56 @@
+{
+  "repeats": 7,
+  "timeout_seconds": 45,
+  "output_identity": {
+    "comparison": "Established plain TCP Intermediate data workloads only",
+    "goygram": "2.0.0 source commit 428a75d112d6f470948716c215c0d37850e458e9",
+    "telegram-core": "mtproto-core git f2807beb89bc0d33dd4613a1d6297fa1096f7362 + Tokio driver",
+    "grammers": "grammers-mtproto 0.12.0 Intermediate + Tokio driver"
+  },
+  "suites": [
+    {
+      "group": "native-network",
+      "command": [
+        "sh",
+        "benchmarks/native-v2/network-peers/matched-goygram.sh",
+        "benchmarks/native-v2/network/target/release/goy-bench-network",
+        "benchmarks/native-v2/network-peers/target/release/goy-bench-network-peers"
+      ],
+      "cpu": "5,7",
+      "default_iterations": 128,
+      "iterations": {
+        "tcp-echo-1m-c1": 32,
+        "tcp-echo-256b-5ms-c1": 32,
+        "tcp-echo-256b-20ms-c1": 24
+      }
+    },
+    {
+      "group": "tcp-telegram-core",
+      "command": [
+        "benchmarks/native-v2/network-peers/target/release/goy-bench-network-peers",
+        "telegram-core"
+      ],
+      "cpu": "5,7",
+      "default_iterations": 128,
+      "iterations": {
+        "tcp-echo-1m-c1": 32,
+        "tcp-echo-256b-5ms-c1": 32,
+        "tcp-echo-256b-20ms-c1": 24
+      }
+    },
+    {
+      "group": "tcp-grammers",
+      "command": [
+        "benchmarks/native-v2/network-peers/target/release/goy-bench-network-peers",
+        "grammers"
+      ],
+      "cpu": "5,7",
+      "default_iterations": 128,
+      "iterations": {
+        "tcp-echo-1m-c1": 32,
+        "tcp-echo-256b-5ms-c1": 32,
+        "tcp-echo-256b-20ms-c1": 24
+      }
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "cases": 54,
+  "cpu": {
+    "native-network": "5,7",
+    "tcp-grammers": "5,7",
+    "tcp-telegram-core": "5,7"
+  },
+  "identity": {
+    "affinity": "CPUs 5,7; client and fixture same mask; paired by workload and repeat",
+    "goygram": "2.0.0",
+    "grammers": "grammers-mtproto 0.12.0 Intermediate + thin Tokio 1.54.2 driver",
+    "host": "Linux 6.18.64 x86_64, AMD EPYC 9V74, shared",
+    "native_transport": "exact GoyGram 2.0.0 network crate, release profile",
+    "python": "3.13.18",
+    "rust": "1.100.1",
+    "source_commit": "428a75d112d6f470948716c215c0d37850e458e9",
+    "telegram-core": "official mtproto-core 0.1.0 f2807beb89bc0d33dd4613a1d6297fa1096f7362 + thin Tokio 1.54.2 driver",
+    "wheel": "goygram-2.0.0-cp313-abi3-manylinux_2_34_x86_64.whl",
+    "wheel_sha256": "6c0ad6b2e9832e1969b73dbe5d542589a4f98b4a1a9235989213d50a768e6051"
+  },
+  "repeats": 7,
+  "seed": 15644229825968365060
+}

@@ -1,6 +1,6 @@
 # GoyGram 2.0.0: network, calls and secret chats
 
-129 loopback scenarios across four parts of the 2.0.0 release. These runs are not comparisons to other clients or estimates of public Telegram performance.
+129 loopback scenarios across four parts of the 2.0.0 release. For head-to-head results and coverage of all 129 rows, use the [peer comparison](peers/COMPARISON.md). The original solo runs below are retained for diagnosis, not used as a comparison cohort.
 
 | Area | Scenarios | What runs inside the clock |
 | --- | ---: | --- |
@@ -18,7 +18,7 @@
 - **Media scope.** Frame cases use synthetic encoded payloads, not microphone/camera capture, encoding, decoding or rendering. P2P and SFU media use real local UDP; simulated Telegram control messages are separate. Group extra end-to-end encryption is exercised for Opus only; group video is SRTP. Presentation cases verify the join/leave API, not actual screen capture. Local RTMP publishing uses TCP and checks output; the live-read case does not connect to Telegram. No TURN relay, uncontrolled loss/jitter, or official-client media interoperability is tested; loopback success is not a claim about them.
 - **Latency scope.** Frame timing is from application send through receiver verification on one local clock. The two-way case uses the slower of the two deliveries for each exchange. Adjacent variation is the p95 of the absolute change from one observed delivery duration to the next, not RFC 3550 network jitter. An undelivered or invalid frame fails the sample instead of silently vanishing from the percentile calculation.
 - **Secret-chat scope.** Signal/receipt/TTL/delete flows check state and payloads, not wall-clock message expiry. Reopen closes and opens persisted stores in the same process, checks the existing chat/key and delivers another message. Rekey includes traffic that triggers the library's default rotation threshold and delivery under the new key. The local peers are genuine library managers; the broker simulates Telegram relay and file parts.
-- **Fair comparisons.** No GoyGram-vs-GoyGram leaderboard and no extra runtime flags. Comparisons across payload sizes/windows are local capacity diagnostics, not comparisons with TDLib/WTelegram. There is no controlled matching TDLib/WTelegram peer or public-network account in this suite, so they have no synthetic timing rows. Their earlier supported measurements stay in the [2.0.0 release report](../README.md).
+- **Fair comparisons.** No GoyGram-vs-GoyGram leaderboard and no extra runtime flags. Comparisons across payload sizes/windows in the original runs are local capacity diagnostics, not SDK comparisons. Use the paired report for those. There is no controlled matching TDLib/WTelegram peer or public-network account in these runs, so they have no synthetic timing rows. Their earlier supported measurements stay in the [2.0.0 release report](../README.md).
 
 [112-case report](results/main/README.md) · [17-case frame report](results/delivery/README.md) · [Rust Link details](network/README.md)
 

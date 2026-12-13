@@ -1,0 +1,288 @@
+{
+  "inventory": [
+    "benchmarks/native-v2/results/main/raw.json.gz",
+    "benchmarks/native-v2/results/delivery/raw.json.gz"
+  ],
+  "comparisons": [
+    {
+      "area": "encrypted-mtproto",
+      "raw": "benchmarks/native-v2/peers/results/mtproto/raw.json.gz",
+      "candidate": "goygram-mtproto",
+      "opponent": "telethon-cryptg-mtproto",
+      "name": "Telethon 1.46.0 + cryptg 0.6.1",
+      "kind": "SDK"
+    },
+    {
+      "area": "native-network",
+      "raw": "benchmarks/native-v2/peers/results/network/raw.json.gz",
+      "candidate": "native-network",
+      "opponent": "tcp-telegram-core",
+      "name": "Telegram mtproto-core + Tokio",
+      "kind": "Reference"
+    },
+    {
+      "area": "native-network",
+      "raw": "benchmarks/native-v2/peers/results/network/raw.json.gz",
+      "candidate": "native-network",
+      "opponent": "tcp-grammers",
+      "name": "Grammers Intermediate 0.12.0 + Tokio",
+      "kind": "Reference"
+    },
+    {
+      "area": "calls",
+      "raw": "benchmarks/native-v2/call-peers/calls-raw.json.gz",
+      "candidate": "goygram-calls",
+      "opponent": "pion-rtp-srtp-reference",
+      "name": "Pion RTP + SRTP over UDP",
+      "kind": "Reference"
+    },
+    {
+      "area": "call-delivery",
+      "raw": "benchmarks/native-v2/call-peers/calls-raw.json.gz",
+      "candidate": "goygram-call-delivery",
+      "opponent": "pion-rtp-srtp-reference",
+      "name": "Pion RTP + SRTP over UDP",
+      "kind": "Reference"
+    },
+    {
+      "area": "calls",
+      "raw": "benchmarks/native-v2/call-peers/calls-raw.json.gz",
+      "candidate": "goygram-calls",
+      "opponent": "pyav-container-reference",
+      "name": "PyAV + FFmpeg",
+      "kind": "Reference"
+    },
+    {
+      "area": "encrypted-mtproto",
+      "raw": "benchmarks/native-v2/peers/results/grammers/raw.json.gz",
+      "candidate": "GoyGram-2.0.0",
+      "opponent": "Grammers-0.12.0",
+      "name": "Grammers 0.12.0 SDK",
+      "kind": "SDK"
+    },
+    {
+      "area": "native-network",
+      "raw": "benchmarks/native-v2/peers/results/direct-rx/raw.json.gz",
+      "candidate": "goygram-direct-rx",
+      "opponent": "telegram-core-normal-rx",
+      "name": "Telegram mtproto-core + Tokio normal reads",
+      "kind": "Reference"
+    },
+    {
+      "area": "native-network",
+      "raw": "benchmarks/native-v2/peers/results/direct-rx/raw.json.gz",
+      "candidate": "goygram-direct-rx",
+      "opponent": "grammers-normal-rx",
+      "name": "Grammers Intermediate + Tokio normal reads",
+      "kind": "Reference"
+    },
+    {
+      "area": "encrypted-mtproto",
+      "raw": "benchmarks/native-v2/peers/results/mtproto-confirm/raw.json.gz",
+      "candidate": "goygram-mtproto",
+      "opponent": "telethon-cryptg-mtproto",
+      "name": "Telethon + cryptg, fresh confirmation",
+      "kind": "SDK"
+    },
+    {
+      "area": "secret-chats",
+      "raw": "benchmarks/native-v2/peers/results/secret/raw.json.gz",
+      "candidate": "goygram-secret",
+      "opponent": "tg-secret",
+      "name": "tg-secret 0.1.3 + cryptg 0.6.1",
+      "kind": "SDK",
+      "cases": [
+        "secret-accept-first-text",
+        "secret-text-batch-32",
+        "secret-text-64b",
+        "secret-text-1024b",
+        "secret-text-4096b"
+      ]
+    },
+    {
+      "area": "secret-chats",
+      "raw": "benchmarks/native-v2/peers/results/secret/raw.json.gz",
+      "candidate": "goygram-secret",
+      "opponent": "tg-secret",
+      "name": "tg-secret 0.1.3 + cryptg 0.6.1",
+      "kind": "Workflow",
+      "cases": [
+        "secret-establish",
+        "secret-default-rekey"
+      ]
+    },
+    {
+      "area": "secret-chats",
+      "raw": "benchmarks/native-v2/peers/results/secret/raw.json.gz",
+      "candidate": "goygram-secret",
+      "opponent": "tg-secret-core",
+      "name": "tg-secret-core 0.1.1 + Teleproto",
+      "kind": "SDK",
+      "cases": [
+        "secret-order-gap-recovery"
+      ]
+    },
+    {
+      "area": "secret-chats",
+      "raw": "benchmarks/native-v2/peers/results/secret/raw.json.gz",
+      "candidate": "goygram-secret",
+      "opponent": "tg-secret-core",
+      "name": "tg-secret-core 0.1.1 + Teleproto",
+      "kind": "Workflow",
+      "cases": [
+        "secret-persisted-reopen",
+        "secret-file-disk-716813b",
+        "secret-file-disk-11534349b"
+      ]
+    },
+    {
+      "area": "secret-chats",
+      "raw": "benchmarks/native-v2/peers/results/wtelegram/raw.json.gz",
+      "candidate": "goygram-secret",
+      "opponent": "wtelegramclient",
+      "name": "WTelegramClient 4.4.13",
+      "kind": "SDK",
+      "cases": [
+        "secret-file-memory-65549b"
+      ]
+    },
+    {
+      "area": "secret-chats",
+      "raw": "benchmarks/native-v2/peers/results/wtelegram/raw.json.gz",
+      "candidate": "goygram-secret",
+      "opponent": "wtelegramclient",
+      "name": "WTelegramClient 4.4.13 with app callbacks",
+      "kind": "Diagnostic",
+      "cases": [
+        "secret-ttl-read-delete"
+      ]
+    }
+  ],
+  "gaps": [
+    {
+      "area": "native-network",
+      "selector": "tcp-direct-rx-*",
+      "reason": "The public peer codecs do not expose the same live receiver handoff."
+    },
+    {
+      "area": "native-network",
+      "selector": "tcp-recover-*",
+      "reason": "The peer codec is not the reconnecting client; recovery was not measured."
+    },
+    {
+      "area": "native-network",
+      "selector": "tcp-send-queue-*",
+      "reason": "The codec has no matched item or byte admission policy to measure."
+    },
+    {
+      "area": "native-network",
+      "selector": "tcp-failover-*",
+      "reason": "The full peer route race is not accessible through the plain Intermediate fixture."
+    },
+    {
+      "area": "native-network",
+      "selector": "*",
+      "reason": "No successful peer pair recorded for this transport case."
+    },
+    {
+      "area": "encrypted-mtproto",
+      "selector": "*",
+      "reason": "No verified peer pair recorded for this encrypted workload."
+    },
+    {
+      "area": "calls",
+      "selector": "call-p2p-voice-setup",
+      "reason": "No official client's complete Telegram request/accept and media setup path in the broker."
+    },
+    {
+      "area": "calls",
+      "selector": "call-p2p-video-setup",
+      "reason": "No official client's complete Telegram request/accept and media setup path in the broker."
+    },
+    {
+      "area": "calls",
+      "selector": "call-group-srtp-setup",
+      "reason": "No equivalent peer group setup with the same Telegram control plane."
+    },
+    {
+      "area": "calls",
+      "selector": "call-group-e2e-setup",
+      "reason": "No equivalent peer group setup with the same Telegram control plane and extra audio encryption."
+    },
+    {
+      "area": "calls",
+      "selector": "call-group-e2e-*",
+      "reason": "The common SRTP backend cannot substitute for the extra conference audio encryption."
+    },
+    {
+      "area": "calls",
+      "selector": "call-conference-*",
+      "reason": "No paired peer executes the same conference epoch chain and post-rotation receive."
+    },
+    {
+      "area": "calls",
+      "selector": "call-p2p-encrypted-signaling",
+      "reason": "No same signaling messages and delivery semantics exposed by the paired peers."
+    },
+    {
+      "area": "calls",
+      "selector": "call-presentation-*",
+      "reason": "The original checks Telegram presentation RPC arguments; the media references do not send them."
+    },
+    {
+      "area": "calls",
+      "selector": "call-rtmp-live-*",
+      "reason": "The original reads mocked Telegram live segments, not ordinary RTMP playback."
+    },
+    {
+      "area": "calls",
+      "selector": "call-rtmp-*",
+      "reason": "No equivalently validated TCP RTMP publishing path in the paired runs."
+    },
+    {
+      "area": "calls",
+      "selector": "*",
+      "reason": "No peer with an equivalent confirmed media or control operation in this fixture."
+    },
+    {
+      "area": "call-delivery",
+      "selector": "call-group-e2e-*",
+      "reason": "No peer validates the same extra conference audio E2E layer."
+    },
+    {
+      "area": "call-delivery",
+      "selector": "*",
+      "reason": "No peer validated the same wire frames and application receipt for this case."
+    },
+    {
+      "area": "secret-chats",
+      "selector": "secret-default-rekey",
+      "reason": "No equivalent default threshold and input traffic validated across peers."
+    },
+    {
+      "area": "secret-chats",
+      "selector": "secret-persisted-reopen",
+      "reason": "No paired peer validated an equivalent persisted reopen with the same assurances."
+    },
+    {
+      "area": "secret-chats",
+      "selector": "secret-ttl-read-delete",
+      "reason": "No paired peer validated all three service actions and recipient state."
+    },
+    {
+      "area": "secret-chats",
+      "selector": "secret-order-gap-recovery",
+      "reason": "No peer pair validated recovery after the same missing message."
+    },
+    {
+      "area": "secret-chats",
+      "selector": "secret-file-*",
+      "reason": "No paired result with identical file size, recipient verification and I/O path."
+    },
+    {
+      "area": "secret-chats",
+      "selector": "*",
+      "reason": "No matching successful two-peer sample recorded for this case."
+    }
+  ]
+}

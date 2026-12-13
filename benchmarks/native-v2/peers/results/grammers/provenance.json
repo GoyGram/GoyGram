@@ -1,0 +1,22 @@
+{
+  "cases": 30,
+  "cpu": {
+    "GoyGram-2.0.0": "0,1",
+    "Grammers-0.12.0": "0,1"
+  },
+  "identity": {
+    "api_tl_sha256": "8a1c4c46f42ec4dc4ce837284494a98b019ae6e8cbcfcf710a39fccdb21dcf41",
+    "conditions": "same authenticated workload and file-server binary; worker and fixture share affinity; no Telegram or cached auth",
+    "fixture_executable_sha256": "360d1f9aa47eccc219700a96aff9a90d739b70170ebeac984d5bc06456289b5c",
+    "goygram": "2.0.0 (official PyPI cp313-abi3 manylinux_2_34 x86_64 wheel)",
+    "goygram_release_commit": "428a75d112d6f470948716c215c0d37850e458e9",
+    "goygram_wheel_sha256": "6c0ad6b2e9832e1969b73dbe5d542589a4f98b4a1a9235989213d50a768e6051",
+    "grammers": "0.12.0 (generated TL; fixture key trust and queue visibility patches)",
+    "grammers_lock_sha256": "165cf02679846a69900e0d54061bb2a162e8f15633ebced0d6df2edcb65ed7b3",
+    "host": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "mtp_tl_sha256": "40c10255afb6cfcbcfc190a457a53b66ec9e410f6418cd97cc4c276709a739a9",
+    "stand_fixture_source_commit": "e9344f5403e18f5e68cb445f5e89d9f43b1a509e"
+  },
+  "repeats": 7,
+  "seed": 15644229825968365060
+}

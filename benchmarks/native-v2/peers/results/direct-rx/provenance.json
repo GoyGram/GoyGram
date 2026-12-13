@@ -1,0 +1,17 @@
+{
+  "cases": 9,
+  "cpu": {
+    "goygram-direct-rx": "5,7",
+    "grammers-normal-rx": "5,7",
+    "telegram-core-normal-rx": "5,7"
+  },
+  "identity": {
+    "affinity": "CPUs 5,7 for same-process client plus fixture",
+    "comparison": "Same observable plain TCP Intermediate workload; different receive strategy. Reference peers use normal Tokio reads, not GoyGram direct-read API",
+    "goygram": "Exact 2.0.0 source commit 428a75d112d6f470948716c215c0d37850e458e9, Linux DirectRx",
+    "grammers": "Grammers-mtproto 0.12.0 codec + thin Tokio 1.54.2 socket driver",
+    "telegram-core": "Official mtproto-core f2807beb89bc0d33dd4613a1d6297fa1096f7362 + thin Tokio 1.54.2 socket driver"
+  },
+  "repeats": 7,
+  "seed": 15644229825968365060
+}
