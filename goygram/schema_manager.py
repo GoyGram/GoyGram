@@ -1,7 +1,6 @@
 # CopyLeft 2026 github.com/sepiol026-wq | telegram:@goymods. Licensed under AGPLv3.
 from __future__ import annotations
 
-import json
 import logging
 import os
 import re
@@ -164,7 +163,7 @@ class _SchemaCandidate(NamedTuple):
 
 
 class SchemaExtension(Protocol):
-    def load_schema(self, schema_json: str) -> Mapping[str, int]: ...
+    def load_schema_tl(self, api_text: str, layer: int, mtproto_text: str | None = None) -> Mapping[str, int]: ...
     def schema_info(self) -> Mapping[str, int]: ...
 
 
@@ -308,22 +307,7 @@ def _cache_schema(candidate: _SchemaCandidate) -> None:
 
 
 def _load_schema(ext_module: SchemaExtension, api_text: str, mtproto_text: str | None, layer: int) -> None:
-    native = getattr(ext_module, "load_schema_tl", None)
-    if callable(native):
-        try:
-            info = native(api_text, layer, mtproto_text)
-        except (ValueError, NotImplementedError, OverflowError) as e:
-            log.debug("Native TL parser fallback: %s", e)
-        else:
-            log.info("Loaded official Telegram schema: %s", info)
-            return
-
-    from goygram.protocol.tl_schema import parse_api_tl_text
-
-    merged = mtproto_text + "\n---types---\n" + api_text if mtproto_text else api_text
-    schema = parse_api_tl_text(merged)
-    schema["layer"] = layer
-    info = ext_module.load_schema(json.dumps(schema, separators=(",", ":"), ensure_ascii=False))
+    info = ext_module.load_schema_tl(api_text, layer, mtproto_text)
     log.info("Loaded official Telegram schema: %s", info)
 
 

@@ -11,11 +11,11 @@ from goygram.sugar import b64d, chunk_text, html, html_to_entities, md_to_entiti
 
 
 class SugarTests(unittest.TestCase):
-    def test_chunk_text_preserves_whitespace_and_legacy_tail_signature(self):
+    def test_chunk_text_preserves_whitespace(self):
         for size in (1, 2, 3, 8):
             for source in ("  a b\n\n c \t ✅  ", " \n \t ", "words words\n"):
                 with self.subTest(size=size, source=source):
-                    chunks = chunk_text(source, size, tail="unused legacy value")
+                    chunks = chunk_text(source, size)
                     self.assertEqual("".join(chunks), source)
                     self.assertTrue(all(0 < len(chunk) <= size for chunk in chunks))
         self.assertEqual(chunk_text("", 2), [])
@@ -27,12 +27,10 @@ class SugarTests(unittest.TestCase):
         self.assertEqual(parse_entities_html("link", [{"type": "text_link", "url": "urn:example:label", "offset": 0, "length": 4}]), "link")
         self.assertEqual(parse_entities_html("urn:example", [{"type": "url", "offset": 0, "length": 11}]), "urn:example")
 
-    def test_native_fallback_and_markdown_apply_same_explicit_scheme_policy(self):
+    def test_html_and_markdown_apply_same_explicit_scheme_policy(self):
         markup = '<a href="urn:example:label">label</a><a href="https://example.org">example</a>'
         expected = ("labelexample", [{"_": "messageEntityTextUrl", "url": "https://example.org", "offset": 5, "length": 7}])
         self.assertEqual(html_to_entities(markup), expected)
-        with patch("goygram.sugar._native_html_parser", return_value=None):
-            self.assertEqual(html_to_entities(markup), expected)
         self.assertEqual(md_to_entities("[label](urn:example:label)[example](https://example.org)"), expected)
 
     def test_base64_helper_handles_unpadded_and_spaced_input(self):
@@ -122,7 +120,7 @@ class MediaProbeDispatchTests(unittest.IsolatedAsyncioTestCase):
 
 
 class SugarCompatibilityTests(unittest.TestCase):
-    def test_facade_keeps_public_helpers_and_native_parser_override(self):
+    def test_facade_keeps_public_helpers(self):
         from goygram import sugar
         from goygram._sugar_formatting import chunk_text
         from goygram._sugar_html import html, parse_entities_html
@@ -133,7 +131,3 @@ class SugarCompatibilityTests(unittest.TestCase):
             self.assertIs(getattr(sugar, helper.__name__), helper)
         self.assertIs(sugar.html, html)
         self.assertTrue(all(hasattr(sugar, name) for name in sugar.__all__))
-
-        marker = ("native sentinel", [])
-        with patch("goygram.sugar._native_html_parser", return_value=lambda *args: marker):
-            self.assertIs(sugar.html_to_entities("<b>hello</b>"), marker)

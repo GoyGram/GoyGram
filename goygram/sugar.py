@@ -6,6 +6,8 @@ from html import unescape as _unescape
 from html.entities import html5 as _HTML5_ENTITIES
 from typing import Any
 
+from goygram import ext
+
 from ._sugar_formatting import (
     b64d as b64d,
     b64e as b64e,
@@ -18,9 +20,6 @@ from ._sugar_formatting import (
 )
 from ._sugar_html import (
     Html as Html,
-    native_html_parser as _native_html_parser,
-    python_html_to_entities as _python_html_to_entities,
-    is_safe_href as _safe_href,
     html as html,
     parse_entities_html as parse_entities_html,
     split_html_text as split_html_text,
@@ -32,21 +31,7 @@ from ._sugar_media_probe import media_duration as media_duration
 def html_to_entities(html_src: str) -> tuple[str, list[dict[str, Any]]]:
     if "<" not in html_src:
         return _unescape(html_src), []
-    if len(html_src) <= 65_536:
-        parser = _native_html_parser()
-        if parser is not None:
-            try:
-                parsed = parser(html_src, _HTML5_ENTITIES)
-            except UnicodeEncodeError:
-                parsed = None
-            if parsed is not None:
-                if "<a" in html_src or "<A" in html_src:
-                    plain, entities = parsed
-                    return plain, [
-                        ent for ent in entities if ent.get("_") != "messageEntityTextUrl" or _safe_href(ent.get("url"))
-                    ]
-                return parsed
-    return _python_html_to_entities(html_src)
+    return ext.html_parse_entities(html_src, _HTML5_ENTITIES)
 
 
 __all__ = [

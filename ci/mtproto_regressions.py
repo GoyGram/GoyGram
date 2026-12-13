@@ -75,9 +75,12 @@ class FastPaths(unittest.IsolatedAsyncioTestCase):
 
         consumer = asyncio.create_task(consume())
         await asyncio.sleep(0)
-        frames = [(seq, 1, req, False, struct.pack("<I", 0x9015e101)) for seq, req in ((17, 4), (21, 8))]
-        with patch.object(self.net, "_parse_rpc_result", side_effect=replies):
-            self.net._deliver_native_frames(frames)
+        events = [
+            (seq, 1, req, 0x9015E101, False, reply["result"])
+            for (seq, req), reply in zip(((17, 4), (21, 8)), replies)
+        ]
+        stream = Mock(receive_batch=AsyncMock(return_value=("messages", (events, 0))), forget=Mock())
+        await self.net._read_engine(stream)
         self.assertEqual(self.net.get_cursor()["pts"], 16)
         self.assertEqual([fut.result() for fut in futures], replies)
         self.assertEqual(bus.q.qsize(), 2)
@@ -89,87 +92,29 @@ class FastPaths(unittest.IsolatedAsyncioTestCase):
 
         bus = Bus(maxsize=1)
         self.net.bus = bus
+        self.net.auth_key = b"k" * 256
         await bus.push("mt", {"kind": "one"})
-        with patch.object(self.net, "_consume_message", side_effect=lambda *_: self.net._dispatch_update({"_": "two"})):
-            self.net._deliver_native_frames([(17, 1, None, False, b"wire")])
+        stream = Mock(
+            receive_batch=AsyncMock(return_value=("messages", ([(17, 1, None, 1, False, {"_": "updateTwo"})], 0))),
+            forget=Mock(),
+        )
+        await self.net._read_engine(stream)
         self.assertEqual((await bus.fetch())["data"]["kind"], "one")
-        self.assertEqual((await asyncio.wait_for(bus.fetch(), 0.5))["data"]["update_type"], "two")
+        self.assertEqual((await asyncio.wait_for(bus.fetch(), 0.5))["data"]["update_type"], "updateTwo")
 
-    def test_receive_batch_tolerates_a_closed_event_queue(self):
+    async def test_receive_batch_tolerates_a_closed_event_queue(self):
         from goygram.core.bus import Bus
 
         bus = Bus()
         self.net.bus = bus
-        bus.q.shutdown()
-        with patch.object(self.net, "_consume_message", side_effect=lambda *_: self.net._dispatch_update({"_": "updateExample"})):
-            self.net._deliver_native_frames([(17, 1, None, False, b"wire")])
-        self.assertIsNone(self.net._rx_events)
-
-    def test_native_rpc_seal_matches_separate_encoding(self):
-        auth = bytes(range(256))
-        auth_id = sha1(auth).digest()[-8:]
-        salt, session = b"salt1234", b"session1"
-        random_padding = bytes(range(27))
-        spec = ("updates.getState", {})
-        body = ext.serialize_method(*spec)
-        pad_len = 12 + (-(32 + len(body) + 12) % 16)
-        want = ext.mtproto_seal(auth, auth_id, salt, session, 24, 5, body, random_padding[:pad_len])
-        have = ext.mtproto_seal_rpc(auth, auth_id, salt, session, 24, 5, *spec, random_padding)
-        self.assertEqual(have, want)
-        with self.assertRaisesRegex(ValueError, "unknown method"):
-            ext.mtproto_seal_rpc(auth, auth_id, salt, session, 24, 5, "fixture.noSuchMethod", {}, random_padding)
-
-    def test_native_frames_split_partial_replies_and_keep_control_frames(self):
-        auth = bytes(range(256))
-        auth_id = sha1(auth).digest()[-8:]
-        session = b"session1"
-        def frame(msg_id, body):
-            padding = b"p" * (12 + (-(32 + len(body) + 12) % 16))
-            plain = b"salt1234" + session + struct.pack("<qii", msg_id, 1, len(body)) + body + padding
-            key_id = sha256(auth[96:128] + plain).digest()[8:24]
-            key, iv = kdf_msg(auth, key_id, False)
-            wire = auth_id + key_id + ext.aes_ige_enc(plain, key, iv)
-            return struct.pack("<I", len(wire)) + wire
-        control = frame(17, b"ctrl")
-        reply = frame(21, struct.pack("<Iq", 0xf35c6d01, 8) + b"data")
-        bad = reply[:-1] + bytes([reply[-1] ^ 1])
-        cut = control + bad + reply[:-4]
-        used, decoded, rejected = ext.mtproto_open_frames(cut, auth, auth_id, session)
-        self.assertEqual(used, len(control) + len(bad))
-        self.assertEqual(rejected, 1)
-        self.assertEqual(decoded, [(17, 1, None, False, b"ctrl")])
-        used, decoded, rejected = ext.mtproto_open_frames(cut[used:] + reply[-4:], auth, auth_id, session)
-        self.assertEqual((used, rejected), (len(reply), 0))
-        self.assertEqual(decoded, [(21, 1, 8, False, b"data")])
-        batch = control * 65
-        used, decoded, rejected = ext.mtproto_open_frames(batch, auth, auth_id, session)
-        self.assertEqual((used, rejected, len(decoded)), (64 * len(control), 0, 64))
-        self.assertEqual(ext.mtproto_open_frames(batch[used:], auth, auth_id, session), (len(control), [(17, 1, None, False, b"ctrl")], 0))
-
-
-    async def test_native_receive_preserves_partial_frames_for_next_read(self):
-        reader = asyncio.StreamReader()
-        self.net.rd = reader
         self.net.auth_key = b"k" * 256
-        first = self.net.pack(bytes(32))
-        second = self.net.pack(bytes(40))
-
-        def decode(data, auth, key_id, session):
-            self.assertEqual(auth, self.net.auth_key)
-            if data == first + second[:5]:
-                return len(first), [(17, 1, None, False, b"one!")], 0
-            if data == second:
-                return len(second), [(21, 1, None, False, b"two!")], 0
-            return 0, [], 0
-
-        reader.feed_data(first + second[:5])
-        with patch("goygram.transports.mtproto.rx", Mock(mtproto_open_frames=decode)), patch.object(self.net, "_consume_message") as consume:
-            await self.net._read_native_batch()
-            self.assertEqual(self.net.buf, second[:5])
-            reader.feed_data(second[5:])
-            await self.net._read_native_batch()
-        self.assertEqual([call.args for call in consume.call_args_list], [(b"one!", 17, 1), (b"two!", 21, 1)])
-        self.assertFalse(self.net.buf)
+        bus.q.shutdown()
+        stream = Mock(
+            receive_batch=AsyncMock(return_value=("messages", ([(17, 1, None, 1, False, {"_": "updateExample"})], 0))),
+            forget=Mock(),
+        )
+        await self.net._read_engine(stream)
+        self.assertIsNone(self.net._rx_events)
 
     def test_tl_long_preserves_signed_unsigned_and_hex_wire_values(self):
         expected = struct.pack("<IQQ", 3723011404, 7, 2**64 - 1)
@@ -184,41 +129,12 @@ class FastPaths(unittest.IsolatedAsyncioTestCase):
         full = struct.pack("<II", 2904898936, 256) + tl_bytes(b"x") + struct.pack("<I", 0xbc799737)
         self.assertEqual(ext.serialize_constructor("codeSettings", {"token": "x", "app_sandbox": False}), full)
 
-    async def test_single_frame_does_not_enter_partial_buffer(self):
-        raw = self.net.pack(b"abcd")
-        self.net.rd = asyncio.StreamReader()
-        self.net.rd.feed_data(raw)
-        with patch.object(self.net, "cut", side_effect=AssertionError("unexpected buffered path")):
-            self.assertEqual(await self.net.read_packet(), b"abcd")
-        self.assertFalse(self.net.buf)
-
-    async def test_reader_preserves_split_frame_and_following_frame(self):
-        combined = self.net.pack(b"abcdefgh") + self.net.pack(b"ijkl")
-        reader = asyncio.StreamReader()
-        self.net.rd = reader
-        reader.feed_data(combined[:7])
-        loop = asyncio.get_running_loop()
-        loop.call_soon(reader.feed_data, combined[7:])
-        self.assertEqual(await self.net.read_packet(), b"abcdefgh")
-        self.assertEqual(await self.net.read_packet(), b"ijkl")
-
     async def test_rpc_timeout_drops_the_pending_request(self):
         self.net.auth_key = b"x"
         with patch("goygram.transports.mtproto._RPC_TIMEOUT", 0.01), patch.object(self.net, "ensure_reader", AsyncMock()), patch.object(self.net, "send", AsyncMock()):
             with self.assertRaisesRegex(TimeoutError, "no response for act=help.getConfig"):
                 await self.net._rpc_call("help.getConfig")
         self.assertFalse(self.net.pending)
-
-    def test_split_and_batched_frames(self):
-        one = self.net.pack(b"abcd")
-        two = self.net.pack(b"efghijkl")
-        self.net.buf.extend(one + two[:5])
-        self.assertEqual(self.net.cut(1), [b"abcd"])
-        self.assertEqual(self.net.cut(), [])
-        self.assertEqual(self.net.buf, two[:5])
-        self.net.buf.extend(two[5:] + one)
-        self.assertEqual(self.net.cut(), [b"efghijkl", b"abcd"])
-        self.assertFalse(self.net.buf)
 
     def test_decodes_ordinary_rpc_once(self):
         parsed = {"_": "updateShortSentMessage", "id": 12}
@@ -235,9 +151,10 @@ class FastPaths(unittest.IsolatedAsyncioTestCase):
     def test_auth_specific_results_still_work(self):
         with patch("goygram.transports.mtproto.rx", Mock(deserialize_constructor=Mock(return_value={"_": "auth.sentCode", "phone_code_hash": "fixture"}))):
             self.assertEqual(self.net._parse_rpc_result(bytes(8)), {"ok": True, "phone_code_hash": "fixture"})
-        with patch("goygram.transports.mtproto.rx", Mock(deserialize_constructor=Mock(side_effect=ValueError))):
-            reply = struct.pack("<Ii", 0x44747e9a, 0)
-            self.assertEqual(self.net._parse_rpc_result(reply), {"ok": True, "auth_key": b""})
+        with patch("goygram.transports.mtproto.rx", Mock(deserialize_constructor=Mock(return_value={"_": "auth.authorizationSignUpRequired"}))):
+            self.assertEqual(self.net._parse_rpc_result(bytes(8)), {"ok": True, "auth_key": b""})
+        with patch("goygram.transports.mtproto.rx", Mock(deserialize_constructor=Mock(return_value={"_": "auth.loginToken", "expires": 42, "token": b"tok"}))):
+            self.assertEqual(self.net._parse_rpc_result(bytes(8)), {"ok": True, "type": "loginToken", "expires": 42, "token": b"tok"})
 
     def test_key_id_changes_on_session_rotation(self):
         one = b"a" * 256

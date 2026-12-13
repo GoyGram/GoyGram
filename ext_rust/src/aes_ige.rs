@@ -428,7 +428,6 @@ pub(crate) enum Schedule {
     Portable(Aes256),
 }
 
-#[cfg(test)]
 pub(crate) fn aes_ige_impl(
     data: &[u8],
     key: &[u8],

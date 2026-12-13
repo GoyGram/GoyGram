@@ -1,10 +1,8 @@
 # CopyLeft 2026 github.com/sepiol026-wq | telegram:@goymods. Licensed under AGPLv3.
 from __future__ import annotations
 import struct
-import secrets
 import time
-from dataclasses import dataclass
-from hashlib import sha1, sha256
+from hashlib import sha256
 
 VECTOR_ID = 0x1CB5C415
 
@@ -78,12 +76,6 @@ class Reader:
         return b.decode("utf-8", errors="replace")
 
 
-@dataclass
-class IntermediateTransport:
-    def pack(self, payload: bytes) -> bytes:
-        return len(payload).to_bytes(4, "little") + payload
-
-
 class MsgIdGen:
     def __init__(self) -> None:
         self._last = 0
@@ -106,90 +98,11 @@ class MsgIdGen:
         self._last = 0
 
 
-class MTMessage:
-    @staticmethod
-    def unencrypted(msg_id: int, body: bytes) -> bytes:
-        return i64(0) + i64(msg_id) + i32(len(body)) + body
-
-
-class MTCodec:
-    REQ_PQ_MULTI = 0xBE7E8EF1
-    REQ_DH_PARAMS = 0xD712E4BE
-    SET_CLIENT_DH_PARAMS = 0xF5045F1F
-    P_Q_INNER_DATA = 0x83C95AEC
-    CLIENT_DH_INNER = 0x6643B654
-
-    def req_pq_multi(self, nonce: bytes) -> bytes:
-        return u32(self.REQ_PQ_MULTI) + nonce
-
-    def req_dh_params(
-        self, *, nonce: bytes, server_nonce: bytes, p: bytes, q: bytes, fp: int, encrypted_data: bytes
-    ) -> bytes:
-        return (
-            u32(self.REQ_DH_PARAMS)
-            + nonce
-            + server_nonce
-            + tl_bytes(p)
-            + tl_bytes(q)
-            + i64(fp)
-            + tl_bytes(encrypted_data)
-        )
-
-    def set_client_dh_params(self, *, nonce: bytes, server_nonce: bytes, encrypted_data: bytes) -> bytes:
-        return u32(self.SET_CLIENT_DH_PARAMS) + nonce + server_nonce + tl_bytes(encrypted_data)
-
-    def p_q_inner_data(
-        self, *, pq: bytes, p: bytes, q: bytes, nonce: bytes, server_nonce: bytes, new_nonce: bytes
-    ) -> bytes:
-        return u32(self.P_Q_INNER_DATA) + tl_bytes(pq) + tl_bytes(p) + tl_bytes(q) + nonce + server_nonce + new_nonce
-
-    def client_dh_inner(self, *, nonce: bytes, server_nonce: bytes, retry_id: int, g_b: bytes) -> bytes:
-        return u32(self.CLIENT_DH_INNER) + nonce + server_nonce + i64(retry_id) + tl_bytes(g_b)
-
-
-def factorize(pq: int) -> tuple[int, int]:
-    if pq <= 2:
-        raise ValueError("pq must be greater than 2")
-    if pq % 2 == 0:
-        return 2, pq // 2
-    from math import gcd
-
-    for c in range(1, 100):
-        x = secrets.randbelow(pq - 2) + 2
-        y = x
-        d = 1
-        while d == 1:
-            x = (x * x + c) % pq
-            y = (y * y + c) % pq
-            y = (y * y + c) % pq
-            d = gcd(abs(x - y), pq)
-        if d != pq:
-            return (min(d, pq // d), max(d, pq // d))
-    raise ValueError("cant factorize pq")
-
-
-def kdf(new_nonce: bytes, server_nonce: bytes) -> tuple[bytes, bytes]:
-    a = sha1(new_nonce + server_nonce).digest()
-    b = sha1(server_nonce + new_nonce).digest()
-    c = sha1(new_nonce + new_nonce).digest()
-    key = a + b[:12]
-    iv = b[12:20] + c + new_nonce[:4]
-    return key, iv
-
-
 def kdf_msg(auth_key: bytes, msg_key: bytes, to_server: bool = True) -> tuple[bytes, bytes]:
     x = 0 if to_server else 8
     a = sha256(msg_key + auth_key[x : x + 36]).digest()
     b = sha256(auth_key[40 + x : 76 + x] + msg_key).digest()
     return a[:8] + b[8:24] + a[24:32], b[:8] + a[8:24] + b[24:32]
-
-
-def rsa_pad_encrypt(data: bytes, n: int, e: int) -> bytes:
-    if len(data) > 235:
-        raise ValueError("legacy RSA payload exceeds 235 bytes")
-    d = sha1(data).digest() + data
-    d += secrets.token_bytes(255 - len(d))
-    return pow(int.from_bytes(d, "big"), e, n).to_bytes(256, "big")
 
 
 def build_msg_container(messages: list[tuple[int, int, bytes]]) -> bytes:

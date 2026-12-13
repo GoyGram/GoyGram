@@ -4,8 +4,10 @@ from bisect import bisect_left as _bisect_left
 import re as _re
 from typing import Any, cast
 
+from goygram.ext import utf16_fix_entities
 
-def chunk_text(text: str, size: int = 4096, tail: str = "\n\n") -> list[str]:
+
+def chunk_text(text: str, size: int = 4096) -> list[str]:
     if size <= 0:
         raise ValueError("size must be positive")
     out: list[str] = []
@@ -123,26 +125,7 @@ def fix_utf16_entities(plain: str, ents: list[dict[str, Any]]) -> None:
             entity["offset"] += before
             entity["length"] += _bisect_left(astral, end, before) - before
         return
-    try:
-        from goygram.ext import utf16_fix_entities
-
-        utf16_fix_entities(plain, ents)
-        return
-    except (ImportError, UnicodeEncodeError):
-        pass
-    m = [0] * (n + 1)
-    u = 0
-    i = 0
-    while i < n:
-        m[i] = u
-        u += 1 + (ord(plain[i]) > 0xFFFF)
-        i += 1
-    m[n] = u
-    for e in ents:
-        o = e["offset"]
-        ln = e["length"]
-        e["offset"] = m[o]
-        e["length"] = m[o + ln] - m[o]
+    utf16_fix_entities(plain, ents)
 
 
 def finish_entities(plain: str, entities: list[dict[str, Any]]) -> list[dict[str, Any]]:

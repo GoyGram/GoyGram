@@ -1,9 +1,10 @@
-use pyo3::prelude::*;
+pub type Token<'a> = (&'a str, String, &'a str, bool, bool);
 
-type Token<'a> = (&'a str, String, &'a str, bool, bool);
+fn is_tag_space(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '\u{1c}'..='\u{1f}')
+}
 
-#[pyfunction]
-pub fn html_lex(text: &str) -> Option<(Vec<Token<'_>>, &str)> {
+pub fn html_lex(text: &str) -> (Vec<Token<'_>>, &str) {
     let bytes = text.as_bytes();
     let mut tokens = Vec::new();
     let mut search = 0;
@@ -17,20 +18,17 @@ pub fn html_lex(text: &str) -> Option<(Vec<Token<'_>>, &str)> {
             continue;
         }
         let mut attr = first + 1;
-        while let Some(byte) = bytes.get(attr) {
-            if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_') {
-                attr += 1;
+        while let Some(ch) = text[attr..].chars().next() {
+            if ch.is_alphanumeric() || matches!(ch, '-' | '_') {
+                attr += ch.len_utf8();
             } else {
                 break;
             }
         }
-        let Some(separator) = bytes.get(attr) else {
+        let Some(separator) = text[attr..].chars().next() else {
             break;
         };
-        if !separator.is_ascii() {
-            return None;
-        }
-        if !matches!(separator, b'/' | b'>' | b'\t'..=b'\r' | 0x1c..=0x20) {
+        if !matches!(separator, '/' | '>') && !is_tag_space(separator) {
             continue;
         }
         let mut end = attr;
@@ -40,7 +38,7 @@ pub fn html_lex(text: &str) -> Option<(Vec<Token<'_>>, &str)> {
                 Some(b'>') => {
                     tokens.push((
                         &text[last..left],
-                        text[first..attr].to_ascii_lowercase(),
+                        text[first..attr].to_lowercase(),
                         &text[attr..end],
                         closing,
                         bytes[end - 1] == b'/',
@@ -59,5 +57,5 @@ pub fn html_lex(text: &str) -> Option<(Vec<Token<'_>>, &str)> {
             }
         }
     }
-    Some((tokens, &text[last..]))
+    (tokens, &text[last..])
 }

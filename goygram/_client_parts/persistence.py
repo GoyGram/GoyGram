@@ -63,7 +63,7 @@ class EntityPersistence:
         from goygram import ext as _ext
 
         mt = self.mt
-        if _ext is None or mt is None:
+        if mt is None:
             return
         mt.layer = (
             init_schema(

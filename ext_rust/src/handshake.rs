@@ -12,7 +12,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 type Params = FixedMontyParams<{ U2048::LIMBS }>;
 
-const TELEGRAM_GROUP_DIGEST: [u8; 32] = [
+pub(crate) const TELEGRAM_GROUP_DIGEST: [u8; 32] = [
     0x02, 0xf8, 0x5e, 0x76, 0x87, 0xfc, 0x6f, 0x33, 0xba, 0x67, 0x82, 0x26, 0xa9, 0x63, 0xb3, 0xc8,
     0xa1, 0x91, 0xb4, 0x7c, 0x89, 0x0c, 0xf3, 0x0d, 0xeb, 0xe1, 0x7c, 0x1d, 0x62, 0x3b, 0x5a, 0xf1,
 ];
@@ -45,7 +45,7 @@ fn public_value(
     Ok(())
 }
 
-fn exchange(
+pub(crate) fn exchange(
     modulus: U2048,
     peer: U2048,
     generator: u32,
@@ -213,7 +213,7 @@ fn brent(n: u64, seed: u64) -> Option<u64> {
     None
 }
 
-fn factor(n: u64) -> Option<(u32, u32)> {
+pub(crate) fn factor(n: u64) -> Option<(u32, u32)> {
     if n < 4 || is_prime(n) {
         return None;
     }

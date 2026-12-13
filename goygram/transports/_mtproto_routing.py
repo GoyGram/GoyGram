@@ -60,17 +60,17 @@ def resolve_cached_peer(
     usernames: dict[str, dict[str, Any]],
     self_id: int | None,
     touch: Callable[[tuple[str, int]], None],
-    require_codec: Callable[[], _PeerCodec],
+    codec: _PeerCodec,
 ) -> bytes:
     chat_id = obj.get("chat_id") or obj.get("peer")
     access_hash = obj.get("access_hash", 0)
     if chat_id is None:
-        return bytes(require_codec().serialize_constructor("inputPeerSelf", {}))
+        return bytes(codec.serialize_constructor("inputPeerSelf", {}))
     if isinstance(chat_id, bytes):
         return chat_id
     if isinstance(chat_id, str):
         if chat_id in ("self", "me"):
-            return bytes(require_codec().serialize_constructor("inputPeerSelf", {}))
+            return bytes(codec.serialize_constructor("inputPeerSelf", {}))
         if chat_id.lstrip("-").isdigit():
             chat_id = int(chat_id)
         else:
@@ -83,10 +83,10 @@ def resolve_cached_peer(
                 chat_id = -1000000000000 - chat_id
     if isinstance(chat_id, int):
         if chat_id == 0:
-            return bytes(require_codec().serialize_constructor("inputPeerSelf", {}))
+            return bytes(codec.serialize_constructor("inputPeerSelf", {}))
         if chat_id > 0:
             if chat_id == self_id:
-                return bytes(require_codec().serialize_constructor("inputPeerSelf", {}))
+                return bytes(codec.serialize_constructor("inputPeerSelf", {}))
             entity = entities.get(("user", chat_id))
             if entity is not None:
                 access_hash = access_hash or entity.get("access_hash", 0)
@@ -94,9 +94,7 @@ def resolve_cached_peer(
             if not access_hash:
                 raise ValueError("user peer requires a non-zero access_hash")
             return bytes(
-                require_codec().serialize_constructor(
-                    "inputPeerUser", {"user_id": chat_id, "access_hash": int(access_hash)}
-                )
+                codec.serialize_constructor("inputPeerUser", {"user_id": chat_id, "access_hash": int(access_hash)})
             )
         raw = -chat_id
         if raw > 1000000000000:
@@ -108,9 +106,9 @@ def resolve_cached_peer(
             if not access_hash:
                 raise ValueError("channel peer requires a non-zero access_hash")
             return bytes(
-                require_codec().serialize_constructor(
+                codec.serialize_constructor(
                     "inputPeerChannel", {"channel_id": channel_id, "access_hash": int(access_hash)}
                 )
             )
-        return bytes(require_codec().serialize_constructor("inputPeerChat", {"chat_id": raw}))
-    return bytes(require_codec().serialize_constructor("inputPeerSelf", {}))
+        return bytes(codec.serialize_constructor("inputPeerChat", {"chat_id": raw}))
+    return bytes(codec.serialize_constructor("inputPeerSelf", {}))

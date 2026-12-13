@@ -39,13 +39,9 @@ def pick_dc_endpoint(dc_map: dict[int, list[DcEndpoint]], preferred_dc: int | No
 
 
 def probe_dc_endpoint(endpoint: DcEndpoint, timeout: float = 2.0) -> bool:
-    import socket
+    from goygram import ext
 
-    try:
-        with socket.create_connection((endpoint.host, endpoint.port), timeout=timeout):
-            return True
-    except OSError:
-        return False
+    return ext.probe_dc(endpoint.host, endpoint.port, timeout)
 
 
 def pick_reachable_dc(dc_map: dict[int, list[DcEndpoint]], preferred_dc: int | None = None) -> DcEndpoint:

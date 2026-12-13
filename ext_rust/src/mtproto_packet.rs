@@ -1,9 +1,5 @@
 use crate::{aes_ige::AesIge, allocate_ige_output, bulk_crypto};
-use pyo3::{
-    exceptions::PyValueError,
-    prelude::*,
-    types::{PyBytes, PyDict},
-};
+use pyo3::{exceptions::PyValueError, prelude::*, types::PyBytes};
 use sha2::{Digest, Sha256};
 use std::mem::MaybeUninit;
 use subtle::ConstantTimeEq;
@@ -41,69 +37,86 @@ pub(crate) fn mtproto_seal(
     body: &[u8],
     padding: &[u8],
 ) -> PyResult<Py<PyBytes>> {
-    if auth.len() != 256 || auth_key_id.len() != 8 || salt.len() != 8 || session_id.len() != 8 {
-        return Err(PyValueError::new_err("invalid MTProto session"));
-    }
-    let body_len = i32::try_from(body.len())
-        .map_err(|_| PyValueError::new_err("MTProto body is too large"))?;
-    let size = 32 + body.len() + padding.len();
-    if !(12..=1024).contains(&padding.len()) || size % 16 != 0 {
-        return Err(PyValueError::new_err("invalid MTProto padding"));
-    }
-    let mut plaintext = Vec::with_capacity(size);
-    plaintext.extend_from_slice(salt);
-    plaintext.extend_from_slice(session_id);
-    plaintext.extend_from_slice(&msg_id.to_le_bytes());
-    plaintext.extend_from_slice(&seq.to_le_bytes());
-    plaintext.extend_from_slice(&body_len.to_le_bytes());
-    plaintext.extend_from_slice(body);
-    plaintext.extend_from_slice(padding);
-    let digest = Sha256::new()
-        .chain_update(&auth[88..120])
-        .chain_update(&plaintext)
-        .finalize();
-    let message_key = &digest[8..24];
-    let (key, iv) = derive(auth, message_key, 0);
-    let cipher = AesIge::new(&plaintext, &key, &iv, 1).map_err(PyValueError::new_err)?;
-    let mut prefix = [0; 28];
-    prefix[..4].copy_from_slice(&((24 + size) as u32).to_le_bytes());
-    prefix[4..12].copy_from_slice(auth_key_id);
-    prefix[12..].copy_from_slice(message_key);
-    allocate_ige_output(py, size, &prefix, |out| {
-        bulk_crypto(py, size, || cipher.write(out));
-    })
-}
-
-#[pyfunction]
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn mtproto_seal_rpc(
-    py: Python<'_>,
-    auth: &[u8],
-    auth_key_id: &[u8],
-    salt: &[u8],
-    session_id: &[u8],
-    msg_id: i64,
-    seq: i32,
-    method: &str,
-    args: Bound<'_, PyDict>,
-    random_padding: &[u8],
-) -> PyResult<Py<PyBytes>> {
-    let body = crate::tl_encode::encode_rpc_method(method, &args)?;
-    let padding_len = 12 + ((16 - ((44 + body.len()) % 16)) % 16);
-    let padding = random_padding
-        .get(..padding_len)
-        .ok_or_else(|| PyValueError::new_err("invalid MTProto padding"))?;
-    mtproto_seal(
-        py,
+    seal_into(
         auth,
         auth_key_id,
         salt,
         session_id,
         msg_id,
         seq,
-        &body,
+        &[body],
         padding,
+        |size, prefix, cipher| {
+            allocate_ige_output(py, size, prefix, |out| {
+                bulk_crypto(py, size, || cipher.write(out));
+            })
+        },
     )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn seal_into<T>(
+    auth: &[u8],
+    auth_key_id: &[u8],
+    salt: &[u8],
+    session_id: &[u8],
+    msg_id: i64,
+    seq: i32,
+    parts: &[&[u8]],
+    padding: &[u8],
+    output: impl FnOnce(usize, &[u8], AesIge<'_>) -> PyResult<T>,
+) -> PyResult<T> {
+    if auth.len() != 256 || auth_key_id.len() != 8 || salt.len() != 8 || session_id.len() != 8 {
+        return Err(PyValueError::new_err("invalid MTProto session"));
+    }
+    let length: usize = parts.iter().map(|part| part.len()).sum();
+    let body_len = i32::try_from(length)
+        .map_err(|_| PyValueError::new_err("MTProto body is too large"))?;
+    let size = 32 + length + padding.len();
+    if !(12..=1024).contains(&padding.len()) || size % 16 != 0 {
+        return Err(PyValueError::new_err("invalid MTProto padding"));
+    }
+    let mut stack = [0u8; 512];
+    let mut heap = Vec::new();
+    let plaintext: &[u8] = if size <= stack.len() {
+        stack[..8].copy_from_slice(salt);
+        stack[8..16].copy_from_slice(session_id);
+        stack[16..24].copy_from_slice(&msg_id.to_le_bytes());
+        stack[24..28].copy_from_slice(&seq.to_le_bytes());
+        stack[28..32].copy_from_slice(&body_len.to_le_bytes());
+        let mut pos = 32;
+        for part in parts {
+            let end = pos + part.len();
+            stack[pos..end].copy_from_slice(part);
+            pos = end;
+        }
+        stack[pos..size].copy_from_slice(padding);
+        &stack[..size]
+    } else {
+        heap.reserve_exact(size);
+        heap.extend_from_slice(salt);
+        heap.extend_from_slice(session_id);
+        heap.extend_from_slice(&msg_id.to_le_bytes());
+        heap.extend_from_slice(&seq.to_le_bytes());
+        heap.extend_from_slice(&body_len.to_le_bytes());
+        for part in parts {
+            heap.extend_from_slice(part);
+        }
+        heap.extend_from_slice(padding);
+        &heap
+    };
+    let digest = Sha256::new()
+        .chain_update(&auth[88..120])
+        .chain_update(plaintext)
+        .finalize();
+    let message_key = &digest[8..24];
+    let (key, iv) = derive(auth, message_key, 0);
+    let cipher = AesIge::new(plaintext, &key, &iv, 1).map_err(PyValueError::new_err)?;
+    let mut prefix = [0; 28];
+    prefix[..4].copy_from_slice(&((24 + size) as u32).to_le_bytes());
+    prefix[4..12].copy_from_slice(auth_key_id);
+    prefix[12..].copy_from_slice(message_key);
+    output(size, &prefix, cipher)
 }
 
 #[inline]
@@ -124,14 +137,45 @@ fn body_size(plaintext_len: usize, declared: i32, msg_id: i64) -> Result<usize, 
     Ok(size)
 }
 
-fn open_packet(
+#[pyfunction]
+pub(crate) fn mtproto_open(
     py: Python<'_>,
     packet: &[u8],
     auth: &[u8],
     auth_key_id: &[u8],
     session_id: &[u8],
-    split_rpc: bool,
-) -> PyResult<ReceivedFrame> {
+) -> PyResult<(i64, i32, Py<PyBytes>)> {
+    let (msg_id, seq, plaintext) = decrypt(py, packet, auth, auth_key_id, session_id)?;
+    Ok((msg_id, seq, PyBytes::new(py, plaintext.bytes()).unbind()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::body_size;
+
+    #[test]
+    fn receive_metadata_uses_aligned_body_and_inclusive_padding_bounds() {
+        assert_eq!(body_size(48, 4, 17), Ok(4));
+        assert_eq!(body_size(1072, 16, 21), Ok(16));
+        assert_eq!(body_size(47, 4, 17), Err("invalid MTProto padding"));
+        assert_eq!(body_size(1073, 16, 21), Err("invalid MTProto padding"));
+        assert_eq!(body_size(48, 5, 17), Err("invalid MTProto body length"));
+        assert_eq!(body_size(48, 0, 17), Err("invalid MTProto body length"));
+        assert_eq!(body_size(48, 20, 17), Err("invalid MTProto body length"));
+        assert_eq!(
+            body_size(48, 4, 16),
+            Err("invalid MTProto server message id")
+        );
+    }
+}
+
+pub(crate) fn decrypt(
+    py: Python<'_>,
+    packet: &[u8],
+    auth: &[u8],
+    auth_key_id: &[u8],
+    session_id: &[u8],
+) -> PyResult<(i64, i32, Plain)> {
     if auth.len() != 256 || auth_key_id.len() != 8 || session_id.len() != 8 {
         return Err(PyValueError::new_err("invalid MTProto session"));
     }
@@ -146,12 +190,12 @@ fn open_packet(
     let (key, iv) = derive(auth, message_key, 8);
     let cipher = AesIge::new(ciphertext, &key, &iv, 0).map_err(PyValueError::new_err)?;
     let mut stack = [MaybeUninit::<u8>::uninit(); 512];
-    let mut heap;
+    let mut heap = Vec::<u8>::new();
     let output = if ciphertext.len() <= stack.len() {
         &mut stack[..ciphertext.len()]
     } else {
-        heap = vec![MaybeUninit::<u8>::uninit(); ciphertext.len()];
-        heap.as_mut_slice()
+        heap.reserve_exact(ciphertext.len());
+        &mut heap.spare_capacity_mut()[..ciphertext.len()]
     };
     let digest = bulk_crypto(py, ciphertext.len(), || {
         cipher.write(output);
@@ -174,96 +218,38 @@ fn open_packet(
     let seq = i32::from_le_bytes(plaintext[24..28].try_into().unwrap());
     let declared = i32::from_le_bytes(plaintext[28..32].try_into().unwrap());
     let size = body_size(plaintext.len(), declared, msg_id).map_err(PyValueError::new_err)?;
-    let body = &plaintext[32..32 + size];
-    let is_rpc = body[..4] == 0xf35c6d01u32.to_le_bytes();
-    if is_rpc && body.len() < 16 {
-        return Err(PyValueError::new_err("invalid MTProto RPC result length"));
-    }
-    if split_rpc && is_rpc {
-        let request = i64::from_le_bytes(body[4..12].try_into().unwrap());
-        let qr_prefix = body[..body.len().min(15)]
-            .windows(4)
-            .any(|w| w == [0x91, 0xe6, 0x4f, 0x56]);
-        return Ok((
-            msg_id,
-            seq,
-            Some(request),
-            qr_prefix,
-            PyBytes::new(py, &body[12..]).unbind(),
-        ));
-    }
-    Ok((msg_id, seq, None, false, PyBytes::new(py, body).unbind()))
-}
-
-type ReceivedFrame = (i64, i32, Option<i64>, bool, Py<PyBytes>);
-
-#[pyfunction]
-pub(crate) fn mtproto_open(
-    py: Python<'_>,
-    packet: &[u8],
-    auth: &[u8],
-    auth_key_id: &[u8],
-    session_id: &[u8],
-) -> PyResult<(i64, i32, Py<PyBytes>)> {
-    let (id, seq, _, _, body) = open_packet(py, packet, auth, auth_key_id, session_id, false)?;
-    Ok((id, seq, body))
-}
-
-#[pyfunction]
-pub(crate) fn mtproto_open_frames(
-    py: Python<'_>,
-    data: &[u8],
-    auth: &[u8],
-    auth_key_id: &[u8],
-    session_id: &[u8],
-) -> PyResult<(usize, Vec<ReceivedFrame>, usize)> {
-    if auth.len() != 256 || auth_key_id.len() != 8 || session_id.len() != 8 {
-        return Err(PyValueError::new_err("invalid MTProto session"));
-    }
-    let mut pos = 0;
-    let mut frames = Vec::new();
-    let mut rejected = 0;
-    for _ in 0..64 {
-        let rest = &data[pos..];
-        let Some(header) = rest.get(..4) else {
-            break;
-        };
-        let length = u32::from_le_bytes(header.try_into().unwrap()) as usize;
-        if length > rest.len() - 4 {
-            break;
+    if heap.capacity() > 0 {
+        unsafe {
+            heap.set_len(32 + size);
         }
-        match open_packet(
-            py,
-            &rest[4..4 + length],
-            auth,
-            auth_key_id,
-            session_id,
-            true,
-        ) {
-            Ok(frame) => frames.push(frame),
-            Err(_) => rejected += 1,
-        }
-        pos += 4 + length;
+        Ok((msg_id, seq, Plain::Heap(heap)))
+    } else {
+        Ok((msg_id, seq, Plain::Stack(stack, size)))
     }
-    Ok((pos, frames, rejected))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::body_size;
+pub(crate) enum Plain {
+    Heap(Vec<u8>),
+    Stack([MaybeUninit<u8>; 512], usize),
+}
 
-    #[test]
-    fn receive_metadata_uses_aligned_body_and_inclusive_padding_bounds() {
-        assert_eq!(body_size(48, 4, 17), Ok(4));
-        assert_eq!(body_size(1072, 16, 21), Ok(16));
-        assert_eq!(body_size(47, 4, 17), Err("invalid MTProto padding"));
-        assert_eq!(body_size(1073, 16, 21), Err("invalid MTProto padding"));
-        assert_eq!(body_size(48, 5, 17), Err("invalid MTProto body length"));
-        assert_eq!(body_size(48, 0, 17), Err("invalid MTProto body length"));
-        assert_eq!(body_size(48, 20, 17), Err("invalid MTProto body length"));
-        assert_eq!(
-            body_size(48, 4, 16),
-            Err("invalid MTProto server message id")
-        );
+impl Plain {
+    pub(crate) fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Heap(buf) => &buf[32..],
+            Self::Stack(buf, size) => unsafe {
+                std::slice::from_raw_parts(buf[32..].as_ptr().cast::<u8>(), *size)
+            },
+        }
+    }
+    pub(crate) fn payload(self) -> goygram_net::envelope::Payload {
+        use goygram_net::envelope::Payload;
+        match self {
+            Self::Heap(buf) => {
+                let len = buf.len();
+                Payload::new(buf).slice(32..len).unwrap()
+            }
+            _ => Payload::new(self.bytes().to_vec()),
+        }
     }
 }

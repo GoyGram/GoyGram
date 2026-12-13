@@ -10,12 +10,21 @@ from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any, Protocol, cast
 
-from goygram.errors import FileReferenceExpiredError
+from goygram.errors import ConnectionClosedError, FileReferenceExpiredError
 from goygram.transports._async_files import atomic_output, disk_call, open_input_path
 
 
 class _Call(Protocol):
     def __call__(self, act: str, /, **kw: Any) -> Awaitable[dict[str, Any]]: ...
+
+
+async def file_call(call: _Call, method: str, **fields: Any) -> dict[str, Any]:
+    for delay in (0.1, 0.3, 0.9):
+        try:
+            return await call(method, **fields)
+        except (ConnectionClosedError, ConnectionError, TimeoutError):
+            await asyncio.sleep(delay)
+    return await call(method, **fields)
 
 
 async def upload_file(
@@ -80,11 +89,11 @@ async def _upload_from_handle(
 
     async def upload_part(index: int, chunk: bytes, count: int | None) -> int:
         if big:
-            result = await call(
-                "upload.saveBigFilePart", file_id=file_id, file_part=index, file_total_parts=count, bytes=chunk
+            result = await file_call(
+                call, "upload.saveBigFilePart", file_id=file_id, file_part=index, file_total_parts=count, bytes=chunk
             )
         else:
-            result = await call("upload.saveFilePart", file_id=file_id, file_part=index, bytes=chunk)
+            result = await file_call(call, "upload.saveFilePart", file_id=file_id, file_part=index, bytes=chunk)
         if result.get("ok") is False or result.get("result") is False or result.get("result") == {"_": "boolFalse"}:
             method = "upload.saveBigFilePart" if big else "upload.saveFilePart"
             raise RuntimeError(f"{method} failed")
@@ -225,13 +234,15 @@ def download_range(offset: int, limit: int) -> tuple[int, bool]:
     return amount, precise
 
 
-def download_bytes(response: dict[str, Any]) -> bytes:
+def download_bytes(response: dict[str, Any], disk: bool = False) -> bytes:
     body: dict[str, Any] = (
         cast(dict[str, Any], response.get("result")) if isinstance(response.get("result"), dict) else response
     )
     if body.get("_") == "upload.fileCdnRedirect":
         raise RuntimeError("upload.getFile returned an unexpected CDN redirect; CDN was not advertised")
     payload = body.get("bytes")
+    if disk and type(payload).__module__ == "goygram.ext" and type(payload).__name__ == "_FileBlock":
+        return cast(bytes, payload)
     if isinstance(payload, str):
         try:
             payload = bytes.fromhex(payload)
@@ -252,25 +263,30 @@ async def download_file(
     limit: int = 524288,
     progress: Any = None,
     media_source: Any = None,
+    native: Any = None,
 ) -> int:
     validate_download_limit(limit)
     download_range(offset, limit)
     total = 0
     reference_refresh_attempted = False
-    async with atomic_output(destination) as output:
+    async with atomic_output(destination, native) as output:
         while True:
             start = offset + total
             request_limit, precise = download_range(start, limit)
             params = {"precise": True} if precise else {}
+            if output.native:
+                params["_disk_block"] = True
             try:
-                response = await call("upload.getFile", location=location, offset=start, limit=request_limit, **params)
+                response = await file_call(
+                    call, "upload.getFile", location=location, offset=start, limit=request_limit, **params
+                )
             except FileReferenceExpiredError:
                 if reference_refresh_attempted or media_source is None:
                     raise
                 reference_refresh_attempted = True
                 location = await refresh(media_source, location)
                 continue
-            chunk = download_bytes(response)
+            chunk = download_bytes(response, output.native)
             if not chunk:
                 break
             if len(chunk) > request_limit:

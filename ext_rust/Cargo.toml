@@ -16,11 +16,14 @@ default = ["gcm-asm"]
 gcm-asm = ["dep:aws-lc-sys"]
 
 [dependencies]
+goygram-net = { path = "network" }
 pyo3 = { version = "0.24", features = ["extension-module", "abi3", "abi3-py313"] }
 aes = { version = "0.8.4", features = ["zeroize"] }
 aes-gcm = { version = "0.11.1", features = ["zeroize"] }
 cipher = "0.4.4"
 sha2 = "0.10.9"
+sha1 = "0.10"
+libc = "0.2"
 subtle = "2.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -29,6 +32,8 @@ hex = "0.4"
 zeroize = "1.8"
 crypto-bigint = { version = "=0.7.12", default-features = false, features = ["zeroize"] }
 getrandom = "0.4"
+md-5 = "0.10.6"
+ctr = "0.9.2"
 
 [target.'cfg(all(target_arch = "x86_64", target_os = "linux", target_env = "gnu"))'.dependencies]
 aws-lc-sys = { version = "=0.47.0", default-features = false, optional = true }

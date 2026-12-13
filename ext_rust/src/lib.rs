@@ -10,6 +10,8 @@ mod botjson;
 mod html_entities;
 mod html_lexer;
 mod mtproto_packet;
+mod network;
+mod mtproxy;
 mod schema_tl;
 mod tl_decode;
 mod tl_encode;
@@ -17,7 +19,7 @@ mod tl_schema;
 mod utf16;
 mod vault_gcm;
 use aes_ige::{AesIge, Schedule};
-use mtproto_packet::{mtproto_open, mtproto_open_frames, mtproto_seal, mtproto_seal_rpc};
+use mtproto_packet::{mtproto_open, mtproto_seal};
 
 #[pyfunction]
 fn aes_ige_fast_path() -> bool {
@@ -56,20 +58,6 @@ fn allocate_ige_output(
         ));
         Ok(result.unbind())
     }
-}
-
-fn aes_ige_bytes(
-    py: Python<'_>,
-    data: &[u8],
-    key: &[u8],
-    iv: &[u8],
-    direction: u8,
-    prefix: &[u8],
-) -> PyResult<Py<PyBytes>> {
-    let cipher = AesIge::new(data, key, iv, direction).map_err(PyValueError::new_err)?;
-    allocate_ige_output(py, data.len(), prefix, |out| {
-        bulk_crypto(py, data.len(), || cipher.write(out));
-    })
 }
 
 struct CachedIgeKey {
@@ -145,70 +133,8 @@ fn aes_ige_dec(
     aes_ige_cached(py, data, key, iv, 0)
 }
 
-#[pyfunction]
-fn aes_ige_enc_prefixed(
-    py: Python<'_>,
-    data: &[u8],
-    key: &[u8],
-    iv: &[u8],
-    prefix: &[u8],
-) -> PyResult<Py<PyBytes>> {
-    aes_ige_bytes(py, data, key, iv, 1, prefix)
-}
-
-#[pyfunction]
-fn aes_ige_dec_from(
-    py: Python<'_>,
-    data: &[u8],
-    key: &[u8],
-    iv: &[u8],
-    offset: usize,
-) -> PyResult<Py<PyBytes>> {
-    let data = data
-        .get(offset..)
-        .ok_or_else(|| PyValueError::new_err("AES-IGE offset is out of range"))?;
-    aes_ige_bytes(py, data, key, iv, 0, &[])
-}
-
-#[pyfunction]
-fn aes_ige_enc_raw(
-    py: Python<'_>,
-    data: &[u8],
-    key: &Bound<'_, PyBytes>,
-    iv: &[u8],
-) -> PyResult<Py<PyBytes>> {
-    aes_ige_cached(py, data, key, iv, 1)
-}
-
-#[pyfunction]
-fn aes_ige_dec_raw(
-    py: Python<'_>,
-    data: &[u8],
-    key: &Bound<'_, PyBytes>,
-    iv: &[u8],
-) -> PyResult<Py<PyBytes>> {
-    aes_ige_cached(py, data, key, iv, 0)
-}
-
-#[pyfunction]
-fn cut(py: Python<'_>, data: &[u8], offset: usize, length: usize) -> PyResult<Py<PyBytes>> {
-    if offset > data.len() {
-        return Err(PyValueError::new_err("offset out of range"));
-    }
-    let end = offset + length.min(data.len() - offset);
-    Ok(PyBytes::new_bound(py, &data[offset..end]).unbind())
-}
-
-#[pyfunction]
-fn pack(py: Python<'_>, parts: Vec<Vec<u8>>) -> PyResult<Py<PyBytes>> {
-    let mut out = Vec::new();
-    for p in parts {
-        out.extend_from_slice(&p);
-    }
-    Ok(PyBytes::new_bound(py, &out).unbind())
-}
-
 mod handshake;
+mod auth_exchange;
 #[cfg(all(
     feature = "gcm-asm",
     target_arch = "x86_64",
@@ -219,6 +145,7 @@ mod handshake_asm;
 
 #[pymodule]
 fn ext(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    network::register(m)?;
     m.add_function(wrap_pyfunction!(tl_schema::load_schema, m)?)?;
     m.add_function(wrap_pyfunction!(tl_schema::load_schema_tl, m)?)?;
     m.add_function(wrap_pyfunction!(botjson::_botapi_decode_json, m)?)?;
@@ -232,20 +159,11 @@ fn ext(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(tl_decode::loads, m)?)?;
     m.add_function(wrap_pyfunction!(aes_ige_enc, m)?)?;
     m.add_function(wrap_pyfunction!(mtproto_seal, m)?)?;
-    m.add_function(wrap_pyfunction!(mtproto_seal_rpc, m)?)?;
     m.add_function(wrap_pyfunction!(mtproto_open, m)?)?;
-    m.add_function(wrap_pyfunction!(mtproto_open_frames, m)?)?;
     m.add_function(wrap_pyfunction!(aes_ige_fast_path, m)?)?;
     m.add_function(wrap_pyfunction!(aes_ige_dec, m)?)?;
-    m.add_function(wrap_pyfunction!(aes_ige_enc_prefixed, m)?)?;
-    m.add_function(wrap_pyfunction!(aes_ige_dec_from, m)?)?;
-    m.add_function(wrap_pyfunction!(aes_ige_enc_raw, m)?)?;
-    m.add_function(wrap_pyfunction!(aes_ige_dec_raw, m)?)?;
     vault_gcm::register(m)?;
-    m.add_function(wrap_pyfunction!(html_lexer::html_lex, m)?)?;
     m.add_function(wrap_pyfunction!(html_entities::html_parse_entities, m)?)?;
     m.add_function(wrap_pyfunction!(utf16::utf16_fix_entities, m)?)?;
-    m.add_function(wrap_pyfunction!(cut, m)?)?;
-    m.add_function(wrap_pyfunction!(pack, m)?)?;
     Ok(())
 }

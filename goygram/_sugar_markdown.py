@@ -5,7 +5,17 @@ import re as _re
 from typing import Any
 
 from ._sugar_formatting import finish_entities
-from ._sugar_html import markup_id, is_safe_href
+from ._sugar_html import is_safe_href
+
+
+def _positive_user_id(raw: str) -> int | None:
+    try:
+        value = int(raw)
+    except ValueError:
+        return None
+    if 0 < value < 1 << 63:
+        return value
+    return None
 
 
 _MD2 = {
@@ -139,7 +149,7 @@ def md_to_entities(src: str) -> tuple[str, list[dict[str, Any]]]:
                 if end is not None:
                     out.append(label)
                     if url.startswith("tg://user?id="):
-                        user_id = markup_id(url.removeprefix("tg://user?id="), positive=True)
+                        user_id = _positive_user_id(url.removeprefix("tg://user?id="))
                         if user_id is not None and label:
                             ents.append(
                                 {

@@ -34,13 +34,6 @@ def expected(path, api, mt, layer):
     return ext.load_schema(json.dumps(schema,separators=(",", ":")))
 
 
-def fake_old_module():
-    class OldExtension:
-        def load_schema(self, payload):
-            return ext.load_schema(payload)
-    return OldExtension()
-
-
 def typed_objects():
     simple=ext.serialize_constructor("obj.simple",{"value":-17})
     flags=ext.serialize_constructor("obj.flags",{"zipped":"value","active":True,"numbers":[1,-2,3]})
@@ -68,21 +61,6 @@ def run():
             _load_schema(ext,API,MTP,237)
             assert ext.schema_info()==info and typed_objects()==wires
             assert ext.serialize_constructor("obj.simple",{"value":-17})[:4]==bytes.fromhex("01000010")
-            _load_schema(fake_old_module(),API,MTP,237)
-            assert ext.schema_info()==info and typed_objects()==wires
-        unicode_info=expected(path,UNICODE,None,239)
-        unicode_wire=ext.serialize_method("rpc.unicode",{"v":77})
-        _load_schema(ext,API,MTP,237)
-        try:
-            ext.load_schema_tl(UNICODE,239)
-        except ValueError:
-            assert ext.schema_info()==info
-        else:
-            raise AssertionError("Unicode case should delegate to Python grammar")
-        with patch("tempfile.NamedTemporaryFile",side_effect=AssertionError("fallback tried temp I/O")):
-            _load_schema(ext,UNICODE,None,239)
-            assert ext.schema_info()==unicode_info
-            assert ext.serialize_method("rpc.unicode",{"v":77})==unicode_wire
         for root in map(Path,sys.argv[1:]):
             api=(root/"builtin_api.tl").read_text(encoding="utf-8")
             mt=(root/"builtin_mtproto.tl").read_text(encoding="utf-8")
@@ -93,7 +71,7 @@ def run():
                 assert ext.load_schema_tl(api,layer,mt)==info
                 assert fixture_wires()==wires
             print(layer,info)
-    print("Actual extension schema loading, TL/JSON wire parity, public parser, fallback, and atomic rejection passed")
+    print("Actual extension schema loading and TL/JSON wire parity passed")
 
 
 if __name__ == "__main__":

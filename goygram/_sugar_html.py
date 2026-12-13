@@ -1,14 +1,10 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
-from functools import cache
 from html import unescape as _unescape
-from html.entities import html5 as _HTML5_ENTITIES
-from itertools import chain
 import re as _re
 from typing import Any, cast
 
-from ._sugar_formatting import u16_length, fix_utf16_entities
+from ._sugar_formatting import u16_length
 
 
 class _HtmlMarkup(str):
@@ -262,9 +258,6 @@ def _link(label: str, url: object) -> str:
 _TAG_RE = _re.compile(r"""</?([A-Za-z][\w-]*)(?=[\s/>])((?:[^<>"']++|"[^"]*"|'[^']*')*+)>""")
 
 
-_ATTR_RE = _re.compile(r"""([^\s=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|(\S+)))?""")
-
-
 _VOID = frozenset(("br", "input", "img"))
 
 
@@ -343,184 +336,3 @@ def split_html_text(text: str, limit: int = 4096) -> list[str]:
     if current:
         parts.append("".join(current) + "".join(f"</{name}>" for name, _ in reversed(stack)))
     return parts or [""]
-
-
-_ENT_MAP = {
-    "b": "messageEntityBold",
-    "strong": "messageEntityBold",
-    "i": "messageEntityItalic",
-    "em": "messageEntityItalic",
-    "u": "messageEntityUnderline",
-    "ins": "messageEntityUnderline",
-    "s": "messageEntityStrike",
-    "del": "messageEntityStrike",
-    "strike": "messageEntityStrike",
-    "code": "messageEntityCode",
-    "pre": "messageEntityPre",
-    "spoiler": "messageEntitySpoiler",
-    "tg-spoiler": "messageEntitySpoiler",
-    "blockquote": "messageEntityBlockquote",
-    "quote": "messageEntityBlockquote",
-}
-
-
-_ATTR_ENTITY = _re.compile(r"&(?:#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]+);")
-
-
-def _unescape_attr_match(match: _re.Match[str]) -> str:
-    reference = match.group()
-    value = _HTML5_ENTITIES.get(reference[1:])
-    return value if value is not None else _unescape(reference)
-
-
-def _named_attr(raw: str, name: str, default: str = "") -> str:
-    if not raw:
-        return default
-    value = default
-    for match in _ATTR_RE.finditer(raw):
-        if match.group(1).lower() == name:
-            value = match.group(2) or match.group(3) or match.group(4) or ""
-    return _ATTR_ENTITY.sub(_unescape_attr_match, value) if "&" in value else value
-
-
-def markup_id(raw: str, *, positive: bool = False) -> int | None:
-    try:
-        value = int(raw)
-    except ValueError:
-        return None
-    if value and -(1 << 63) <= value < 1 << 63 and (not positive or value > 0):
-        return value
-    return None
-
-
-_HtmlToken = tuple[str, str, str, bool, bool]
-
-
-_HtmlLexer = Callable[[str], tuple[list[_HtmlToken], str] | None]
-
-
-@cache
-def native_html_lexer() -> _HtmlLexer | None:
-    try:
-        from goygram.ext import html_lex
-    except ImportError:
-        return None
-    return html_lex
-
-
-def _python_html_tokens(text: str) -> Iterable[_HtmlToken]:
-    last = 0
-    for match in _TAG_RE.finditer(text):
-        start, end = match.span()
-        yield (text[last:start], match.group(1).lower(), match.group(2), text[start + 1] == "/", text[end - 2] == "/")
-        last = end
-    yield text[last:], "", "", False, False
-
-
-def _html_tokens(text: str) -> Iterable[_HtmlToken]:
-    lexer = native_html_lexer() if len(text) <= 65_536 else None
-    if lexer is not None:
-        try:
-            result = lexer(text)
-        except UnicodeEncodeError:
-            result = None
-        if result is not None:
-            tokens, tail = result
-            return chain(tokens, ((tail, "", "", False, False),))
-    return _python_html_tokens(text)
-
-
-@cache
-def native_html_parser() -> Callable[[str, dict[str, str]], tuple[str, list[dict[str, Any]]] | None] | None:
-    try:
-        from goygram.ext import html_parse_entities
-    except ImportError:
-        return None
-    return html_parse_entities
-
-
-def python_html_to_entities(html_src: str) -> tuple[str, list[dict[str, Any]]]:
-    out: list[str] = []
-    ents: list[dict[str, Any]] = []
-    stack: list[tuple[str, int, dict[str, Any]]] = []
-    pos = 0
-    content_end = 0
-    pre: dict[str, Any] | None = None
-
-    def close_last() -> None:
-        nonlocal pre
-        _, off, ent = stack.pop()
-        if ent is pre:
-            pre = None
-        if ent and content_end > off:
-            ent["offset"] = off
-            ent["length"] = content_end - off
-            ents.append(ent)
-
-    for raw_text, tag, raw_attrs, closing, self_closing in _html_tokens(html_src):
-        chunk = _unescape(raw_text)
-        if chunk:
-            out.append(chunk)
-            visible = len(chunk.rstrip())
-            if visible:
-                content_end = pos + visible
-            pos += len(chunk)
-        if not tag:
-            break
-        if closing:
-            if stack and stack[-1][0] == tag:
-                close_last()
-                continue
-            for index in range(len(stack) - 2, -1, -1):
-                if stack[index][0] == tag:
-                    while len(stack) > index:
-                        close_last()
-                    break
-            continue
-        if tag == "br":
-            out.append("\n")
-            pos += 1
-            continue
-        if self_closing:
-            continue
-        if pre is not None:
-            if tag == "code":
-                language = _named_attr(raw_attrs, "class")
-                if language.startswith("language-"):
-                    pre["language"] = language[9:]
-            continue
-        ent: dict[str, Any] = {}
-        if tag == "a":
-            href = _named_attr(raw_attrs, "href")
-            if href.startswith("tg://user?id="):
-                value = markup_id(href.removeprefix("tg://user?id="), positive=True)
-                if value is not None:
-                    ent = {"_": "inputMessageEntityMentionName", "user_id": value}
-            elif href.startswith("tg://emoji?id="):
-                value = markup_id(href.removeprefix("tg://emoji?id="))
-                if value is not None:
-                    ent = {"_": "messageEntityCustomEmoji", "document_id": value}
-            elif is_safe_href(href):
-                ent = {"_": "messageEntityTextUrl", "url": href}
-        elif tag == "tg-emoji":
-            value = markup_id(_named_attr(raw_attrs, "emoji-id"))
-            if value is not None:
-                ent = {"_": "messageEntityCustomEmoji", "document_id": value}
-        elif tag == "span" and "tg-spoiler" in _named_attr(raw_attrs, "class").split():
-            ent = {"_": "messageEntitySpoiler"}
-        elif tag in _ENT_MAP:
-            ent = {"_": _ENT_MAP[tag]}
-            if tag == "pre":
-                language = _named_attr(raw_attrs, "class")
-                ent["language"] = language[9:] if language.startswith("language-") else ""
-                pre = ent
-            elif tag == "blockquote" and _named_attr(raw_attrs, "expandable", "false").lower() != "false":
-                ent["collapsed"] = True
-        else:
-            continue
-        stack.append((tag, pos, ent))
-    while stack:
-        close_last()
-    plain = "".join(out)
-    fix_utf16_entities(plain, ents)
-    return plain, ents

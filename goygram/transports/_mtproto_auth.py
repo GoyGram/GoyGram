@@ -1,22 +1,20 @@
 from __future__ import annotations
 
 import secrets
-from collections.abc import Awaitable, Callable, Mapping
-from hashlib import sha1
-from time import monotonic_ns
-from typing import Protocol
-
-from goygram.protocol.tl_core import MTCodec, Reader, kdf, rsa_pad_encrypt
-
-
-class AuthCrypto(Protocol):
-    def mtproto_factor_pq(self, pq: int) -> tuple[int, int]: ...
-    def mtproto_dh_exchange(self, modulus: bytes, peer: bytes, generator: int) -> tuple[bytes, bytes]: ...
-    def aes_ige_enc(self, data: bytes, key: bytes, iv: bytes) -> bytes: ...
-    def aes_ige_dec(self, data: bytes, key: bytes, iv: bytes) -> bytes: ...
 
 
 TELEGRAM_RSA_KEYS: dict[int, int] = {
+    -3414540481677951611: int(
+        "e8bb3305c0b52c6cf2afdf7637313489e63e05268e5badb601af417786472e5f"
+        "93b85438968e20e6729a301c0afc121bf7151f834436f7fda680847a66bf64ac"
+        "cec78ee21c0b316f0edafe2f41908da7bd1f4a5107638eeb67040ace472a14f9"
+        "0d9f7c2b7def99688ba3073adb5750bb02964902a359fe745d8170e36876d4fd"
+        "8a5d41b2a76cbff9a13267eb9580b2d06d10357448d20d9da2191cb5d8c93982"
+        "961cdfdeda629e37f1fb09a0722027696032fe61ed663db7a37f6f263d370f69"
+        "db53a0dc0a1748bdaaff6209d5645485e6e001d1953255757e4b8e42813347b1"
+        "1da6ab500fd0ace7e6dfa3736199ccaf9397ed0745a427dcfa6cd67bcb1acff3",
+        16,
+    ),
     847625836280919973: int(
         "22081946531037833540524260580660774032207476521197121128740358761486364763467087828766873972338019078976854986531076484772771735399701424566177039926855356719497736439289455286277202113900509554266057302466528985253648318314129246825219640197356165626774276930672688973278712614800066037531599375044750753580126415613086372604312320014358994394131667022861767539879232149461579922316489532682165746762569651763794500923643656753278887871955676253526661694459370047843286685859688756429293184148202379356802488805862746046071921830921840273062124571073336369210703400985851431491295910187179045081526826572515473914151"
     ),
@@ -113,124 +111,3 @@ def _check_dh_g(dh_prime: int, g: int) -> None:
 def validate_dh_group(modulus: int, generator: int) -> None:
     _check_dh_g(modulus, generator)
     _check_dh_prime(modulus)
-
-
-def _new_nonce_hash(new_nonce: bytes, auth_key: bytes, number: int) -> bytes:
-    return sha1(new_nonce + bytes([number]) + sha1(auth_key).digest()[:8]).digest()[4:20]
-
-
-def _xor(a: bytes, b: bytes) -> bytes:
-    return bytes(i ^ j for i, j in zip(a, b))
-
-
-def _read_unencrypted_body(packet: bytes) -> bytes:
-    reader = Reader(packet)
-    reader.take(16)
-    return reader.take(reader.i32())
-
-
-async def exchange_auth_key(
-    invoke: Callable[[bytes], Awaitable[bytes]],
-    crypto: AuthCrypto,
-    rsa_keys: Mapping[int, int],
-    *,
-    on_server_time: Callable[[int], None] | None = None,
-) -> tuple[bytes, bytes]:
-    nonce = secrets.token_bytes(16)
-    codec = MTCodec()
-    res_pq = Reader(_read_unencrypted_body(await invoke(codec.req_pq_multi(nonce))))
-    constructor = res_pq.u32()
-    if constructor != 0x05162463:
-        raise RuntimeError(f"unexpected resPQ cid={constructor:x}")
-    if res_pq.take(16) != nonce:
-        raise RuntimeError("nonce mismatch")
-    server_nonce = res_pq.take(16)
-    pq = res_pq.tl_bytes()
-    if not 1 <= len(pq) <= 8:
-        raise RuntimeError("invalid resPQ size")
-    if res_pq.u32() != 0x1CB5C415:
-        raise RuntimeError("invalid resPQ fingerprints vector")
-    count = res_pq.i32()
-    if not 0 <= count <= (len(res_pq.b) - res_pq.p) // 8:
-        raise RuntimeError("invalid resPQ fingerprint count")
-    fingerprints = [res_pq.i64() for _ in range(count)]
-    fingerprint = next((value for value in fingerprints if value in rsa_keys), None)
-    if fingerprint is None:
-        raise RuntimeError(f"no known Telegram RSA key fingerprint in resPQ: {fingerprints!r}")
-
-    p, q = crypto.mtproto_factor_pq(int.from_bytes(pq, "big"))
-    p_bytes, q_bytes = p.to_bytes(4, "big"), q.to_bytes(4, "big")
-    new_nonce = secrets.token_bytes(32)
-    inner = codec.p_q_inner_data(
-        pq=pq, p=p_bytes, q=q_bytes, nonce=nonce, server_nonce=server_nonce, new_nonce=new_nonce
-    )
-    request = codec.req_dh_params(
-        nonce=nonce,
-        server_nonce=server_nonce,
-        p=p_bytes,
-        q=q_bytes,
-        fp=fingerprint,
-        encrypted_data=rsa_pad_encrypt(inner, rsa_keys[fingerprint], 65537),
-    )
-    dh_packet = await invoke(request)
-    received_at = monotonic_ns()
-    dh = Reader(_read_unencrypted_body(dh_packet))
-    constructor = dh.u32()
-    if constructor != 0xD0E8075C:
-        raise RuntimeError(f"unexpected dh params cid={constructor:x}")
-    if dh.take(16) != nonce or dh.take(16) != server_nonce:
-        raise RuntimeError("dh params nonce mismatch")
-    temp_key, temp_iv = kdf(new_nonce, server_nonce)
-    decrypted = crypto.aes_ige_dec(dh.tl_bytes(), temp_key, temp_iv)
-    answer = decrypted[20:]
-    response = Reader(answer)
-    constructor = response.u32()
-    if constructor != 0xB5890DBA:
-        raise RuntimeError(f"unexpected server_DH_inner_data cid={constructor:#010x}")
-    if response.take(16) != nonce or response.take(16) != server_nonce:
-        raise RuntimeError("server_DH_inner_data nonce mismatch")
-    generator = response.i32()
-    modulus = int.from_bytes(response.tl_bytes(), "big")
-    peer = int.from_bytes(response.tl_bytes(), "big")
-    server_time = response.i32()
-    if len(answer) - response.p > 15:
-        raise RuntimeError("invalid server DH padding length")
-    if sha1(answer[: response.p]).digest() != decrypted[:20]:
-        raise RuntimeError("server_DH_inner_data hash mismatch")
-    _check_dh_prime(modulus)
-    _check_dh_g(modulus, generator)
-    if peer >= modulus:
-        raise RuntimeError("g_a is not within (1, dh_prime - 1)")
-    modulus_bytes, peer_bytes = modulus.to_bytes(256, "big"), peer.to_bytes(256, "big")
-
-    retry_id = 0
-    for _ in range(2):
-        public, key = crypto.mtproto_dh_exchange(modulus_bytes, peer_bytes, generator)
-        inner = codec.client_dh_inner(nonce=nonce, server_nonce=server_nonce, retry_id=retry_id, g_b=public)
-        payload = sha1(inner).digest() + inner
-        padding_size = -len(payload) % 16
-        if padding_size:
-            payload += secrets.token_bytes(padding_size)
-        request = codec.set_client_dh_params(
-            nonce=nonce,
-            server_nonce=server_nonce,
-            encrypted_data=crypto.aes_ige_enc(payload, temp_key, temp_iv),
-        )
-        confirmation = Reader(_read_unencrypted_body(await invoke(request)))
-        constructor = confirmation.u32()
-        number = {0x3BCBF734: 1, 0x46DC1FB9: 2, 0xA69DAE02: 3}.get(constructor)
-        if number is None:
-            raise RuntimeError(f"dh_gen not ok: {constructor:x}")
-        if confirmation.take(16) != nonce or confirmation.take(16) != server_nonce:
-            raise RuntimeError("dh_gen nonce mismatch")
-        if confirmation.take(16) != _new_nonce_hash(new_nonce, key, number):
-            raise RuntimeError(f"dh_gen new_nonce_hash{number} mismatch")
-        if number == 3:
-            raise RuntimeError("dh_gen_fail: server rejected the DH exchange")
-        if number == 1:
-            if on_server_time is not None and server_time > 0:
-                elapsed = (monotonic_ns() - received_at) * (1 << 32) // 1_000_000_000
-                on_server_time((server_time << 32) + elapsed)
-            return key, _xor(new_nonce[:8], server_nonce[:8])
-        retry_id = int.from_bytes(sha1(key).digest()[:8], "little", signed=True)
-    raise RuntimeError("dh_gen retry limit reached")

@@ -1,6 +1,5 @@
 import asyncio
 import io
-import struct
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
@@ -34,41 +33,44 @@ class TransportRegressions(unittest.IsolatedAsyncioTestCase):
 
     async def test_container_write_error_has_no_leftover_futures(self):
         self.net._init_done = True
-        self.net.wr = Mock(write=Mock(side_effect=OSError("mock write")))
-        with patch("goygram.transports.mtproto.rx", Mock()), patch.object(self.net, "_build_body", return_value=b"body"), patch.object(self.net, "_pack_encrypted", return_value=b"packet"):
-            with self.assertRaises(OSError):
-                await self.net.send_container([("help.getConfig", {})])
+        self.net.wr = Mock(
+            link=Mock(container=Mock(return_value="frame")),
+            enqueue=AsyncMock(side_effect=OSError("mock write")),
+        )
+        with self.assertRaises(OSError):
+            await self.net.send_container([("help.getConfig", {})])
         self.assertFalse(self.net.pending)
         self.assertFalse(self.net._pending_containers)
         self.assertEqual(self.net.seq, 0)
 
-    async def test_container_parent_is_registered_before_drain_and_seq_is_even(self):
-        async def drain():
+    async def test_container_parent_is_registered_before_enqueue(self):
+        async def enqueue(frame, ids):
+            self.assertEqual(frame, "frame")
             self.assertEqual(len(self.net._pending_containers), 1)
             parent = next(iter(self.net._pending_containers))
             self.assertTrue(all(k in self.net.pending for k in self.net.pending[parent]["msg_ids"]))
 
         self.net._init_done = True
-        self.net.wr = Mock(drain=AsyncMock(side_effect=drain))
-        with patch("goygram.transports.mtproto.rx", Mock()), patch.object(self.net, "_build_body", return_value=b"body"), patch.object(self.net, "_pack_encrypted", return_value=b"packet") as pack:
-            await self.net.send_container([("help.getConfig", {})])
-        self.assertEqual(pack.call_args.args[2], 2)
+        link = Mock(container=Mock(return_value="frame"))
+        self.net.wr = Mock(link=link, enqueue=AsyncMock(side_effect=enqueue))
+        await self.net.send_container([("help.getConfig", {})])
+        self.assertEqual(link.container.call_args.args[5], 0)
         self.assertEqual(self.net.seq, 1)
 
-    async def test_raw_send_uses_native_rpc_seal_without_disabling_future_initialization(self):
-        writer = Mock(drain=AsyncMock())
-        native = Mock(mtproto_seal_rpc=Mock(return_value=b"fused"))
-        self.net.wr = writer
-        with patch("goygram.transports.mtproto.rx", native), patch.object(self.net, "_build_body", return_value=b"body") as build, patch.object(self.net, "_wrap_init_query", return_value=b"wrapped") as wrap, patch.object(self.net, "_pack_encrypted", return_value=b"normal") as pack:
+    async def test_raw_send_uses_native_submit_without_disabling_future_initialization(self):
+        stream = Mock(
+            lock=Mock(locked=Mock(return_value=False)),
+            try_submit_rpc=Mock(return_value=None),
+        )
+        self.net.wr = stream
+        with patch.object(self.net, "_wrap_init_query", return_value=b"init") as wrap:
             await self.net.send({"act": "updates.getState"})
-            writer.write.assert_called_once_with(b"fused")
-            build.assert_not_called()
+            self.assertEqual(stream.try_submit_rpc.call_args.args[8], b"")
             self.assertFalse(self.net._init_done)
             self.assertEqual(self.net.seq, 1)
             await self.net.send({"act": "updates.getState", "api_id": 16})
-            native.mtproto_seal_rpc.assert_called_once()
-            wrap.assert_called_once_with(16, b"body")
-            self.assertEqual(pack.call_args.args[-1], b"wrapped")
+            wrap.assert_called_once_with(16, b"")
+            self.assertEqual(stream.try_submit_rpc.call_args.args[8], b"init")
             self.assertTrue(self.net._init_done)
             self.assertEqual(self.net.seq, 2)
 

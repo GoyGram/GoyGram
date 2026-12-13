@@ -105,9 +105,6 @@ fn parse_part(
         if result.is_empty() {
             continue;
         }
-        if !field_text.is_ascii() {
-            return Err("non-ASCII TL declaration fields require Python parser");
-        }
         let cid =
             u32::from_str_radix(&rest[..cid_len], 16).map_err(|_| "constructor id exceeds u32")?;
         let mut fields = Vec::new();

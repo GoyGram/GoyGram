@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import secrets
 import struct
 import time
@@ -11,7 +12,7 @@ from contextlib import suppress
 from hashlib import sha1
 from pathlib import Path
 from collections.abc import Coroutine, Sequence
-from typing import Any, Literal, Protocol, TYPE_CHECKING, TypedDict, cast
+from typing import Any, Literal, TYPE_CHECKING, TypedDict, cast
 from weakref import WeakSet
 from goygram.errors import (
     ChannelNotFoundError,
@@ -21,23 +22,23 @@ from goygram.errors import (
     GoyGramError,
     RPCError,
 )
+from goygram import ext as rx
 from goygram.api.types import mtname
 from goygram.core.bus import Bus
 from goygram.protocol.srp import compute_password_check
-from goygram.protocol.tl_core import IntermediateTransport, MTMessage, MsgIdGen, Reader, build_msg_container
-from goygram.transports._mtproto_auth import TELEGRAM_RSA_KEYS as TELEGRAM_RSA_KEYS, AuthCrypto, exchange_auth_key
+from goygram.protocol.tl_core import MsgIdGen, Reader
+from goygram.transports._mtproto_auth import TELEGRAM_RSA_KEYS as TELEGRAM_RSA_KEYS
 from goygram.transports import (
     _mtproto_cursor,
     _mtproto_entities,
     _mtproto_envelopes,
     _mtproto_files,
-    _mtproto_framing,
     _mtproto_proxy,
     _mtproto_routing,
-    _mtproto_tl_fallback,
     _mtproto_updates,
 )
 from goygram.transports._mtproto_proxy import ProxyCfg as ProxyCfg
+from goygram.transports._mtproto_engine import NativeStream
 from goygram.transports._mtproto_routing import (
     inline_dc as _inline_dc,
     parse_migrate as _parse_migrate,
@@ -48,57 +49,13 @@ from goygram.transports.upload import read_upload_part, validate_upload_part_siz
 log = logging.getLogger("goygram.mtproto")
 _RPC_TIMEOUT = 30.0
 _TCP_CONNECT_TIMEOUT = 10.0
-_PROXY_NEGOTIATION_TIMEOUT = 10.0
-_SOCKET_CLOSE_TIMEOUT = 1.0
 _SERVER_MESSAGE_WINDOW = 4096
-_MAX_FRAME_PAYLOAD = 1 << 24
+_EMPTY_FIELDS: dict[str, Any] = {}
 
 
 def _expire_rpc(future: asyncio.Future[dict[str, Any]]) -> None:
     if not future.done():
         future.set_exception(TimeoutError())
-
-
-def _frame_payload_length(data: bytes | bytearray | memoryview, offset: int = 0) -> int:
-    return _mtproto_framing.frame_payload_length(data, _MAX_FRAME_PAYLOAD, offset)
-
-
-try:
-    from goygram import ext as rx
-except Exception:
-    rx = None
-
-
-class _Rx(AuthCrypto, Protocol):
-    def serialize_method(self, method: str, args: dict[str, Any]) -> bytes: ...
-    def serialize_constructor(self, name: str, args: dict[str, Any]) -> bytes: ...
-    def deserialize_constructor(self, data: bytes) -> dict[str, Any] | list[object]: ...
-    def mtproto_seal(
-        self,
-        auth: bytes,
-        auth_key_id: bytes,
-        salt: bytes,
-        session_id: bytes,
-        msg_id: int,
-        seq: int,
-        body: bytes,
-        padding: bytes,
-    ) -> bytes: ...
-    def mtproto_seal_rpc(
-        self,
-        auth: bytes,
-        auth_key_id: bytes,
-        salt: bytes,
-        session_id: bytes,
-        msg_id: int,
-        seq: int,
-        method: str,
-        args: dict[str, Any],
-        random_padding: bytes,
-    ) -> bytes: ...
-    def mtproto_open_frames(
-        self, data: bytes, auth: bytes, auth_key_id: bytes, session_id: bytes
-    ) -> tuple[int, list[tuple[int, int, int | None, bool, bytes]], int]: ...
 
 
 class _PendingContainer(TypedDict):
@@ -118,12 +75,6 @@ else:
     _PendingRequest = object
     _PendingEntry = object
     _Cursor = object
-
-
-def _require_rx() -> _Rx:
-    if rx is None:
-        raise RuntimeError("rx (goygram.ext) is not available")
-    return cast(_Rx, rx)
 
 
 class MTNet:
@@ -158,9 +109,8 @@ class MTNet:
         self.system_lang_code = system_lang_code
         self.lang_pack = lang_pack
         self.lang_code = lang_code
-        self.rd: asyncio.StreamReader | None = None
-        self.wr: asyncio.StreamWriter | None = None
-        self.buf = bytearray()
+        self.wr: NativeStream | None = None
+        self._rpc_slots = asyncio.Semaphore(256)
         self.stop_ev = asyncio.Event()
         self.seq = 0
         self.pending: dict[int, _PendingEntry] = {}
@@ -169,15 +119,14 @@ class MTNet:
         self._clock_retried: WeakSet[asyncio.Future[dict[str, Any]]] = WeakSet()
         self._key_id_source: bytes | None = None
         self._key_id_value = b""
-        self.transport = IntermediateTransport()
         self.msg_ids = MsgIdGen()
-        self.wrote_tag = False
         self.auth_key: bytes | None = None
         self.server_salt: bytes = b"\x00" * 8
         self.session_id = secrets.token_bytes(8)
         self._seen_server_msg_ids: set[int] = set()
         self._server_msg_order: deque[int] = deque()
         self._pending_acks: set[int] = set()
+        self._ack_timer: asyncio.TimerHandle | None = None
         self._rx_events: list[dict[str, Any]] | None = None
         self.entities: dict[tuple[str, int], dict[str, Any]] = {}
         self.entity_usernames: dict[str, dict[str, Any]] = {}
@@ -285,111 +234,23 @@ class MTNet:
                 return obj[key]
         return None
 
-    def pack(self, raw: bytes) -> bytes:
-        return self.transport.pack(raw)
-
     def proxy_cfg(self) -> ProxyCfg | None:
         return _mtproto_proxy.read_proxy_config(self.proxy_url)
 
-    async def open_via_proxy(self, px: ProxyCfg) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
-        async with asyncio.timeout(_TCP_CONNECT_TIMEOUT):
-            rd, wr = await asyncio.open_connection(px.host, px.port)
-        try:
-            async with asyncio.timeout(_PROXY_NEGOTIATION_TIMEOUT):
-                if px.scheme in {"socks5", "socks5h"}:
-                    await self.socks5_handshake(rd, wr, px, self.host, self.port)
-                elif px.scheme == "http":
-                    await self.http_connect_handshake(rd, wr, px, self.host, self.port)
-                else:
-                    raise ConnectionError("unsupported MTProto proxy scheme")
-        except BaseException:
-            await _mtproto_proxy.close_failed_socket(wr, _SOCKET_CLOSE_TIMEOUT)
-            raise
-        return rd, wr
-
-    async def _read_http_headers(self, rd: asyncio.StreamReader, limit: int = 65536) -> bytes:
-        return await _mtproto_proxy.read_http_headers(rd, limit)
-
-    async def http_connect_handshake(
-        self,
-        rd: asyncio.StreamReader,
-        wr: asyncio.StreamWriter,
-        px: ProxyCfg,
-        dst_host: str,
-        dst_port: int,
-    ) -> None:
-        await _mtproto_proxy.http_connect_handshake(rd, wr, px, dst_host, dst_port, self._read_http_headers)
-
-    async def socks5_handshake(
-        self,
-        rd: asyncio.StreamReader,
-        wr: asyncio.StreamWriter,
-        px: ProxyCfg,
-        dst_host: str,
-        dst_port: int,
-    ) -> None:
-        await _mtproto_proxy.socks5_handshake(rd, wr, px, dst_host, dst_port)
-
     async def boot(self) -> None:
-        if self.rd and self.wr and not self.wr.is_closing():
+        if self.wr is not None and not self.wr.closed:
             return
         px = self.proxy_cfg()
-        if px is None:
-            async with asyncio.timeout(_TCP_CONNECT_TIMEOUT):
-                rd, wr = await asyncio.open_connection(self.host, self.port)
-        else:
-            rd, wr = await self.open_via_proxy(px)
-        try:
-            async with asyncio.timeout(_TCP_CONNECT_TIMEOUT):
-                wr.write(b"\xee\xee\xee\xee")
-                await wr.drain()
-        except BaseException:
-            await _mtproto_proxy.close_failed_socket(wr, _SOCKET_CLOSE_TIMEOUT)
-            raise
-        self.rd, self.wr = rd, wr
-        self.wrote_tag = True
-
-    def cut(self, limit: int | None = None) -> list[bytes]:
-        return _mtproto_framing.cut_frames(self.buf, limit, _MAX_FRAME_PAYLOAD)
+        stream = NativeStream(rx._MTConnection, self.host, self.port, px, self._preferred_dc)
+        async with asyncio.timeout(_TCP_CONNECT_TIMEOUT + 0.5):
+            await stream.start()
+        self.wr = stream
 
     def _authorization_key_id(self, key: bytes) -> bytes:
         if key is not self._key_id_source:
             self._key_id_value = sha1(key).digest()[-8:]
             self._key_id_source = key
         return self._key_id_value
-
-    def _log_socket_close(self) -> None:
-        if self.buf:
-            log.debug(f"[RX] Socket closed. Left in buffer: {len(self.buf)} bytes")
-            if len(self.buf) >= 4:
-                err = int.from_bytes(self.buf[:4], "little", signed=True)
-                log.debug(f"[RX] Possible Telegram int32 error: {err}")
-
-    async def read_packet(self) -> bytes:
-        reader = self.rd
-        if reader is None:
-            raise ConnectionError("mt socket is not open")
-        while True:
-            if self.buf:
-                for packet in self.cut(1):
-                    return packet
-            raw = await reader.read(65536)
-            if not raw:
-                self._log_socket_close()
-                raise ConnectionError("mt socket closed")
-            log.debug("[RX] <<< %s bytes", len(raw))
-            if not self.buf and len(raw) >= 4 and _frame_payload_length(raw) == len(raw) - 4:
-                return raw[4:]
-            self.buf.extend(raw)
-
-    async def invoke_unencrypted(self, body: bytes) -> bytes:
-        await self.boot()
-        assert self.wr
-        packet = self.pack(MTMessage.unencrypted(self.msg_ids.next(), body))
-        log.debug("[TX] >>> %s bytes", len(packet))
-        self.wr.write(packet)
-        await self.wr.drain()
-        return await self.read_packet()
 
     async def ensure_auth_key(self) -> None:
         if self.auth_key is not None and self.auth_ready.is_set():
@@ -454,12 +315,22 @@ class MTNet:
             self.msg_ids.synchronize(server_time)
             self.msg_ids.new_session()
 
-        self.auth_key, self.server_salt = await exchange_auth_key(
-            self.invoke_unencrypted,
-            _require_rx(),
-            TELEGRAM_RSA_KEYS,
-            on_server_time=seed_message_clock,
-        )
+        stream = self.wr
+        if stream is None:
+            raise ConnectionClosedError("MTProto transport is not ready")
+        keys = {fp: key.to_bytes(256, "big") for fp, key in TELEGRAM_RSA_KEYS.items()}
+        ready = asyncio.Event()
+        exchange = stream.link.authorize(keys, stream.dc, stream.loop.call_soon_threadsafe, ready.set)
+        try:
+            async with asyncio.timeout(_RPC_TIMEOUT + 0.5):
+                await ready.wait()
+            self.auth_key, self.server_salt, stamp = exchange.finish()
+            stream.sync_route()
+            if stamp:
+                seed_message_clock(stamp)
+        except BaseException:
+            stream.close()
+            raise
         self._init_done = False
 
     def _emit_update(self, event: dict[str, Any]) -> None:
@@ -546,7 +417,7 @@ class MTNet:
         if result.get("_") == "updateShort" and isinstance(result.get("update"), dict):
             self._dispatch_update(result["update"])
             return
-        if str(result.get("_", "")).startswith("update"):
+        if str(result.get("_", "")).startswith("update") and not str(result.get("_", "")).startswith("updates."):
             self._dispatch_update(result)
 
     def _dispatch_recovered_messages(self, messages: list[dict[str, Any] | None], update_type: str) -> None:
@@ -691,9 +562,6 @@ class MTNet:
         except Exception as exc:
             log.debug("Could not schedule an entity-cache flush (%s)", type(exc).__name__)
 
-    def _parse_phone_code_hash(self, result: bytes) -> str | None:
-        return _mtproto_tl_fallback.parse_phone_code_hash(result)
-
     def _track_message(self, inner_id: int, seq: int, cid: int) -> bool:
         if seq & 1:
             self._pending_acks.add(inner_id)
@@ -710,7 +578,7 @@ class MTNet:
     def _finish_rpc(
         self,
         req_msg_id: int,
-        result: bytes,
+        result: Any,
         *,
         _depth: int = 0,
         _budget: _mtproto_envelopes.GzipBudget | None = None,
@@ -722,11 +590,16 @@ class MTNet:
         if fut.done():
             return
         try:
-            parsed = (
-                self._parse_rpc_result(result)
-                if _budget is None
-                else self._parse_rpc_result(result, _depth=_depth, _budget=_budget)
-            )
+            if isinstance(result, GoyGramError):
+                raise result
+            if isinstance(result, bytes):
+                parsed = (
+                    self._parse_rpc_result(result)
+                    if _budget is None
+                    else self._parse_rpc_result(result, _depth=_depth, _budget=_budget)
+                )
+            else:
+                parsed = {"ok": True, "result": result}
             dispatch_chat_id = entry[2] if len(entry) > 2 else None
             dispatch_message_text = entry[3] if len(entry) > 3 else None
             if dispatch_chat_id is not None or dispatch_message_text is not None:
@@ -830,70 +703,11 @@ class MTNet:
         return
 
     def _consume_constructor(self, cid: int, inner: bytes, inner_id: int | None) -> None:
-        try:
-            decoded = _require_rx().deserialize_constructor(inner)
-            if isinstance(decoded, dict):
-                decoded_type = str(decoded.get("_", ""))
-                if decoded_type == "pong":
-                    pong_msg_id = decoded.get("msg_id")
-                    entry = self.pending.pop(pong_msg_id, None) if isinstance(pong_msg_id, int) else None
-                    if isinstance(entry, tuple) and not entry[0].done():
-                        entry[0].set_result({"ok": True, "result": decoded})
-                    return
-                if decoded_type in {"updates", "updatesCombined", "updateShort", "updatesTooLong"}:
-                    self._dispatch_updates(decoded)
-                    return
-                if decoded_type.startswith("update"):
-                    self._dispatch_update(decoded)
-                    return
-        except Exception as exc:
-            log.debug("Generic MTProto constructor handling fell back (%s)", type(exc).__name__)
-        reader = Reader(inner)
-        reader.p = 4
-        if cid in {0x313BC7F8, 0x4D6DEEA5, 0x9015E101}:
-            try:
-                decoded = _require_rx().deserialize_constructor(inner)
-                if isinstance(decoded, dict):
-                    self._dispatch_update(decoded)
-            except Exception as exc:
-                log.debug("Could not dispatch a single MTProto update (%s)", type(exc).__name__)
-            return
-        if cid in {0x74AE4240, 0x725B04C3}:
-            try:
-                decoded = _require_rx().deserialize_constructor(inner)
-                if isinstance(decoded, dict) and (
-                    isinstance(decoded.get("updates"), list) or str(decoded.get("_", "")).startswith("update")
-                ):
-                    self._dispatch_updates(decoded)
-                    return
-            except Exception as exc:
-                log.debug("Could not dispatch an MTProto updates container (%s)", type(exc).__name__)
-            return
-        if cid in {0x1F2B0AFD, 0x62BA04D9}:
-            try:
-                decoded = _require_rx().deserialize_constructor(inner)
-                if isinstance(decoded, dict):
-                    self._dispatch_update(decoded)
-            except Exception as exc:
-                log.debug("Could not dispatch a short MTProto update (%s)", type(exc).__name__)
-            return
-        if cid == 0x78D4DEC1:
-            try:
-                decoded = _require_rx().deserialize_constructor(inner)
-                if isinstance(decoded, dict):
-                    self._dispatch_updates(decoded)
-            except Exception as exc:
-                log.debug("Could not dispatch a server updates notification (%s)", type(exc).__name__)
-            return
-        if cid in {0xF2EBDB4E, 0xE5BDF8DE, 0xC32D5B12, 0xC01E857F}:
-            try:
-                decoded = _require_rx().deserialize_constructor(inner)
-                if isinstance(decoded, dict):
-                    self._dispatch_update(decoded)
-            except Exception as exc:
-                log.debug("Could not dispatch an MTProto peer update (%s)", type(exc).__name__)
+        if cid == 0x62D6B459:
             return
         if cid in (0xEDAB447B, 0xA7EFF811):
+            reader = Reader(inner)
+            reader.p = 4
             try:
                 bad_msg_id = reader.i64()
                 reader.i32()
@@ -904,6 +718,8 @@ class MTNet:
             self._handle_bad_message(bad_msg_id, code, inner_id, salt)
             return
         if cid == 0x9EC20908:
+            reader = Reader(inner)
+            reader.p = 4
             try:
                 _first_msg_id = reader.i64()
                 _unique_id = reader.i64()
@@ -914,34 +730,27 @@ class MTNet:
             except Exception as exc:
                 log.debug("Could not read the new-session notification (%s)", type(exc).__name__)
             return
-        if cid in {0xD087663A, 0x985D3ABB}:
-            try:
-                decoded = _require_rx().deserialize_constructor(inner)
-                if isinstance(decoded, dict):
-                    self._dispatch_update(decoded)
-            except Exception as exc:
-                log.debug("Could not dispatch a server-side update (%s)", type(exc).__name__)
-            return
-        if cid == 0x62D6B459:
-            return
         try:
-            decoded = _require_rx().deserialize_constructor(inner)
-            if isinstance(decoded, dict) and str(decoded.get("_", "")).startswith("update"):
-                self._dispatch_update(decoded)
-                return
+            decoded = rx.deserialize_constructor(inner)
         except Exception as exc:
-            log.debug("Could not handle the fallback updates notification (%s)", type(exc).__name__)
+            log.debug("Unhandled constructor cid=0x%08x (%s)", cid, type(exc).__name__)
+            return
+        if not isinstance(decoded, dict):
+            return
+        decoded_type = str(decoded.get("_", ""))
+        if decoded_type == "pong":
+            pong_msg_id = decoded.get("msg_id")
+            entry = self.pending.pop(pong_msg_id, None) if isinstance(pong_msg_id, int) else None
+            if isinstance(entry, tuple) and not entry[0].done():
+                entry[0].set_result({"ok": True, "result": decoded})
+            return
+        if decoded_type in {"updates", "updatesCombined", "updateShort", "updatesTooLong"}:
+            self._dispatch_updates(decoded)
+            return
+        if decoded_type.startswith("update"):
+            self._dispatch_update(decoded)
+            return
         log.debug("Unhandled update cid=0x%08x", cid)
-        return
-
-    def _parse_auth_result(self, result: bytes) -> dict[str, Any] | None:
-        return _mtproto_tl_fallback.parse_auth_result(result, self.auth_key)
-
-    def _parse_account_password(self, result: bytes) -> dict[str, Any] | None:
-        return _mtproto_tl_fallback.parse_account_password(result)
-
-    def _parse_login_token(self, result: bytes) -> dict[str, Any] | None:
-        return _mtproto_tl_fallback.parse_login_token(result, self._parse_auth_result)
 
     def _parse_rpc_result(
         self,
@@ -972,48 +781,8 @@ class MTNet:
             from goygram.errors import rpc_error
 
             raise rpc_error(ec, em)
-        structured_ok = False
-        structured: dict[str, Any] | list[object] | None = None
         try:
-            deserializer = getattr(rx, "deserialize_constructor", None)
-            if deserializer is None:
-                raise RuntimeError("structured TL deserializer is unavailable")
-            structured = cast(dict[str, Any] | list[object], deserializer(result))
-            structured_ok = True
-            payload: dict[str, Any] | None = (
-                structured.get("result", structured) if isinstance(structured, dict) else None
-            )
-            if isinstance(payload, dict) and payload.get("_") in {
-                "auth.sentCode",
-                "auth.sentCodeSuccess",
-                "auth.sentCodePaymentRequired",
-            }:
-                phone_code_hash = payload.get("phone_code_hash")
-                if phone_code_hash:
-                    return {"ok": True, "phone_code_hash": str(phone_code_hash)}
-        except Exception as exc:
-            log.debug("Could not decode a sent-code response with native TL (%s)", type(exc).__name__)
-        if cid in (0x44747E9A, 0x2EA2C0D4):
-            auth = self._parse_auth_result(result)
-            if auth is not None:
-                return auth
-        if cid == 0x957B50FB:
-            pwd = self._parse_account_password(result)
-            if pwd is not None:
-                return pwd
-        if cid in (0xF8827EBF, 0xD7CEF980, 0x5E002502):
-            phone_code_hash = self._parse_phone_code_hash(result)
-            if phone_code_hash:
-                return {"ok": True, "phone_code_hash": phone_code_hash}
-        if cid in (0x629F1980, 0x068E9916, 0x390D5C5E):
-            login_token = self._parse_login_token(result)
-            if login_token is not None:
-                return login_token
-        try:
-            parsed = structured if structured_ok else _require_rx().deserialize_constructor(result)
-            if isinstance(parsed, dict) and parsed.get("_") == "rpc_result":
-                return {"ok": True, "result": parsed.get("result", parsed)}
-            return {"ok": True, "result": parsed}
+            parsed = rx.deserialize_constructor(result)
         except Exception as exc:
             log.warning("MTProto schema decode failed: %s", exc)
             return {
@@ -1022,6 +791,81 @@ class MTNet:
                 "error_message": str(exc),
                 "raw_result_hex": result[:4096].hex(),
             }
+        if isinstance(parsed, dict):
+            raw_payload = parsed.get("result", parsed) if parsed.get("_") == "rpc_result" else parsed
+            if isinstance(raw_payload, dict):
+                payload = cast(dict[str, Any], raw_payload)
+                kind = payload.get("_")
+                if kind in {"auth.sentCode", "auth.sentCodeSuccess", "auth.sentCodePaymentRequired"}:
+                    phone_code_hash = payload.get("phone_code_hash")
+                    if phone_code_hash:
+                        return {"ok": True, "phone_code_hash": str(phone_code_hash)}
+                elif kind == "auth.authorization":
+                    user = payload.get("user")
+                    if isinstance(user, dict):
+                        return {"ok": True, "auth_key": self.auth_key or b"", "user": cast(dict[str, Any], user)}
+                elif kind == "auth.authorizationSignUpRequired":
+                    return {"ok": True, "auth_key": self.auth_key or b""}
+                elif kind == "account.password":
+                    out: dict[str, Any] = {
+                        "ok": True,
+                        "has_recovery": bool(payload.get("has_recovery")),
+                        "has_secure_values": bool(payload.get("has_secure_values")),
+                        "has_password": bool(payload.get("has_password")),
+                    }
+                    if out["has_password"]:
+                        raw_algo = payload.get("current_algo")
+                        if not isinstance(raw_algo, dict):
+                            algo_name = type(raw_algo).__name__
+                            return {
+                                "ok": False,
+                                "error": f"UNSUPPORTED_PASSWORD_ALGO_{algo_name}",
+                                "error_message": f"UNSUPPORTED_PASSWORD_ALGO_{algo_name}",
+                            }
+                        algo = cast(dict[str, Any], raw_algo)
+                        if algo.get("_") != "passwordKdfAlgoSHA256SHA256PBKDF2HMACSHA512iter100000SHA256ModPow":
+                            algo_name = algo.get("_")
+                            return {
+                                "ok": False,
+                                "error": f"UNSUPPORTED_PASSWORD_ALGO_{algo_name}",
+                                "error_message": f"UNSUPPORTED_PASSWORD_ALGO_{algo_name}",
+                            }
+                        out["current_algo"] = algo
+                        out["srp_B"] = payload.get("srp_B")
+                        out["srp_id"] = payload.get("srp_id")
+                    if "hint" in payload:
+                        out["hint"] = payload["hint"]
+                    return out
+                elif kind == "auth.loginToken":
+                    return {
+                        "ok": True,
+                        "type": "loginToken",
+                        "expires": payload.get("expires"),
+                        "token": payload.get("token"),
+                    }
+                elif kind == "auth.loginTokenMigrateTo":
+                    return {
+                        "ok": True,
+                        "type": "loginTokenMigrateTo",
+                        "dc_id": payload.get("dc_id"),
+                        "token": payload.get("token"),
+                    }
+                elif kind == "auth.loginTokenSuccess":
+                    raw_auth = payload.get("authorization")
+                    if isinstance(raw_auth, dict):
+                        auth_dict = cast(dict[str, Any], raw_auth)
+                        auth_user = auth_dict.get("user")
+                        if isinstance(auth_user, dict):
+                            return {
+                                "ok": True,
+                                "type": "loginTokenSuccess",
+                                "auth_key": self.auth_key or b"",
+                                "user": cast(dict[str, Any], auth_user),
+                            }
+                    return {"ok": True, "type": "loginTokenSuccess", "auth_key": self.auth_key or b""}
+            if parsed.get("_") == "rpc_result":
+                return {"ok": True, "result": raw_payload}
+        return {"ok": True, "result": parsed}
 
     def _resolve_peer(self, obj: dict[str, Any]) -> bytes:
         return _mtproto_routing.resolve_cached_peer(
@@ -1030,7 +874,7 @@ class MTNet:
             self.entity_usernames,
             getattr(self, "self_id", None),
             self._entity_touch,
-            _require_rx,
+            rx,
         )
 
     async def resolve_peer(self, value: Any) -> bytes:
@@ -1090,10 +934,8 @@ class MTNet:
         return bool(isinstance(entity, dict) and entity.get("access_hash"))
 
     def _wrap_init_query(self, api_id: int, query: bytes) -> bytes:
-        if rx is None:
-            raise RuntimeError("rx (goygram.ext) is not available")
         inner = bytes(
-            _require_rx().serialize_method(
+            rx.serialize_method(
                 "initConnection",
                 {
                     "api_id": api_id,
@@ -1108,7 +950,7 @@ class MTNet:
             )
         )
         return bytes(
-            _require_rx().serialize_method(
+            rx.serialize_method(
                 "invokeWithLayer",
                 {
                     "layer": self.layer,
@@ -1130,23 +972,27 @@ class MTNet:
         return v
 
     def _body_fields(self, act: str, obj: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+        tl_name = self._norm_act(act)
+        if len(obj) == 1 and "act" in obj:
+            if tl_name == "auth.sendCode":
+                return tl_name, {"settings": {"_": "codeSettings", "flags": 0}}
+            return tl_name, _EMPTY_FIELDS
         data: dict[str, Any] = {}
         for k, v in obj.items():
-            if k == "act" or v is None:
+            if k in {"act", "_disk_block"} or v is None:
                 continue
             data[k] = self._takeout_encode(v) if isinstance(v, (dict, list, tuple, memoryview)) else v
-        tl_name = self._norm_act(act)
         if tl_name == "auth.sendCode" and "settings" not in data:
             data["settings"] = {"_": "codeSettings", "flags": 0}
         return tl_name, data
 
     def _build_body(self, act: str, obj: dict[str, Any]) -> bytes:
         tl_name, data = self._body_fields(act, obj)
-        return _require_rx().serialize_method(tl_name, data)
+        return rx.serialize_method(tl_name, data)
 
     def _parse_new_message(self, data: bytes | dict[str, Any]) -> dict[str, Any] | None:
         try:
-            decoded = data if isinstance(data, dict) else _require_rx().deserialize_constructor(data)
+            decoded = data if isinstance(data, dict) else rx.deserialize_constructor(data)
             if not isinstance(decoded, dict):
                 return None
             return _mtproto_updates.normalize_message(decoded, getattr(self, "self_id", 0) or 0)
@@ -1170,6 +1016,9 @@ class MTNet:
         for item in value.values():
             self._annotate_short_sent(item, chat_id, message_text)
 
+    def native_disk_factory(self) -> Any:
+        return rx._DiskFile if isinstance(self.wr, NativeStream) else None
+
     async def upload_file(
         self,
         source: Any,
@@ -1179,6 +1028,14 @@ class MTNet:
         progress: Any = None,
         concurrency: int = 4,
     ) -> dict[str, Any]:
+        if self.native_disk_factory() is not None and isinstance(source, (str, os.PathLike)):
+            from goygram.transports.charged import charged_upload
+
+            if not 1 <= concurrency <= 16:
+                raise ValueError("concurrency must be between 1 and 16")
+            return await charged_upload(
+                self, source, file_name=file_name, part_size=part_size, progress=progress, connections=concurrency
+            )
         return await _mtproto_files.upload_file(
             self.call,
             read_upload_part,
@@ -1195,7 +1052,7 @@ class MTNet:
             self.call,
             self.resolve_peer,
             self._ingest_entities,
-            lambda peer: _require_rx().deserialize_constructor(peer),
+            lambda peer: rx.deserialize_constructor(peer),
             source,
             location,
         )
@@ -1219,6 +1076,7 @@ class MTNet:
             limit=limit,
             progress=progress,
             media_source=media_source,
+            native=self.native_disk_factory(),
         )
 
     def _handle_bad_message(self, bad_id: int, code: int, server_id: int | None, salt: bytes | None) -> None:
@@ -1282,6 +1140,7 @@ class MTNet:
         self._seen_server_msg_ids.clear()
         self._server_msg_order.clear()
         self._pending_acks.clear()
+        self._cancel_ack_timer()
         for entry in self.pending.values():
             if isinstance(entry, tuple) and not entry[0].done():
                 entry[0].set_exception(ConnectionClosedError("MTProto session changed after clock correction"))
@@ -1310,12 +1169,12 @@ class MTNet:
         self.pending[container_id] = {"type": "container", "msg_ids": sub_ids}
         self._pending_containers.add(container_id)
         try:
-            writer.write(packet)
             self.seq = start + len(sub_ids)
             if initialized:
                 self._init_done = True
-            await writer.drain()
+            await writer.enqueue(packet, tuple(sub_ids))
         except BaseException:
+            self.seq = start
             self.pending.pop(container_id, None)
             self._pending_containers.discard(container_id)
             for req in sub_ids:
@@ -1327,30 +1186,22 @@ class MTNet:
 
     def _build_container_packet(
         self, auth_key: bytes, container_id: int, sub_ids: list[int], saved: list[dict[str, Any]]
-    ) -> tuple[bytes, bool]:
-        bodies = [self._build_body(obj["act"], obj) for obj in saved]
-        initialized = not self._init_done and bool(self.api_id)
-        if initialized and self.api_id is not None:
-            bodies[0] = self._wrap_init_query(self.api_id, bodies[0])
-        start = self.seq
-        body = build_msg_container(
-            [(req, (start + offset) * 2 + 1, chunk) for offset, (req, chunk) in enumerate(zip(sub_ids, bodies))]
-        )
-        return self._pack_encrypted(auth_key, container_id, (start + len(sub_ids)) * 2, body), initialized
-
-    def _pack_encrypted(self, auth_key: bytes, msg_id: int, seq_no: int, body: bytes) -> bytes:
-        padding_len = 12 + (-(32 + len(body) + 12) % 16)
-        padding = secrets.token_bytes(padding_len)
-        return _require_rx().mtproto_seal(
+    ) -> tuple[Any, bool]:
+        if self.wr is None:
+            raise ConnectionClosedError("MTProto transport is not ready")
+        init = self._wrap_init_query(self.api_id, b"") if self.api_id and not self._init_done else b""
+        calls = [(req, *self._body_fields(obj["act"], obj)) for req, obj in zip(sub_ids, saved)]
+        frame = self.wr.link.container(
             auth_key,
             self._authorization_key_id(auth_key),
             self.server_salt,
             self.session_id,
-            msg_id,
-            seq_no,
-            body,
-            padding,
+            container_id,
+            self.seq,
+            calls,
+            init,
         )
+        return frame, bool(init)
 
     async def _resend_container(
         self, container_msg_id: int, saved_objs: list[dict[str, Any]], sub_msg_ids: list[int]
@@ -1363,11 +1214,10 @@ class MTNet:
             if auth_key is None or writer is None:
                 raise ConnectionClosedError("MTProto transport is not ready")
             packet, initialized = self._build_container_packet(auth_key, container_msg_id, sub_msg_ids, saved_objs)
-            writer.write(packet)
             self.seq += len(sub_msg_ids)
             if initialized:
                 self._init_done = True
-            await writer.drain()
+            await writer.enqueue(packet, tuple(sub_msg_ids))
         except Exception as e:
             log.error("MTProto container resend failed: %s", type(e).__name__)
             self.pending.pop(container_msg_id, None)
@@ -1398,7 +1248,6 @@ class MTNet:
     async def send(self, obj: dict[str, Any], req_msg_id: int | None = None) -> int:
         if self.auth_key is None or not self.auth_ready.is_set():
             await self.ensure_auth_key()
-        native = _require_rx()
         act = obj.get("act", "")
         if not isinstance(act, str):
             raise TypeError("act must be a string")
@@ -1406,50 +1255,57 @@ class MTNet:
         if api_id is not None:
             self.api_id = int(api_id)
         is_ack = act == "msgs_ack"
-        if not is_ack and (self._init_done or not self.api_id):
-            auth_key = self.auth_key
-            writer = self.wr
-            if auth_key is None or writer is None:
-                raise ConnectionClosedError("MTProto transport is not ready")
-            method, fields = self._body_fields(act, obj)
-            msg_id = req_msg_id if req_msg_id is not None else self.msg_ids.next()
-            pkt = native.mtproto_seal_rpc(
+        stream, auth_key = self.wr, self.auth_key
+        if stream is None or auth_key is None:
+            raise ConnectionClosedError("MTProto transport is not ready")
+        method, fields = (act, obj) if is_ack else self._body_fields(act, obj)
+        msg_id = req_msg_id if req_msg_id is not None else self.msg_ids.next()
+        init = (
+            self._wrap_init_query(self.api_id, b"")
+            if self.api_id and not self._init_done and act not in {"ping", "msgs_ack"}
+            else b""
+        )
+        disk = bool(obj.get("_disk_block"))
+        track_id = msg_id if msg_id in self.pending else None
+        if not stream.lock.locked():
+            seq_no = self.seq * 2 + int(not is_ack)
+            pending = stream.try_submit_rpc(
                 auth_key,
                 self._authorization_key_id(auth_key),
                 self.server_salt,
                 self.session_id,
                 msg_id,
-                self.seq * 2 + 1,
+                seq_no,
                 method,
                 fields,
-                secrets.token_bytes(27),
+                init,
+                track_id,
+                disk,
             )
-            self.seq += 1
-            log.debug("[TX] >>> %s bytes", len(pkt))
-            writer.write(pkt)
-            await writer.drain()
+            if not is_ack:
+                self.seq += 1
+            if init:
+                self._init_done = True
+            if pending is not None:
+                frame, serial = pending
+                await stream.enqueue_pending(frame, serial, (track_id,) if track_id is not None else (), disk)
             return msg_id
-        body = (
-            native.serialize_constructor("msgs_ack", {"msg_ids": obj["msg_ids"]})
-            if is_ack
-            else self._build_body(act, obj)
+        frame = stream.link.rpc(
+            auth_key,
+            self._authorization_key_id(auth_key),
+            self.server_salt,
+            self.session_id,
+            msg_id,
+            self.seq * 2 + int(not is_ack),
+            method,
+            fields,
+            init,
         )
-        if not is_ack and not self._init_done and self.api_id:
-            body = self._wrap_init_query(self.api_id, body)
-            self._init_done = True
-        msg_id = req_msg_id if req_msg_id is not None else self.msg_ids.next()
-        seq_no = self.seq * 2
         if not is_ack:
-            seq_no += 1
             self.seq += 1
-        auth_key = self.auth_key
-        writer = self.wr
-        if auth_key is None or writer is None:
-            raise ConnectionClosedError("MTProto transport is not ready")
-        pkt = self._pack_encrypted(auth_key, msg_id, seq_no, body)
-        log.debug("[TX] >>> %s bytes", len(pkt))
-        writer.write(pkt)
-        await writer.drain()
+        if init:
+            self._init_done = True
+        await stream.enqueue(frame, (track_id,) if track_id is not None else (), disk)
         return msg_id
 
     async def close(self) -> None:
@@ -1463,9 +1319,8 @@ class MTNet:
             self._flush_cursor()
             writer = self.wr
             self.wr = None
-            self.rd = None
-            self.buf.clear()
             self._pending_acks.clear()
+            self._cancel_ack_timer()
             self.auth_ready.clear()
             for entry in self.pending.values():
                 if isinstance(entry, tuple):
@@ -1504,9 +1359,15 @@ class MTNet:
         await self.ensure_reader()
 
     async def _rpc_call(self, act: str, **kw: Any) -> dict[str, Any]:
+        async with self._rpc_slots:
+            return await self._run_rpc(act, kw)
+
+    async def _run_rpc(self, act: str, kw: dict[str, Any]) -> dict[str, Any]:
         if self.auth_key is None:
             await self.ensure_auth_key()
-        await self.ensure_reader()
+        task = self.reader_task
+        if task is None or task.done():
+            await self.ensure_reader()
         loop = asyncio.get_running_loop()
         fut: asyncio.Future[dict[str, Any]] = loop.create_future()
         req_msg_id = self.msg_ids.next()
@@ -1516,16 +1377,50 @@ class MTNet:
         obj["act"] = act
         self.pending[req_msg_id] = (fut, obj, dispatch_chat_id, dispatch_message_text)
         try:
-            await self.send(obj, req_msg_id=req_msg_id)
+            stream = self.wr
+            auth_key = self.auth_key
+            if (
+                isinstance(stream, NativeStream)
+                and auth_key is not None
+                and self.auth_ready.is_set()
+                and not stream.lock.locked()
+                and "api_id" not in obj
+                and (self._init_done or not self.api_id or act in {"ping", "msgs_ack"})
+            ):
+                method, fields = self._body_fields(act, obj)
+                disk = bool(obj.get("_disk_block"))
+                pending = stream.try_submit_rpc(
+                    auth_key,
+                    self._authorization_key_id(auth_key),
+                    self.server_salt,
+                    self.session_id,
+                    req_msg_id,
+                    self.seq * 2 + 1,
+                    method,
+                    fields,
+                    b"",
+                    req_msg_id,
+                    disk,
+                )
+                self.seq += 1
+                if pending is not None:
+                    frame, serial = pending
+                    await stream.enqueue_pending(frame, serial, (req_msg_id,), disk)
+            else:
+                await self.send(obj, req_msg_id=req_msg_id)
             timer = loop.call_later(_RPC_TIMEOUT, _expire_rpc, fut)
             try:
                 return await fut
             finally:
                 timer.cancel()
         except TimeoutError:
+            if isinstance(self.wr, NativeStream):
+                self.wr.timed_out(self._retry_msg_ids.get(fut, req_msg_id))
             raise TimeoutError(f"no response for act={act} msg_id={req_msg_id}")
         finally:
             pending_id = self._retry_msg_ids.pop(fut, req_msg_id)
+            if isinstance(self.wr, NativeStream) and pending_id in self.wr.inflight:
+                self.wr.forget(pending_id)
             pending_entry = self.pending.get(pending_id)
             if isinstance(pending_entry, tuple) and pending_entry[0] is fut:
                 self.pending.pop(pending_id, None)
@@ -1852,54 +1747,85 @@ class MTNet:
             if self._keepalive_task is not current:
                 return
 
-    async def _read_native_batch(self) -> None:
-        reader = self.rd
-        if reader is None:
-            raise ConnectionError("MTProto transport is not ready")
-        decoder = _require_rx().mtproto_open_frames
-        while True:
-            if len(self.buf) >= 4 and _frame_payload_length(self.buf) <= len(self.buf) - 4:
-                data = bytes(self.buf)
-            else:
-                raw = await reader.read(65536)
-                if not raw:
-                    self._log_socket_close()
-                    raise ConnectionError("mt socket closed")
-                if self.buf or len(raw) < 4 or _frame_payload_length(raw) > len(raw) - 4:
-                    self.buf.extend(raw)
-                    continue
-                data = raw
-            key = self.auth_key
-            if key is None:
-                raise ConnectionError("MTProto auth key is not ready")
-            consumed, frames, rejected = decoder(data, key, self._authorization_key_id(key), self.session_id)
-            self.buf.clear()
-            if consumed < len(data):
-                self.buf.extend(memoryview(data)[consumed:])
-            if rejected:
-                log.warning("MTProto rejected %d invalid packet(s)", rejected)
-            if not consumed:
-                continue
-            self._deliver_native_frames(frames)
+    async def _read_engine(self, stream: NativeStream) -> None:
+        key = self.auth_key
+        if key is None:
+            raise ConnectionError("MTProto auth key is not ready")
+        session = self.session_id
+        kind, data = await stream.receive_batch(key, self._authorization_key_id(key), session)
+        if kind == "lost":
+            for msg_id in stream.lost(data):
+                entry = self.pending.pop(msg_id, None)
+                if isinstance(entry, tuple) and not entry[0].done():
+                    entry[0].set_exception(ConnectionClosedError("MTProto delivery unconfirmed"))
+                    if len(entry) == 2:
+                        entry[0].exception()
+            for container_id in tuple(self._pending_containers):
+                group = self.pending.get(container_id)
+                if isinstance(group, dict) and not any(mid in self.pending for mid in group["msg_ids"]):
+                    self.pending.pop(container_id, None)
+                    self._pending_containers.discard(container_id)
             return
-
-    def _deliver_native_frames(self, frames: list[tuple[int, int, int | None, bool, bytes]]) -> None:
+        if kind == "ready":
+            self._spawn_background(self._post_reconnect_recovery(), "goygram-mt-reconnect-recovery")
+            return
+        if kind == "error":
+            raise ConnectionError(f"MTProto transport error {data}")
+        if kind == "rejected":
+            log.warning("MTProto rejected %d invalid packet(s)", data)
+            return
+        if kind != "messages":
+            raise ConnectionError("unexpected MTProto network event")
+        events, rejected = data
+        if rejected:
+            log.warning("MTProto rejected %d invalid packet(s)", rejected)
         bus = self.bus
-        events: list[dict[str, Any]] | None = [] if type(bus) is Bus and bus.q.maxsize <= 0 else None
-        previous, self._rx_events = self._rx_events, events
+        queued: list[dict[str, Any]] | None = [] if type(bus) is Bus and bus.q.maxsize <= 0 else None
+        previous, self._rx_events = self._rx_events, queued
         try:
-            for message_id, seq, request_id, qr_prefix, body in frames:
-                if request_id is None:
-                    session_id = self.session_id
-                    self._consume_message(body, message_id, seq)
-                    if self.session_id != session_id:
-                        break
-                elif self._track_message(message_id, seq, 0xF35C6D01):
-                    if qr_prefix or b"\x91\xe6\x4f\x56" in body:
-                        self.qr_update_ev.set()
-                    self._finish_rpc(request_id, body)
+            for msg_id, seq, req, cid, qr, value in events:
+                if self.session_id != session:
+                    break
+                if not self._track_message(msg_id, seq, 0xF35C6D01 if req is not None else cid):
+                    continue
+                if qr:
+                    self.qr_update_ev.set()
+                if req is not None:
+                    stream.forget(req, completed=True)
+                    if cid == 0x2144CA19 and isinstance(value, tuple):
+                        from goygram.errors import rpc_error
+
+                        code, message = cast(tuple[int, str], value)
+                        self._finish_rpc(req, rpc_error(code, message))
+                    else:
+                        self._finish_rpc(req, value)
+                elif cid in (0xEDAB447B, 0xA7EFF811):
+                    bad_id, code, salt = value
+                    stream.forget(bad_id)
+                    self._handle_bad_message(bad_id, code, msg_id, salt)
+                elif cid == 0x9EC20908 and isinstance(value, int):
+                    self.server_salt = value.to_bytes(8, "little")
+                    self._init_done = False
+                elif isinstance(value, bytes):
+                    self._consume_constructor(cid, value, msg_id)
+                elif isinstance(value, dict):
+                    obj = cast(dict[str, Any], value)
+                    name = str(obj.get("_", ""))
+                    if name == "pong":
+                        pong_id = int(obj["msg_id"])
+                        stream.forget(pong_id, completed=True, ping=True)
+                        self._finish_rpc(pong_id, obj)
+                    elif name in {"updates", "updatesCombined", "updateShort", "updatesTooLong"}:
+                        self._dispatch_updates(obj)
+                    elif name.startswith("update"):
+                        self._dispatch_update(obj)
         finally:
-            self._flush_received_events(bus, previous, events)
+            self._flush_received_events(bus, previous, queued)
+
+    async def _read_native_batch(self) -> None:
+        if self.wr is None:
+            raise ConnectionError("MTProto transport is not ready")
+        await self._read_engine(self.wr)
 
     def _flush_received_events(
         self, bus: Any, previous: list[dict[str, Any]] | None, events: list[dict[str, Any]] | None
@@ -1940,14 +1866,61 @@ class MTNet:
         self.pending.clear()
         self._pending_containers.clear()
         self._retry_msg_ids.clear()
+        self._cancel_ack_timer()
         try:
             if self.wr:
                 self.wr.close()
         except Exception as exc:
             log.debug("Could not close the previous MTProto socket (%s)", type(exc).__name__)
         self.wr = None
-        self.rd = None
-        self.buf.clear()
+
+    def _cancel_ack_timer(self) -> None:
+        if self._ack_timer is not None:
+            self._ack_timer.cancel()
+            self._ack_timer = None
+
+    def _schedule_acks(self) -> None:
+        if not self._pending_acks or self._ack_timer is not None or self.stop_ev.is_set():
+            return
+        self._ack_timer = asyncio.get_running_loop().call_later(0.02, self._on_ack_timer)
+
+    def _on_ack_timer(self) -> None:
+        self._ack_timer = None
+        if not self._pending_acks or self.stop_ev.is_set():
+            return
+        stream = self.wr
+        auth_key = self.auth_key
+        if isinstance(stream, NativeStream) and auth_key is not None and not stream.closed and not stream.lock.locked():
+            while self._pending_acks:
+                msg_ids = list(self._pending_acks)[:8192]
+                pending = stream.try_submit_rpc(
+                    auth_key,
+                    self._authorization_key_id(auth_key),
+                    self.server_salt,
+                    self.session_id,
+                    self.msg_ids.next(),
+                    self.seq * 2,
+                    "msgs_ack",
+                    {"msg_ids": msg_ids},
+                    b"",
+                    None,
+                    False,
+                )
+                self._pending_acks.difference_update(msg_ids)
+                if pending is not None:
+                    frame, serial = pending
+                    self._spawn_background(stream.enqueue_pending(frame, serial), "goygram-mt-ack")
+                    if self._pending_acks:
+                        self._schedule_acks()
+                    return
+            return
+        self._spawn_background(self._flush_acks(), "goygram-mt-ack")
+
+    async def _flush_acks(self) -> None:
+        while self._pending_acks and not self.stop_ev.is_set():
+            msg_ids = list(self._pending_acks)[:8192]
+            await self.send({"act": "msgs_ack", "msg_ids": msg_ids})
+            self._pending_acks.difference_update(msg_ids)
 
     async def _read_loop(self) -> None:
         backoff = 1.0
@@ -1955,16 +1928,16 @@ class MTNet:
         while not self.stop_ev.is_set():
             try:
                 await self._read_native_batch()
-                while self._pending_acks:
-                    msg_ids = list(self._pending_acks)[:8192]
-                    await self.send({"act": "msgs_ack", "msg_ids": msg_ids})
-                    self._pending_acks.difference_update(msg_ids)
+                if len(self._pending_acks) >= 64:
+                    self._cancel_ack_timer()
+                    await self._flush_acks()
+                elif self._pending_acks:
+                    self._schedule_acks()
                 backoff = 1.0
             except ConnectionError as exc:
                 log.error(
-                    "MTProto connection lost (%s, buffered=%d, pending=%d), reconnecting in %.1fs",
+                    "MTProto connection lost (%s, pending=%d), reconnecting in %.1fs",
                     type(exc).__name__,
-                    len(self.buf),
                     len(self.pending),
                     backoff,
                 )

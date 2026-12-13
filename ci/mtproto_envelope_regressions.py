@@ -23,7 +23,7 @@ def decode(data):
 class MTProtoEnvelopeTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.net = mtproto.MTNet("127.0.0.1", 1, None)
-        ext_patch = patch.object(mtproto._require_rx(), "deserialize_constructor", side_effect=decode)
+        ext_patch = patch.object(mtproto.rx, "deserialize_constructor", side_effect=decode)
         ext_patch.start()
         self.addCleanup(ext_patch.stop)
 

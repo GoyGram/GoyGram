@@ -21,13 +21,14 @@ class FormattingRegressions(unittest.TestCase):
         self.assertEqual(ext.html_parse_entities(source, html5), expected)
         self.assertEqual(html_to_entities(source), expected)
 
-    def test_native_parser_falls_back_for_unicode_attribute_grammar(self):
+    def test_native_parser_handles_unicode_attribute_grammar(self):
         from html.entities import html5
         from goygram import ext
 
         source = '<b\u00a0name="actual">🧪</b>'
-        self.assertIsNone(ext.html_parse_entities(source, html5))
-        self.assertEqual(html_to_entities(source), ("🧪", [{"_": "messageEntityBold", "offset": 0, "length": 2}]))
+        expected = ("🧪", [{"_": "messageEntityBold", "offset": 0, "length": 2}])
+        self.assertEqual(ext.html_parse_entities(source, html5), expected)
+        self.assertEqual(html_to_entities(source), expected)
 
     def test_short_unicode_link_has_decoded_url_and_utf16_length(self):
         self.assertEqual(

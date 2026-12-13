@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import io
 import os
+import secrets
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -44,7 +45,8 @@ async def open_input_path(path: Path) -> AsyncGenerator[BinaryIO]:
 
 
 class _Writer:
-    def __init__(self, handle: BinaryIO) -> None:
+    def __init__(self, handle: BinaryIO, native: bool = False) -> None:
+        self.native = native
         self._handle = handle
         self._memory = type(handle) is io.BytesIO
 
@@ -65,6 +67,9 @@ class _Writer:
             await disk_call(write_chunks)
 
     async def reset(self) -> None:
+        if self.native:
+            return
+
         def clear() -> None:
             self._handle.seek(0)
             self._handle.truncate()
@@ -76,7 +81,7 @@ class _Writer:
 
 
 @asynccontextmanager
-async def atomic_output(destination: Any) -> AsyncGenerator[_Writer]:
+async def atomic_output(destination: Any, native: Any = None) -> AsyncGenerator[_Writer]:
     if not isinstance(destination, (str, os.PathLike)):
         yield _Writer(cast(BinaryIO, destination))
         return
@@ -87,6 +92,12 @@ async def atomic_output(destination: Any) -> AsyncGenerator[_Writer]:
     def open_file() -> BinaryIO:
         nonlocal temporary, output
         target.parent.mkdir(parents=True, exist_ok=True)
+        if native is not None:
+            path = target.parent / (".goygram-" + secrets.token_hex(16))
+            result: BinaryIO = native(path, True)
+            temporary = path
+            output = result
+            return result
         handle = NamedTemporaryFile(dir=target.parent, delete=False)
         temporary = Path(handle.name)
         output = cast(BinaryIO, handle)
@@ -104,7 +115,7 @@ async def atomic_output(destination: Any) -> AsyncGenerator[_Writer]:
             temporary.unlink(missing_ok=True)
 
     try:
-        yield _Writer(await disk_call(open_file))
+        yield _Writer(await disk_call(open_file), native is not None)
     except BaseException:
         await disk_call(finish, commit=False)
         raise

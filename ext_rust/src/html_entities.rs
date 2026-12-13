@@ -1,19 +1,38 @@
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyBytes, PyDict, PyString};
 use std::borrow::Cow;
 
 fn py_space(c: char) -> bool {
     matches!(c, '\u{1c}'..='\u{1f}') || c.is_whitespace()
 }
 
-fn space(b: u8) -> bool {
-    b.is_ascii_whitespace() || matches!(b, 0x0b | 0x1c..=0x1f)
+fn is_safe_href(url: &str) -> bool {
+    if url.is_empty()
+        || url.chars().next().is_some_and(py_space)
+        || url.bytes().any(|b| b < 0x20 || b == 0x7f)
+    {
+        return false;
+    }
+    for (index, byte) in url.bytes().enumerate() {
+        if matches!(byte, b'/' | b'?' | b'#') {
+            return true;
+        }
+        if byte == b':' {
+            let scheme = &url[..index];
+            return scheme.eq_ignore_ascii_case("http")
+                || scheme.eq_ignore_ascii_case("https")
+                || scheme.eq_ignore_ascii_case("tg")
+                || scheme.eq_ignore_ascii_case("mailto")
+                || scheme.eq_ignore_ascii_case("tel");
+        }
+    }
+    true
 }
 
-fn named(table: &Bound<'_, PyDict>, name: &str) -> Option<Option<String>> {
-    match table.get_item(name).ok()? {
-        Some(value) => Some(Some(value.extract().ok()?)),
-        None => Some(None),
+fn named(table: &Bound<'_, PyDict>, name: &str) -> PyResult<Option<String>> {
+    match table.get_item(name)? {
+        Some(value) => Ok(Some(value.extract()?)),
+        None => Ok(None),
     }
 }
 
@@ -24,16 +43,16 @@ fn number(value: u32) -> Option<char> {
         'ž', 'Ÿ',
     ];
     match value {
-        0 => Some('�'),
+        0 => Some('\u{fffd}'),
         1..=8 | 11 | 14..=31 | 127 | 0xfdd0..=0xfdef => None,
         128..=159 => Some(C1[(value - 128) as usize]),
-        0xd800..=0xdfff | 0x110000.. => Some('�'),
+        0xd800..=0xdfff | 0x110000.. => Some('\u{fffd}'),
         _ if value & 0xffff >= 0xfffe => None,
         _ => char::from_u32(value),
     }
 }
 
-fn numeric(rest: &str, attribute: bool) -> Option<Option<(usize, Option<char>)>> {
+fn numeric(rest: &str, attribute: bool) -> Option<(usize, Option<char>)> {
     let radix = if rest
         .as_bytes()
         .get(1)
@@ -54,19 +73,20 @@ fn numeric(rest: &str, attribute: bool) -> Option<Option<(usize, Option<char>)>>
     }
     let semi = rest.as_bytes().get(end) == Some(&b';');
     if end == start || (attribute && !semi) {
-        return Some(None);
-    }
-    let digits = &rest[start..end];
-    if digits.len() > 64 {
         return None;
     }
+    let digits = &rest[start..end];
     let value = u32::from_str_radix(digits, radix).unwrap_or(u32::MAX);
-    Some(Some((end + usize::from(semi), number(value))))
+    Some((end + usize::from(semi), number(value)))
 }
 
-fn unescape<'a>(raw: &'a str, table: &Bound<'_, PyDict>, attribute: bool) -> Option<Cow<'a, str>> {
+fn unescape<'a>(
+    raw: &'a str,
+    table: &Bound<'_, PyDict>,
+    attribute: bool,
+) -> PyResult<Cow<'a, str>> {
     let Some(mut amp) = raw.find('&') else {
-        return Some(Cow::Borrowed(raw));
+        return Ok(Cow::Borrowed(raw));
     };
     let mut output = String::with_capacity(raw.len());
     let mut start = 0;
@@ -75,7 +95,7 @@ fn unescape<'a>(raw: &'a str, table: &Bound<'_, PyDict>, attribute: bool) -> Opt
         let rest = &raw[amp + 1..];
         let mut consumed = 0;
         if rest.starts_with('#') {
-            if let Some((width, value)) = numeric(rest, attribute)? {
+            if let Some((width, value)) = numeric(rest, attribute) {
                 if let Some(value) = value {
                     output.push(value);
                 }
@@ -107,14 +127,13 @@ fn unescape<'a>(raw: &'a str, table: &Bound<'_, PyDict>, attribute: bool) -> Opt
         } else {
             let mut width = 0;
             for &byte in rest.as_bytes().iter().take(32) {
-                if matches!(
-                    byte,
-                    b'\t' | b'\n' | 0x0c | b' ' | b'<' | b'&' | b'#' | b';'
-                ) {
+                if !byte.is_ascii()
+                    || matches!(
+                        byte,
+                        b'\t' | b'\n' | 0x0c | b' ' | b'<' | b'&' | b'#' | b';'
+                    )
+                {
                     break;
-                }
-                if !byte.is_ascii() {
-                    return None;
                 }
                 width += 1;
             }
@@ -141,7 +160,7 @@ fn unescape<'a>(raw: &'a str, table: &Bound<'_, PyDict>, attribute: bool) -> Opt
         }
     }
     output.push_str(&raw[start..]);
-    Some(Cow::Owned(output))
+    Ok(Cow::Owned(output))
 }
 
 fn attr<'a>(
@@ -149,49 +168,68 @@ fn attr<'a>(
     key: &str,
     default: &'a str,
     table: &Bound<'_, PyDict>,
-) -> Option<Cow<'a, str>> {
+) -> PyResult<Cow<'a, str>> {
     let mut value = default;
-    let bytes = raw.as_bytes();
     let mut pos = 0;
-    while pos < bytes.len() {
-        if space(bytes[pos]) || bytes[pos] == b'=' {
-            pos += 1;
+    while pos < raw.len() {
+        let ch = raw[pos..].chars().next().unwrap();
+        if py_space(ch) || ch == '=' {
+            pos += ch.len_utf8();
             continue;
         }
         let start = pos;
-        while pos < bytes.len() && !space(bytes[pos]) && bytes[pos] != b'=' {
-            if !bytes[pos].is_ascii() {
-                return None;
+        while pos < raw.len() {
+            let next = raw[pos..].chars().next().unwrap();
+            if py_space(next) || next == '=' {
+                break;
             }
-            pos += 1;
+            pos += next.len_utf8();
         }
         let name = &raw[start..pos];
         let mut end = pos;
-        while bytes.get(end).is_some_and(|x| space(*x)) {
-            end += 1;
+        while end < raw.len() {
+            let next = raw[end..].chars().next().unwrap();
+            if !py_space(next) {
+                break;
+            }
+            end += next.len_utf8();
         }
         let mut candidate = "";
-        if bytes.get(end) == Some(&b'=') {
+        if raw.as_bytes().get(end) == Some(&b'=') {
             end += 1;
-            while bytes.get(end).is_some_and(|x| space(*x)) {
-                end += 1;
+            while end < raw.len() {
+                let next = raw[end..].chars().next().unwrap();
+                if !py_space(next) {
+                    break;
+                }
+                end += next.len_utf8();
             }
-            if let Some(&first) = bytes.get(end) {
+            if let Some(&first) = raw.as_bytes().get(end) {
                 if matches!(first, b'"' | b'\'') {
-                    let quote = end;
-                    if let Some(width) = bytes[quote + 1..].iter().position(|&x| x == first) {
-                        candidate = &raw[quote + 1..quote + 1 + width];
-                        pos = quote + width + 2;
+                    if let Some(width) = raw.as_bytes()[end + 1..].iter().position(|&x| x == first)
+                    {
+                        candidate = &raw[end + 1..end + 1 + width];
+                        pos = end + width + 2;
                     } else {
-                        return None;
+                        let start = end;
+                        while end < raw.len() {
+                            let next = raw[end..].chars().next().unwrap();
+                            if py_space(next) {
+                                break;
+                            }
+                            end += next.len_utf8();
+                        }
+                        candidate = &raw[start..end];
+                        pos = end;
                     }
                 } else {
                     let start = end;
-                    while end < bytes.len() && !space(bytes[end]) {
-                        if !bytes[end].is_ascii() {
-                            return None;
+                    while end < raw.len() {
+                        let next = raw[end..].chars().next().unwrap();
+                        if py_space(next) {
+                            break;
                         }
-                        end += 1;
+                        end += next.len_utf8();
                     }
                     candidate = &raw[start..end];
                     pos = end;
@@ -205,16 +243,14 @@ fn attr<'a>(
     unescape(value, table, true)
 }
 
-fn markup_id(raw: &str, positive: bool) -> Option<Option<i64>> {
-    if !raw.is_ascii() || raw.bytes().any(|c| matches!(c, b'_' | 0x1c..=0x1f)) {
+fn markup_id(raw: &str, positive: bool) -> Option<i64> {
+    if raw.contains('_') {
         return None;
     }
-    Some(
-        raw.trim_matches(py_space)
-            .parse::<i64>()
-            .ok()
-            .filter(|&id| id != 0 && (!positive || id > 0)),
-    )
+    raw.trim_matches(py_space)
+        .parse::<i64>()
+        .ok()
+        .filter(|&id| id != 0 && (!positive || id > 0))
 }
 
 enum Data {
@@ -247,7 +283,7 @@ struct Parse {
 }
 
 impl Parse {
-    fn text(&mut self, chunk: &str, table: &Bound<'_, PyDict>) -> Option<()> {
+    fn text(&mut self, chunk: &str, table: &Bound<'_, PyDict>) -> PyResult<()> {
         let chunk = unescape(chunk, table, false)?;
         let visible = chunk.trim_end_matches(py_space);
         let content = visible.encode_utf16().count();
@@ -256,7 +292,7 @@ impl Parse {
         }
         self.width += content + chunk[visible.len()..].encode_utf16().count();
         self.text.push_str(&chunk);
-        Some(())
+        Ok(())
     }
 
     fn close(&mut self) {
@@ -279,22 +315,22 @@ impl Parse {
         closing: bool,
         self_closing: bool,
         table: &Bound<'_, PyDict>,
-    ) -> Option<()> {
+    ) -> PyResult<()> {
         if closing {
             if let Some(index) = self.stack.iter().rposition(|frame| frame.name == tag) {
                 while self.stack.len() > index {
                     self.close();
                 }
             }
-            return Some(());
+            return Ok(());
         }
         if tag == "br" {
             self.text.push('\n');
             self.width += 1;
-            return Some(());
+            return Ok(());
         }
         if self_closing {
-            return Some(());
+            return Ok(());
         }
         if let Some(index) = self.pre {
             if tag == "code" {
@@ -303,7 +339,7 @@ impl Parse {
                         Data::Language(language.into());
                 }
             }
-            return Some(());
+            return Ok(());
         }
         let mut data = Data::None;
         let kind = match tag.as_str() {
@@ -339,7 +375,7 @@ impl Parse {
                 "messageEntityBlockquote"
             }
             "tg-emoji" => {
-                if let Some(id) = markup_id(&attr(raw, "emoji-id", "", table)?, false)? {
+                if let Some(id) = markup_id(&attr(raw, "emoji-id", "", table)?, false) {
                     data = Data::Emoji(id);
                     "messageEntityCustomEmoji"
                 } else {
@@ -349,27 +385,27 @@ impl Parse {
             "a" => {
                 let href = attr(raw, "href", "", table)?;
                 if let Some(id) = href.strip_prefix("tg://user?id=") {
-                    if let Some(id) = markup_id(id, true)? {
+                    if let Some(id) = markup_id(id, true) {
                         data = Data::User(id);
                         "inputMessageEntityMentionName"
                     } else {
                         ""
                     }
                 } else if let Some(id) = href.strip_prefix("tg://emoji?id=") {
-                    if let Some(id) = markup_id(id, false)? {
+                    if let Some(id) = markup_id(id, false) {
                         data = Data::Emoji(id);
                         "messageEntityCustomEmoji"
                     } else {
                         ""
                     }
-                } else if !href.is_empty() {
+                } else if is_safe_href(&href) {
                     data = Data::Url(href.into_owned());
                     "messageEntityTextUrl"
                 } else {
                     ""
                 }
             }
-            _ => return Some(()),
+            _ => return Ok(()),
         };
         let style = (!kind.is_empty()).then_some(Style { kind, data });
         self.stack.push(Frame {
@@ -377,12 +413,12 @@ impl Parse {
             start: self.width,
             style,
         });
-        Some(())
+        Ok(())
     }
 }
 
-fn parse(src: &str, table: &Bound<'_, PyDict>) -> Option<Parse> {
-    let (tokens, tail) = crate::html_lexer::html_lex(src)?;
+fn parse(src: &str, table: &Bound<'_, PyDict>) -> PyResult<Parse> {
+    let (tokens, tail) = crate::html_lexer::html_lex(src);
     let mut parse = Parse {
         text: String::with_capacity(src.len()),
         width: 0,
@@ -399,21 +435,12 @@ fn parse(src: &str, table: &Bound<'_, PyDict>) -> Option<Parse> {
     while !parse.stack.is_empty() {
         parse.close();
     }
-    Some(parse)
+    Ok(parse)
 }
 
-type Output = Option<(String, Vec<Py<PyDict>>)>;
-#[pyfunction]
-pub fn html_parse_entities(
-    py: Python<'_>,
-    src: &str,
-    names: &Bound<'_, PyDict>,
-) -> PyResult<Output> {
-    let Some(parse) = parse(src, names) else {
-        return Ok(None);
-    };
-    let mut entities = Vec::with_capacity(parse.entities.len());
-    for (offset, length, entity) in parse.entities {
+fn build_entities(py: Python<'_>, parsed: Parse) -> PyResult<Vec<Py<PyDict>>> {
+    let mut entities = Vec::with_capacity(parsed.entities.len());
+    for (offset, length, entity) in parsed.entities {
         let dict = PyDict::new(py);
         dict.set_item("_", entity.kind)?;
         match entity.data {
@@ -428,5 +455,74 @@ pub fn html_parse_entities(
         dict.set_item("length", length)?;
         entities.push(dict.unbind());
     }
-    Ok(Some((parse.text, entities)))
+    Ok(entities)
+}
+
+fn parse_with_surrogates(
+    py: Python<'_>,
+    src: &Bound<'_, PyString>,
+    names: &Bound<'_, PyDict>,
+) -> PyResult<(Py<PyString>, Vec<Py<PyDict>>)> {
+    let encoded = src.call_method1("encode", ("utf-16-le", "surrogatepass"))?;
+    let raw = encoded.downcast::<PyBytes>()?.as_bytes();
+    let mut units: Vec<u16> = raw
+        .chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .collect();
+    let sentinel = (0xE000u16..=0xF8FFu16)
+        .find(|code| !units.contains(code))
+        .unwrap_or(0xFFFD);
+    let mut saved = Vec::new();
+    let mut index = 0;
+    while index < units.len() {
+        let code = units[index];
+        if (0xD800..=0xDBFF).contains(&code) {
+            if index + 1 < units.len() && (0xDC00..=0xDFFF).contains(&units[index + 1]) {
+                index += 2;
+                continue;
+            }
+            saved.push(code);
+            units[index] = sentinel;
+        } else if (0xDC00..=0xDFFF).contains(&code) {
+            saved.push(code);
+            units[index] = sentinel;
+        }
+        index += 1;
+    }
+    let clean = String::from_utf16(&units)
+        .map_err(|_| pyo3::exceptions::PyValueError::new_err("invalid UTF-16 input"))?;
+    let parsed = parse(&clean, names)?;
+    let mut restored = Vec::with_capacity(parsed.text.len() * 2);
+    let mut cursor = 0;
+    for unit in parsed.text.encode_utf16() {
+        let out = if unit == sentinel && cursor < saved.len() {
+            let value = saved[cursor];
+            cursor += 1;
+            value
+        } else {
+            unit
+        };
+        restored.extend_from_slice(&out.to_le_bytes());
+    }
+    let text = PyBytes::new(py, &restored)
+        .call_method1("decode", ("utf-16-le", "surrogatepass"))?
+        .downcast_into::<PyString>()?
+        .unbind();
+    let entities = build_entities(py, parsed)?;
+    Ok((text, entities))
+}
+
+#[pyfunction]
+pub fn html_parse_entities(
+    py: Python<'_>,
+    src: &Bound<'_, PyString>,
+    names: &Bound<'_, PyDict>,
+) -> PyResult<(Py<PyString>, Vec<Py<PyDict>>)> {
+    if let Ok(text) = src.to_str() {
+        let parsed = parse(text, names)?;
+        let out = PyString::new(py, &parsed.text).unbind();
+        let entities = build_entities(py, parsed)?;
+        return Ok((out, entities));
+    }
+    parse_with_surrogates(py, src, names)
 }

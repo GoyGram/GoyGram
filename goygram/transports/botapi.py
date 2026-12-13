@@ -32,12 +32,7 @@ from goygram.errors import (
 )
 from goygram.api.types import dump
 
-try:
-    from goygram import ext as _native
-except ImportError:
-    _native = None
-
-_botapi_decode_json = getattr(_native, "_botapi_decode_json", None)
+from goygram.ext import _botapi_decode_json
 
 try:
     import aiohttp
@@ -422,7 +417,7 @@ class BotNet:
                 status = r.status
                 raw: object = None
                 try:
-                    if _botapi_decode_json is not None and status == 200:
+                    if status == 200:
                         media_type = r.headers.get("Content-Type", "")
                         if media_type == "application/json" or (
                             media_type.partition(";")[0].strip().lower() == "application/json"
