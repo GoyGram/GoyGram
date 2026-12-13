@@ -7,11 +7,12 @@ use std::mem::MaybeUninit;
 
 mod aes_ige;
 mod botjson;
+mod calls;
 mod html_entities;
 mod html_lexer;
 mod mtproto_packet;
-mod network;
 mod mtproxy;
+mod network;
 mod schema_tl;
 mod secret;
 mod tl_decode;
@@ -134,8 +135,8 @@ fn aes_ige_dec(
     aes_ige_cached(py, data, key, iv, 0)
 }
 
-mod handshake;
 mod auth_exchange;
+mod handshake;
 #[cfg(all(
     feature = "gcm-asm",
     target_arch = "x86_64",
@@ -165,6 +166,7 @@ fn ext(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(aes_ige_dec, m)?)?;
     vault_gcm::register(m)?;
     secret::register(m)?;
+    calls::register(m)?;
     m.add_function(wrap_pyfunction!(html_entities::html_parse_entities, m)?)?;
     m.add_function(wrap_pyfunction!(utf16::utf16_fix_entities, m)?)?;
     Ok(())

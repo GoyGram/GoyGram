@@ -189,6 +189,42 @@ class GoyGram:
     def on_secret_update(self, fn: Fn | None = None, *, filt: FilterLike | None = None, once: bool = False):
         return self.core.on_secret_update(fn, filt=filt, once=once)
 
+    def on_call_request(
+        self,
+        fn: Fn | None = None,
+        *,
+        filt: FilterLike | None = None,
+        once: bool = False,
+    ):
+        return self.core.on_call_request(fn, filt=filt, once=once)
+
+    def on_call_update(
+        self,
+        fn: Fn | None = None,
+        *,
+        filt: FilterLike | None = None,
+        once: bool = False,
+    ):
+        return self.core.on_call_update(fn, filt=filt, once=once)
+
+    def on_group_call_update(
+        self,
+        fn: Fn | None = None,
+        *,
+        filt: FilterLike | None = None,
+        once: bool = False,
+    ):
+        return self.core.on_group_call_update(fn, filt=filt, once=once)
+
+    def on_group_call_participant(
+        self,
+        fn: Fn | None = None,
+        *,
+        filt: FilterLike | None = None,
+        once: bool = False,
+    ):
+        return self.core.on_group_call_participant(fn, filt=filt, once=once)
+
     def help(self) -> None:
         """Print available methods for the active Telegram interfaces."""
         self.core.help()

@@ -1,5 +1,6 @@
 pub mod envelope;
 mod route;
+pub mod rtmp;
 mod web;
 pub use route::{observe, Proxy, Route, Transform, Wire};
 use std::{
@@ -244,28 +245,31 @@ pub struct Link {
 }
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 
+pub(crate) fn shared_runtime() -> io::Result<&'static Runtime> {
+    if let Some(rt) = RUNTIME.get() {
+        return Ok(rt);
+    }
+    let runtime = Builder::new_multi_thread()
+        .worker_threads(
+            std::thread::available_parallelism()
+                .map_or(2, usize::from)
+                .min(4),
+        )
+        .thread_name("goygram-net")
+        .enable_all()
+        .build()?;
+    let _ = RUNTIME.set(runtime);
+    Ok(RUNTIME.get().unwrap())
+}
+
 impl Link {
     pub fn start(routes: Vec<Route>) -> io::Result<Self> {
         if routes.is_empty() || routes.len() > 16 {
             return Err(io::Error::other("invalid MTProto route count"));
         }
-        if RUNTIME.get().is_none() {
-            let runtime = Builder::new_multi_thread()
-                .worker_threads(
-                    std::thread::available_parallelism()
-                        .map_or(2, usize::from)
-                        .min(4),
-                )
-                .thread_name("goygram-net")
-                .enable_all()
-                .build()?;
-            let _ = RUNTIME.set(runtime);
-        }
+        let runtime = shared_runtime()?;
         let pipes = Arc::new(Pipes::new());
-        let worker = RUNTIME
-            .get()
-            .unwrap()
-            .spawn(supervise(routes, pipes.clone()));
+        let worker = runtime.spawn(supervise(routes, pipes.clone()));
         Ok(Self { pipes, worker })
     }
     pub fn submit(&self, packet: Packet) -> Result<(), Packet> {
@@ -570,9 +574,9 @@ impl DirectRx {
                 let avail = self.filled - self.pos;
                 let mut need = 4096usize;
                 if avail >= 4 {
-                    let len = u32::from_le_bytes(
-                        self.buf[self.pos..self.pos + 4].try_into().unwrap(),
-                    ) as usize;
+                    let len =
+                        u32::from_le_bytes(self.buf[self.pos..self.pos + 4].try_into().unwrap())
+                            as usize;
                     if !(4..MAX_FRAME).contains(&len) {
                         self.eof = true;
                         break;
@@ -622,9 +626,8 @@ impl DirectRx {
         }
         let mut count = 0;
         while count < max && self.filled - self.pos >= 4 {
-            let len = u32::from_le_bytes(
-                self.buf[self.pos..self.pos + 4].try_into().unwrap(),
-            ) as usize;
+            let len =
+                u32::from_le_bytes(self.buf[self.pos..self.pos + 4].try_into().unwrap()) as usize;
             if !(4..MAX_FRAME).contains(&len) {
                 if count == 0 {
                     self.eof = true;

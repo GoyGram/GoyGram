@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from contextvars import ContextVar
     from goygram.core.disp import Middleware
     from goygram.core.fsm import AsyncStorage
+    from goygram.calls import Call, CallManager, GroupCall, RtmpStream
     from goygram.filters import Filter, FilterLike
     from goygram.secret import SecretManager
     from goygram.session import Session
@@ -163,6 +164,11 @@ class AppCore(EntityPersistence, ClientMedia):
         self.secret_screenshot_hook: list[Fn] = HookList()
         self.secret_update_hook: list[Fn] = HookList()
         self._secret: SecretManager | None = None
+        self.call_request_hook: list[Fn] = HookList()
+        self.call_update_hook: list[Fn] = HookList()
+        self.group_call_update_hook: list[Fn] = HookList()
+        self.group_call_participant_hook: list[Fn] = HookList()
+        self._calls: CallManager | None = None
         self.stop_ev = asyncio.Event()
         self.log = get_logger("goygram.app")
         self.api_id = api_id
@@ -214,6 +220,7 @@ class AppCore(EntityPersistence, ClientMedia):
             self._load_vault_from_disk(session_name, api_id, api_hash, self.session)
             self.mt.entity_flush_hook = self._entity_cache_schedule
             self.mt.secret_update_hook = self._handle_secret_update
+            self.mt.call_update_hook = self._handle_call_update
 
     def _new_bot_transport(self, cfg: BotCfg) -> BotNet:
         from goygram.transports.botapi import BotNet
@@ -537,6 +544,133 @@ class AppCore(EntityPersistence, ClientMedia):
 
     def secret_chats(self) -> list[dict[str, Any]]:
         return self._require_secret().chats()
+
+    def on_call_request(
+        self,
+        fn: Fn | None = None,
+        *,
+        filt: FilterLike | None = None,
+        once: bool = False,
+    ):
+        return self._reg(self.call_request_hook, fn, filt, once)
+
+    def on_call_update(
+        self,
+        fn: Fn | None = None,
+        *,
+        filt: FilterLike | None = None,
+        once: bool = False,
+    ):
+        return self._reg(self.call_update_hook, fn, filt, once)
+
+    def on_group_call_update(
+        self,
+        fn: Fn | None = None,
+        *,
+        filt: FilterLike | None = None,
+        once: bool = False,
+    ):
+        return self._reg(self.group_call_update_hook, fn, filt, once)
+
+    def on_group_call_participant(
+        self,
+        fn: Fn | None = None,
+        *,
+        filt: FilterLike | None = None,
+        once: bool = False,
+    ):
+        return self._reg(self.group_call_participant_hook, fn, filt, once)
+
+    def _require_calls(self) -> CallManager:
+        if self._calls is None:
+            if self.mt is None:
+                raise RuntimeError("calls require MTProto transport")
+            from goygram.calls import CallManager
+
+            self._calls = CallManager(self.mt, self.bus)
+        return self._calls
+
+    @property
+    def calls(self) -> CallManager:
+        return self._require_calls()
+
+    def _handle_call_update(self, update: dict[str, Any]) -> bool:
+        return self._require_calls().handle_update(update)
+
+    async def start_call(
+        self,
+        user: int | str | dict[str, Any],
+        *,
+        video: bool = False,
+    ) -> Call:
+        return await self._require_calls().start_call(user, video=video)
+
+    async def accept_call(
+        self,
+        call_id: int,
+        *,
+        video: bool = False,
+    ) -> Call:
+        return await self._require_calls().accept_call(call_id, video=video)
+
+    async def discard_call(
+        self,
+        call_id: int,
+        *,
+        reason: str = "hangup",
+        duration: int = 0,
+    ) -> None:
+        await self._require_calls().discard_call(call_id, reason=reason, duration=duration)
+
+    async def create_group_call(
+        self,
+        chat_id: int | str,
+        *,
+        title: str | None = None,
+        rtmp_stream: bool = False,
+    ) -> dict[str, Any]:
+        return await self._require_calls().create_group_call(chat_id, title=title, rtmp_stream=rtmp_stream)
+
+    async def join_group_call(
+        self,
+        chat_id: int | str,
+        *,
+        mute: bool = False,
+        video: bool = False,
+        join_as: int | str | None = None,
+        invite_hash: str | None = None,
+    ) -> GroupCall:
+        return await self._require_calls().join_group_call(
+            chat_id, mute=mute, video=video, join_as=join_as, invite_hash=invite_hash
+        )
+
+    async def leave_group_call(self, chat_id: int | str) -> None:
+        await self._require_calls().leave_group_call(chat_id)
+
+    async def discard_group_call(self, chat_id: int | str) -> None:
+        await self._require_calls().discard_group_call(chat_id)
+
+    async def start_rtmp_stream(
+        self,
+        chat_id: int | str,
+        *,
+        width: int = 1280,
+        height: int = 720,
+        fps: float = 30.0,
+        audio_rate: int = 48000,
+    ) -> RtmpStream:
+        return await self._require_calls().start_rtmp_stream(
+            chat_id, width=width, height=height, fps=fps, audio_rate=audio_rate
+        )
+
+    def iter_live_stream(
+        self,
+        chat_id: int | str,
+        *,
+        channel: int = 1,
+        scale: int = 0,
+    ) -> Any:
+        return self._require_calls().iter_live_stream(chat_id, channel=channel, scale=scale)
 
     @property
     def transport(self) -> str:
@@ -1183,6 +1317,8 @@ class AppCore(EntityPersistence, ClientMedia):
                 await self.bot.close()
             if self._secret is not None:
                 await self._secret.close()
+            if self._calls is not None:
+                await self._calls.close()
             if self.mt:
                 await self.mt.close()
         finally:

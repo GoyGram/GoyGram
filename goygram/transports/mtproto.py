@@ -182,6 +182,7 @@ class MTNet:
         self._close_lock = asyncio.Lock()
         self._background_tasks: set[asyncio.Task[None]] = set()
         self.secret_update_hook: Callable[[dict[str, Any]], bool] | None = None
+        self.call_update_hook: Callable[[dict[str, Any]], bool] | None = None
 
     def update_layer(self, layer: int) -> None:
         self.layer = int(layer)
@@ -359,6 +360,21 @@ class MTNet:
                 "updateEncryptedChatTyping",
             }
             and self.secret_update_hook(update)
+        ):
+            return
+        if (
+            self.call_update_hook is not None
+            and update_type
+            in {
+                "updatePhoneCall",
+                "updatePhoneCallSignalingData",
+                "updateGroupCall",
+                "updateGroupCallParticipants",
+                "updateGroupCallConnection",
+                "updateGroupCallChainBlocks",
+                "updateGroupCallEncryptedMessage",
+            }
+            and self.call_update_hook(update)
         ):
             return
         if update_type == "updateChannelTooLong":

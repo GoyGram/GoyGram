@@ -53,6 +53,10 @@ _EVENT_HOOKS: dict[object, str] = {
     "secret_read": "secret_read_hook",
     "secret_screenshot": "secret_screenshot_hook",
     "secret_update": "secret_update_hook",
+    "call_request": "call_request_hook",
+    "call_update": "call_update_hook",
+    "group_call_update": "group_call_update_hook",
+    "group_call_participant": "group_call_participant_hook",
 }
 
 
