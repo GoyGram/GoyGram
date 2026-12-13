@@ -6,6 +6,8 @@ These results use an installed Linux x86-64 wheel built with the default release
 
 The stand adds twelve SDKs or peers: Pyrogram, Hydrogram, Kurigram, pyTelegramBotAPI, telepot, node-telegram-bot-api, puregram, TeleBot (JS), telegram-bot-api (Go), Telebot (Go), WTelegramClient, and TDLib. WTelegramClient and TDLib support secret chats. Their measured operations here are AES-IGE and HTML respectively, not a whole secret chat. GoyGram's secret chat and call workflows passed local two-peer regression tests. They are not ranked by speed and the local tests do not establish interoperability with official Telegram apps.
 
+For a deeper look at the new runtime, see [129 native network, encrypted MTProto, call and secret-chat scenarios](native-v2/README.md). These use the published 2.0.0 wheel and separate local transport, control-plane and media measurements.
+
 ## Fresh MTProto
 
 **760/760 attempts succeeded** across seven workflows. Each trial starts a new process, negotiates a fresh authorization key, and verifies the reply. There is no saved client key or priming RPC. The protocol clock excludes local schema setup; the process clock includes SDK startup, local schema setup when needed, and exit. Neither includes internet downloads.

@@ -84,11 +84,12 @@ struct Fixture {
     prepared: Option<handshake::DhPool>,
     part: Vec<u8>,
     file: [[u8; 32]; 8],
+    download: Option<Vec<u8>>,
     keys: Mutex<HashMap<[u8; 8], ([u8; 256], [u8; 8], std::time::Instant)>>,
 }
 
 impl Fixture {
-    fn new(delay: Duration, prepare: Option<usize>) -> Self {
+    fn new(delay: Duration, prepare: Option<usize>, file_mode: bool) -> Self {
         let payload = |index, size| {
             let mut hash = Shake256::default();
             Update::update(&mut hash, &[index]);
@@ -103,6 +104,7 @@ impl Fixture {
             part: payload(0, 32 << 10),
             keys: Mutex::new(HashMap::new()),
             file: std::array::from_fn(|i| Sha256::digest(payload(i as u8, 128 << 10)).into()),
+            download: file_mode.then(|| (0..8).flat_map(|i| payload(i, 128 << 10)).collect()),
         }
     }
 }
@@ -162,6 +164,9 @@ impl Client {
             0x62d6b459 => return Ok(()),
             PING | PING_DELAY => {
                 let value = c.u64()?;
+                if ctor == PING && value > 0 && self.fixture.download.is_some() {
+                    self.fixture.count.fetch_add(1, Ordering::Relaxed);
+                }
                 let mut out = PONG.to_le_bytes().to_vec();
                 u64s(&mut out, &[id, value]);
                 return self.send(session, &out);
@@ -274,6 +279,28 @@ impl Client {
                 }
                 u32s(&mut reply, &[0x997275b5]);
             }
+            0xbe5335be if self.fixture.download.is_some() => {
+                let flags = c.u32()?;
+                if flags & !1 != 0
+                    || c.u32()? != 0xbad07584
+                    || c.u64()? != 12345
+                    || c.u64()? != 789
+                    || c.bytes()? != b"loopback"
+                    || !c.bytes()?.is_empty()
+                {
+                    return Err(invalid("unexpected loopback file location"));
+                }
+                let offset =
+                    usize::try_from(c.u64()?).map_err(|_| invalid("invalid download offset"))?;
+                let limit = c.u32()? as usize;
+                let file = self.fixture.download.as_ref().unwrap();
+                if limit != 128 << 10 || offset > file.len() || offset % limit != 0 {
+                    return Err(invalid("unexpected loopback file range"));
+                }
+                let data = &file[offset..(offset + limit).min(file.len())];
+                u32s(&mut reply, &[0x096a18d5, 0xaa963b05, 0]);
+                wire::put_bytes(&mut reply, data);
+            }
             _ => {
                 eprintln!("unsupported fixture RPC constructor {ctor:08x}");
                 return Err(invalid("unsupported fixture RPC"));
@@ -337,12 +364,15 @@ fn handle(
         )?;
         (raw, salt, None)
     } else {
-        let (raw, salt, timestamp) = fixture
-            .keys
-            .lock()
-            .unwrap()
-            .remove(&first_id)
-            .ok_or_else(|| invalid("fixture does not recognize authorization key"))?;
+        let mut keys = fixture.keys.lock().unwrap();
+        let reused = if fixture.download.is_some() {
+            keys.get(&first_id).copied()
+        } else {
+            keys.remove(&first_id)
+        };
+        drop(keys);
+        let (raw, salt, timestamp) =
+            reused.ok_or_else(|| invalid("fixture does not recognize authorization key"))?;
         if timestamp.elapsed() >= Duration::from_secs(30) {
             return Err(invalid("fixture authorization key expired"));
         }
@@ -380,7 +410,7 @@ fn handle(
         if active_session.is_some_and(|v| v != message.session) {
             return Err(invalid("fixture session changed on one connection"));
         }
-        if active_session.is_none() {
+        if active_session.is_none() && client.fixture.download.is_none() {
             let id = grammers_crypto::AuthKey::from_bytes(key).key_id();
             client.fixture.keys.lock().unwrap().remove(&id);
         }
@@ -389,10 +419,10 @@ fn handle(
     }
 }
 
-fn serve(delay: Duration, prepare: Option<usize>) -> io::Result<()> {
+fn serve(delay: Duration, prepare: Option<usize>, file_mode: bool) -> io::Result<()> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     let identity = Arc::new(handshake::identity()?);
-    let fixture = Arc::new(Fixture::new(delay, prepare));
+    let fixture = Arc::new(Fixture::new(delay, prepare, file_mode));
     let addr = listener.local_addr()?;
     let result = json!({
         "address": addr.to_string(),
@@ -432,7 +462,8 @@ fn serve(delay: Duration, prepare: Option<usize>) -> io::Result<()> {
 fn main() -> io::Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     if let [mode, value, rest @ ..] = &args[..] {
-        if mode == "server" && rest.len() <= 1 {
+        let file_mode = mode == "file-server" && rest.is_empty();
+        if (mode == "server" && rest.len() <= 1) || file_mode {
             let delay = value
                 .parse::<u64>()
                 .ok()
@@ -449,10 +480,10 @@ fn main() -> io::Result<()> {
                         })
                 })
                 .transpose()?;
-            return serve(Duration::from_millis(delay), prepared);
+            return serve(Duration::from_millis(delay), prepared, file_mode);
         }
     }
     Err(invalid(
-        "usage: goygram-bench-dc server DELAY_MS [SERVER_DH_POOL_SIZE]",
+        "usage: goygram-bench-dc server DELAY_MS [SERVER_DH_POOL_SIZE] or file-server DELAY_MS",
     ))
 }

@@ -1,0 +1,27 @@
+{
+  "repeats": 7,
+  "timeout_seconds": 45,
+  "output_identity": {
+    "goygram": "2.0.0",
+    "source_commit": "428a75d112d6f470948716c215c0d37850e458e9",
+    "native_transport": "exact GoyGram 2.0.0 network crate, release profile",
+    "wheel": "goygram-2.0.0-cp313-abi3-manylinux_2_34_x86_64.whl",
+    "wheel_sha256": "6c0ad6b2e9832e1969b73dbe5d542589a4f98b4a1a9235989213d50a768e6051",
+    "python": "3.13.18",
+    "rust": "1.100.1",
+    "host": "Linux 6.18.64 x86_64, AMD EPYC 9V74, shared"
+  },
+  "suites": [
+    {
+      "group": "call-delivery",
+      "command": [
+        ".venv/bin/python",
+        "-I",
+        "benchmarks/native-v2/call_latency.py"
+      ],
+      "cpu": "2,4",
+      "default_iterations": 128,
+      "iterations": {}
+    }
+  ]
+}

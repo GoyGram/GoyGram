@@ -1,0 +1,11 @@
+[package]
+name = "goy-bench-network"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+goygram-net = { path = "../../../ext_rust/network" }
+libc = "0.2"
+serde_json = "1"
+tokio = { version = "1.46", features = ["rt-multi-thread", "net", "sync", "time", "io-util", "macros"] }
