@@ -11,7 +11,7 @@ from collections import deque
 from contextlib import suppress
 from hashlib import sha1
 from pathlib import Path
-from collections.abc import Coroutine, Sequence
+from collections.abc import Callable, Coroutine, Sequence
 from typing import Any, Literal, TYPE_CHECKING, TypedDict, cast
 from weakref import WeakSet
 from goygram.errors import (
@@ -181,6 +181,7 @@ class MTNet:
         self._auth_lock = asyncio.Lock()
         self._close_lock = asyncio.Lock()
         self._background_tasks: set[asyncio.Task[None]] = set()
+        self.secret_update_hook: Callable[[dict[str, Any]], bool] | None = None
 
     def update_layer(self, layer: int) -> None:
         self.layer = int(layer)
@@ -333,6 +334,9 @@ class MTNet:
             raise
         self._init_done = False
 
+    def emit_update(self, event: dict[str, Any]) -> None:
+        self._emit_update(event)
+
     def _emit_update(self, event: dict[str, Any]) -> None:
         events = self._rx_events
         if events is not None:
@@ -345,6 +349,18 @@ class MTNet:
             return
         update = cast(dict[str, Any], update)
         update_type = str(update.get("_", "unknown"))
+        if (
+            self.secret_update_hook is not None
+            and update_type
+            in {
+                "updateEncryption",
+                "updateNewEncryptedMessage",
+                "updateEncryptedMessagesRead",
+                "updateEncryptedChatTyping",
+            }
+            and self.secret_update_hook(update)
+        ):
+            return
         if update_type == "updateChannelTooLong":
             channel_id = update.get("channel_id")
             if isinstance(channel_id, int):

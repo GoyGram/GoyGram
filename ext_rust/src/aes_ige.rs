@@ -173,6 +173,55 @@ unsafe fn aes_ige_x86<const DECRYPT: bool>(
     }
 }
 
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "aes")]
+unsafe fn aes_ige_x86_in_place<const DECRYPT: bool>(
+    buf: &mut [u8],
+    keys: &HardwareRoundKeys,
+    iv: &mut [u8; 32],
+) {
+    use std::arch::x86_64::*;
+
+    let mut previous_input = _mm_loadu_si128(iv.as_ptr().add(16).cast());
+    let mut previous_output = _mm_loadu_si128(iv.as_ptr().cast());
+    if DECRYPT {
+        std::mem::swap(&mut previous_input, &mut previous_output);
+    }
+
+    let first_key = keys[0];
+    let last_key = _mm_xor_si128(keys[14], first_key);
+    let mut state = _mm_xor_si128(previous_output, first_key);
+    for offset in (0..buf.len()).step_by(16) {
+        let ptr = buf.as_mut_ptr().add(offset);
+        let input = _mm_loadu_si128(ptr.cast());
+        let final_round_key = _mm_xor_si128(previous_input, last_key);
+        let mut block = _mm_xor_si128(input, state);
+        for round_key in &keys[1..14] {
+            block = if DECRYPT {
+                _mm_aesdec_si128(block, *round_key)
+            } else {
+                _mm_aesenc_si128(block, *round_key)
+            };
+        }
+        state = if DECRYPT {
+            _mm_aesdeclast_si128(block, final_round_key)
+        } else {
+            _mm_aesenclast_si128(block, final_round_key)
+        };
+        let out = _mm_xor_si128(state, first_key);
+        _mm_storeu_si128(ptr.cast(), out);
+        previous_input = input;
+    }
+    let final_output = _mm_xor_si128(state, first_key);
+    if DECRYPT {
+        _mm_storeu_si128(iv.as_mut_ptr().cast(), previous_input);
+        _mm_storeu_si128(iv.as_mut_ptr().add(16).cast(), final_output);
+    } else {
+        _mm_storeu_si128(iv.as_mut_ptr().cast(), final_output);
+        _mm_storeu_si128(iv.as_mut_ptr().add(16).cast(), previous_input);
+    }
+}
+
 #[cfg(target_arch = "aarch64")]
 mod arm64 {
     use super::{aes256_round_keys, HardwareRoundKeys, MaybeUninit};
@@ -247,6 +296,48 @@ mod arm64 {
             x = out;
             y = m;
             off += 16;
+        }
+    }
+
+    #[target_feature(enable = "aes", enable = "neon")]
+    pub(super) unsafe fn run_in_place(
+        buf: &mut [u8],
+        keys: &HardwareRoundKeys,
+        iv: &mut [u8; 32],
+        direction: u8,
+    ) {
+        let mut x = vld1q_u8(if direction == 0 {
+            iv.as_ptr().add(16)
+        } else {
+            iv.as_ptr()
+        });
+        let mut y = vld1q_u8(if direction == 0 {
+            iv.as_ptr()
+        } else {
+            iv.as_ptr().add(16)
+        });
+        let mut off = 0usize;
+        while off < buf.len() {
+            let ptr = buf.as_mut_ptr().add(off);
+            let m = vld1q_u8(ptr);
+            let t = veorq_u8(m, x);
+            let out = if direction == 0 {
+                dec_block(t, keys)
+            } else {
+                enc_block(t, keys)
+            };
+            let out = veorq_u8(out, y);
+            vst1q_u8(ptr, out);
+            x = out;
+            y = m;
+            off += 16;
+        }
+        if direction == 0 {
+            vst1q_u8(iv.as_mut_ptr(), y);
+            vst1q_u8(iv.as_mut_ptr().add(16), x);
+        } else {
+            vst1q_u8(iv.as_mut_ptr(), x);
+            vst1q_u8(iv.as_mut_ptr().add(16), y);
         }
     }
 }
@@ -439,6 +530,133 @@ pub(crate) fn aes_ige_impl(
     cipher.write(&mut output.spare_capacity_mut()[..data.len()]);
     unsafe { output.set_len(data.len()) };
     Ok(output)
+}
+
+pub(crate) fn prepare_schedule(key: &[u8; 32]) -> Schedule {
+    #[cfg(target_arch = "x86_64")]
+    if has_hardware_aes() {
+        let (enc, dec) = unsafe {
+            let enc = ige_expand_keys(key);
+            (enc, ige_inv_keys(&enc))
+        };
+        return Schedule::Hardware {
+            enc: Zeroizing::new(enc),
+            dec: Zeroizing::new(dec),
+        };
+    }
+    #[cfg(target_arch = "aarch64")]
+    if has_hardware_aes() {
+        let (enc, dec) = unsafe {
+            let enc = arm64::expand(key);
+            (enc, arm64::inverse(enc))
+        };
+        return Schedule::Hardware {
+            enc: Zeroizing::new(enc),
+            dec: Zeroizing::new(dec),
+        };
+    }
+    Schedule::Portable(Aes256::new(key.into()))
+}
+
+pub(crate) fn aes_ige_in_place_prepared(
+    buf: &mut [u8],
+    schedule: &Schedule,
+    iv: &mut [u8; 32],
+    encrypt: bool,
+) -> Result<(), &'static str> {
+    if !buf.len().is_multiple_of(16) {
+        return Err("Data length must be a multiple of 16 bytes");
+    }
+    if buf.is_empty() {
+        return Ok(());
+    }
+    match schedule {
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+        Schedule::Hardware { enc, dec } => unsafe {
+            #[cfg(target_arch = "x86_64")]
+            if encrypt {
+                aes_ige_x86_in_place::<false>(buf, enc, iv);
+            } else {
+                aes_ige_x86_in_place::<true>(buf, dec, iv);
+            }
+            #[cfg(target_arch = "aarch64")]
+            arm64::run_in_place(buf, if encrypt { enc } else { dec }, iv, u8::from(encrypt));
+        },
+        Schedule::Portable(cipher) => {
+            let mut previous_input: [u8; 16] = iv[16..].try_into().unwrap();
+            let mut previous_output: [u8; 16] = iv[..16].try_into().unwrap();
+            if !encrypt {
+                std::mem::swap(&mut previous_input, &mut previous_output);
+            }
+            for chunk in buf.chunks_exact_mut(16) {
+                let mut input = [0u8; 16];
+                input.copy_from_slice(chunk);
+                let mut block = Block::from(std::array::from_fn::<_, 16, _>(|i| {
+                    input[i] ^ previous_output[i]
+                }));
+                if encrypt {
+                    cipher.encrypt_block(&mut block);
+                } else {
+                    cipher.decrypt_block(&mut block);
+                }
+                for (i, byte) in chunk.iter_mut().enumerate() {
+                    previous_output[i] = block[i] ^ previous_input[i];
+                    *byte = previous_output[i];
+                }
+                previous_input = input;
+            }
+            if encrypt {
+                iv[..16].copy_from_slice(&previous_output);
+                iv[16..].copy_from_slice(&previous_input);
+            } else {
+                iv[..16].copy_from_slice(&previous_input);
+                iv[16..].copy_from_slice(&previous_output);
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn aes_ige_in_place(
+    buf: &mut [u8],
+    key: &[u8; 32],
+    iv: &mut [u8; 32],
+    encrypt: bool,
+) -> Result<(), &'static str> {
+    if !buf.len().is_multiple_of(16) {
+        return Err("Data length must be a multiple of 16 bytes");
+    }
+    if buf.is_empty() {
+        return Ok(());
+    }
+    #[cfg(target_arch = "x86_64")]
+    if has_hardware_aes() {
+        unsafe {
+            let enc = Zeroizing::new(ige_expand_keys(key));
+            if encrypt {
+                aes_ige_x86_in_place::<false>(buf, &enc, iv);
+            } else {
+                let dec = Zeroizing::new(ige_inv_keys(&enc));
+                aes_ige_x86_in_place::<true>(buf, &dec, iv);
+            }
+        }
+        return Ok(());
+    }
+    #[cfg(target_arch = "aarch64")]
+    if has_hardware_aes() {
+        unsafe {
+            let enc = Zeroizing::new(arm64::expand(key));
+            if encrypt {
+                arm64::run_in_place(buf, &enc, iv, 1);
+            } else {
+                let dec = Zeroizing::new(arm64::inverse(*enc));
+                arm64::run_in_place(buf, &dec, iv, 0);
+            }
+        }
+        return Ok(());
+    }
+    let schedule = Schedule::Portable(Aes256::new(key.into()));
+    aes_ige_in_place_prepared(buf, &schedule, iv, encrypt)
 }
 
 #[cfg(test)]

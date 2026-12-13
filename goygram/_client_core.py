@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from goygram.core.disp import Middleware
     from goygram.core.fsm import AsyncStorage
     from goygram.filters import Filter, FilterLike
+    from goygram.secret import SecretManager
     from goygram.session import Session
     from goygram.transports.botapi import BotNet
     from goygram.transports.mtproto import MTNet
@@ -156,6 +157,12 @@ class AppCore(EntityPersistence, ClientMedia):
         self.inline_hook: list[InlineFn] = HookList()
         self.poll_hook: list[PollFn] = HookList()
         self.member_hook: list[MemFn] = HookList()
+        self.secret_request_hook: list[Fn] = HookList()
+        self.secret_msg_hook: list[Fn] = HookList()
+        self.secret_read_hook: list[Fn] = HookList()
+        self.secret_screenshot_hook: list[Fn] = HookList()
+        self.secret_update_hook: list[Fn] = HookList()
+        self._secret: SecretManager | None = None
         self.stop_ev = asyncio.Event()
         self.log = get_logger("goygram.app")
         self.api_id = api_id
@@ -206,6 +213,7 @@ class AppCore(EntityPersistence, ClientMedia):
             self._init_tl_schema(offline_schema=offline_schema)
             self._load_vault_from_disk(session_name, api_id, api_hash, self.session)
             self.mt.entity_flush_hook = self._entity_cache_schedule
+            self.mt.secret_update_hook = self._handle_secret_update
 
     def _new_bot_transport(self, cfg: BotCfg) -> BotNet:
         from goygram.transports.botapi import BotNet
@@ -354,6 +362,181 @@ class AppCore(EntityPersistence, ClientMedia):
         from goygram.filters import command as _cmd_filt
 
         return self._reg(self.hook, None, _cmd_filt(*name))
+
+    def on_secret_request(self, fn: Fn | None = None, *, filt: FilterLike | None = None, once: bool = False):
+        return self._reg(self.secret_request_hook, fn, filt, once)
+
+    def on_secret_message(self, fn: Fn | None = None, *, filt: FilterLike | None = None, once: bool = False):
+        return self._reg(self.secret_msg_hook, fn, filt, once)
+
+    def on_secret_read(self, fn: Fn | None = None, *, filt: FilterLike | None = None, once: bool = False):
+        return self._reg(self.secret_read_hook, fn, filt, once)
+
+    def on_secret_screenshot(
+        self,
+        fn: Fn | None = None,
+        *,
+        filt: FilterLike | None = None,
+        once: bool = False,
+    ):
+        return self._reg(self.secret_screenshot_hook, fn, filt, once)
+
+    def on_secret_update(self, fn: Fn | None = None, *, filt: FilterLike | None = None, once: bool = False):
+        return self._reg(self.secret_update_hook, fn, filt, once)
+
+    def _require_secret(self) -> SecretManager:
+        if self._secret is None:
+            if self.mt is None:
+                raise RuntimeError("secret chats require MTProto transport")
+            from goygram.secret import SecretManager
+
+            secret_path = (
+                (
+                    self.session.path.with_suffix(".secret")
+                    if self.session.path is not None
+                    else Path(f"{self.session_name}.secret")
+                )
+                if self.session.persist
+                else None
+            )
+            self._secret = SecretManager(
+                self.mt,
+                self.bus,
+                store_path=secret_path,
+                session_name=Path(self.session.name).name,
+            )
+        return self._secret
+
+    @property
+    def secret(self) -> SecretManager:
+        return self._require_secret()
+
+    def _handle_secret_update(self, update: dict[str, Any]) -> bool:
+        return self._require_secret().handle_update(update)
+
+    async def start_secret_chat(self, user: int | str | dict[str, Any]) -> dict[str, Any]:
+        return await self._require_secret().start_chat(user)
+
+    async def accept_secret_chat(self, chat_id: int) -> dict[str, Any]:
+        return await self._require_secret().accept_chat(chat_id)
+
+    async def discard_secret_chat(self, chat_id: int, *, delete_history: bool = False) -> bool:
+        return await self._require_secret().discard_chat(chat_id, delete_history=delete_history)
+
+    async def send_secret(
+        self,
+        chat_id: int,
+        text: str,
+        *,
+        parse_mode: str | None = None,
+        entities: list[dict[str, Any]] | None = None,
+        media: dict[str, Any] | None = None,
+        ttl: int | None = None,
+        reply_to_random_id: int | None = None,
+        silent: bool = False,
+        via_bot_name: str | None = None,
+        grouped_id: int | None = None,
+    ) -> dict[str, Any]:
+        return await self._require_secret().send_message(
+            chat_id,
+            text,
+            parse_mode=parse_mode,
+            entities=entities,
+            media=media,
+            ttl=ttl,
+            reply_to_random_id=reply_to_random_id,
+            silent=silent,
+            via_bot_name=via_bot_name,
+            grouped_id=grouped_id,
+        )
+
+    async def send_secret_file(
+        self,
+        chat_id: int,
+        source: str | os.PathLike[str] | bytes | bytearray | memoryview,
+        *,
+        caption: str = "",
+        parse_mode: str | None = None,
+        media_type: str = "document",
+        mime_type: str | None = None,
+        file_name: str | None = None,
+        thumb: bytes = b"",
+        thumb_w: int = 0,
+        thumb_h: int = 0,
+        w: int = 0,
+        h: int = 0,
+        duration: int = 0,
+        ttl: int | None = None,
+        reply_to_random_id: int | None = None,
+        silent: bool = False,
+        part_size: int = 524288,
+        progress: Any = None,
+    ) -> dict[str, Any]:
+        return await self._require_secret().send_file(
+            chat_id,
+            source,
+            caption=caption,
+            parse_mode=parse_mode,
+            media_type=media_type,
+            mime_type=mime_type,
+            file_name=file_name,
+            thumb=thumb,
+            thumb_w=thumb_w,
+            thumb_h=thumb_h,
+            w=w,
+            h=h,
+            duration=duration,
+            ttl=ttl,
+            reply_to_random_id=reply_to_random_id,
+            silent=silent,
+            part_size=part_size,
+            progress=progress,
+        )
+
+    async def download_secret_file(
+        self,
+        file_info: dict[str, Any],
+        key: bytes,
+        iv: bytes,
+        size: int,
+        destination: str | os.PathLike[str] | None = None,
+        *,
+        limit: int = 524288,
+        progress: Any = None,
+    ) -> bytes | Path:
+        return await self._require_secret().download_file(
+            file_info, key, iv, size, destination, limit=limit, progress=progress
+        )
+
+    async def set_secret_ttl(self, chat_id: int, seconds: int) -> dict[str, Any]:
+        return await self._require_secret().set_ttl(chat_id, seconds)
+
+    async def read_secret(
+        self,
+        chat_id: int,
+        max_date: int,
+        *,
+        random_ids: list[int] | None = None,
+    ) -> dict[str, Any]:
+        return await self._require_secret().read_history(chat_id, max_date, random_ids=random_ids)
+
+    async def delete_secret_messages(self, chat_id: int, random_ids: list[int]) -> dict[str, Any]:
+        return await self._require_secret().delete_messages(chat_id, random_ids)
+
+    async def flush_secret_history(self, chat_id: int) -> dict[str, Any]:
+        return await self._require_secret().flush_history(chat_id)
+
+    async def send_secret_typing(self, chat_id: int, *, typing: bool = True) -> dict[str, Any]:
+        return await self._require_secret().send_typing(chat_id, typing=typing)
+
+    def secret_fingerprint(self, chat_id: int) -> dict[str, Any]:
+        return self._require_secret().fingerprint(chat_id)
+
+    def get_secret_chat(self, chat_id: int) -> dict[str, Any] | None:
+        return self._require_secret().get_chat(chat_id)
+
+    def secret_chats(self) -> list[dict[str, Any]]:
+        return self._require_secret().chats()
 
     @property
     def transport(self) -> str:
@@ -998,6 +1181,8 @@ class AppCore(EntityPersistence, ClientMedia):
             await self.fsm.stop()
             if self.bot:
                 await self.bot.close()
+            if self._secret is not None:
+                await self._secret.close()
             if self.mt:
                 await self.mt.close()
         finally:

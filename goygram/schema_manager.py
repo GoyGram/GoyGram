@@ -16,6 +16,7 @@ SCHEMA_URL = "https://raw.githubusercontent.com/telegramdesktop/tdesktop/dev/Tel
 MTPROTO_SCHEMA_URL = (
     "https://raw.githubusercontent.com/telegramdesktop/tdesktop/dev/Telegram/SourceFiles/mtproto/scheme/mtproto.tl"
 )
+SECRET_SCHEMA_URL = "https://raw.githubusercontent.com/tdlib/td/master/td/generate/scheme/secret_api.tl"
 CURRENT_LAYER_FLOOR = 229
 REFRESH_INTERVAL = 6 * 3600
 
@@ -24,10 +25,13 @@ CACHE_SCHEMA_PATH = CACHE_DIR / "api.tl"
 CACHE_ETAG_PATH = CACHE_DIR / "api.tl.etag"
 CACHE_MTPROTO_PATH = CACHE_DIR / "mtproto.tl"
 CACHE_MTPROTO_ETAG_PATH = CACHE_DIR / "mtproto.tl.etag"
+CACHE_SECRET_PATH = CACHE_DIR / "secret.tl"
+CACHE_SECRET_ETAG_PATH = CACHE_DIR / "secret.tl.etag"
 CACHE_LAYER_PATH = CACHE_DIR / "schema.layer"
 
 _fetch_lock = threading.Lock()
 _managed_extension: SchemaExtension | None = None
+_secret_schema_loaded = False
 
 
 _API_CONTRACT = {
@@ -388,6 +392,46 @@ def _active_layer(ext_module: SchemaExtension) -> int:
         return 0
 
 
+class SecretSchemaExtension(Protocol):
+    def load_secret_schema_tl(self, tl_text: str) -> Mapping[str, int]: ...
+    def secret_schema_info(self) -> Mapping[str, int]: ...
+
+
+def ensure_secret_schema(ext_module: SecretSchemaExtension) -> int:
+    global _secret_schema_loaded
+    if not _secret_schema_loaded:
+        with _fetch_lock:
+            if not _secret_schema_loaded:
+                if CACHE_SECRET_PATH.exists():
+                    try:
+                        cached = CACHE_SECRET_PATH.read_text(encoding="utf-8")
+                        if cached.strip():
+                            ext_module.load_secret_schema_tl(cached)
+                    except Exception as exc:
+                        log.debug("Cached secret schema skipped: %s", exc)
+                _secret_schema_loaded = True
+    return int(ext_module.secret_schema_info().get("layer", 144) or 144)
+
+
+def _refresh_secret_schema() -> None:
+    if not _secret_schema_loaded:
+        return
+    try:
+        from goygram import ext
+
+        etag = CACHE_SECRET_ETAG_PATH.read_text().strip() if CACHE_SECRET_ETAG_PATH.exists() else None
+        text, new_etag = _http_get(SECRET_SCHEMA_URL, etag)
+        if not text or not text.strip():
+            return
+        info = ext.load_secret_schema_tl(text)
+        _atomic_write(CACHE_SECRET_PATH, text)
+        if new_etag:
+            _atomic_write(CACHE_SECRET_ETAG_PATH, new_etag)
+        log.info("Secret schema hot-reloaded layer=%s", info.get("layer"))
+    except Exception as exc:
+        log.debug("Background secret schema update skipped: %s", exc)
+
+
 def _background_update(
     ext_module: SchemaExtension,
     on_layer: Callable[[int], None] | None = None,
@@ -399,6 +443,7 @@ def _background_update(
         time.sleep(delay)
         delay = REFRESH_INTERVAL
         try:
+            _refresh_secret_schema()
             candidate = pending or _fetch_schema(max(_active_layer(ext_module), CURRENT_LAYER_FLOOR))
             pending = None
             if candidate is None:

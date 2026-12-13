@@ -59,7 +59,7 @@ class EntityPersistence:
     _entity_cache_closing: bool
 
     def _init_tl_schema(self, *, offline_schema: bool = False) -> None:
-        from goygram.schema_manager import init_schema, CURRENT_LAYER_FLOOR
+        from goygram.schema_manager import CURRENT_LAYER_FLOOR, init_schema
         from goygram import ext as _ext
 
         mt = self.mt

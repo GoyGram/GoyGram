@@ -13,6 +13,7 @@ mod mtproto_packet;
 mod network;
 mod mtproxy;
 mod schema_tl;
+mod secret;
 mod tl_decode;
 mod tl_encode;
 mod tl_schema;
@@ -163,6 +164,7 @@ fn ext(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(aes_ige_fast_path, m)?)?;
     m.add_function(wrap_pyfunction!(aes_ige_dec, m)?)?;
     vault_gcm::register(m)?;
+    secret::register(m)?;
     m.add_function(wrap_pyfunction!(html_entities::html_parse_entities, m)?)?;
     m.add_function(wrap_pyfunction!(utf16::utf16_fix_entities, m)?)?;
     Ok(())

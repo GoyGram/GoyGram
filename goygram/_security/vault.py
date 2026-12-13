@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from typing import Any, Protocol, cast
 import hashlib
 import secrets as _secrets
+from goygram import ext as _native_extension
 from goygram._security.payload import field
 from goygram.logging import get_logger
 
@@ -34,17 +35,10 @@ class _Extension(Protocol):
     def serialize_constructor(self, name: str, args: Mapping[str, Any]) -> bytes: ...
 
 
-try:
-    from goygram import ext as _native_extension
-except Exception:
-    _rx: _Extension | None = None
-else:
-    _rx = cast(_Extension, _native_extension)
+_rx = cast(_Extension, _native_extension)
 
 
 def extension() -> _Extension:
-    if _rx is None:
-        raise RuntimeError("goygram Rust extension is unavailable")
     return _rx
 
 

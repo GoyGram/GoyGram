@@ -48,6 +48,11 @@ _EVENT_HOOKS: dict[object, str] = {
     "cb": "cb_hook",
     "inline": "inline_hook",
     "member": "member_hook",
+    "secret_request": "secret_request_hook",
+    "secret_msg": "secret_msg_hook",
+    "secret_read": "secret_read_hook",
+    "secret_screenshot": "secret_screenshot_hook",
+    "secret_update": "secret_update_hook",
 }
 
 

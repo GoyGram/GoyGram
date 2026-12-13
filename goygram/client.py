@@ -168,6 +168,27 @@ class GoyGram:
         """Register a handler that receives the normalized update object."""
         return self.core.on_update(fn, filt=filt, once=once)
 
+    def on_secret_request(self, fn: Fn | None = None, *, filt: FilterLike | None = None, once: bool = False):
+        return self.core.on_secret_request(fn, filt=filt, once=once)
+
+    def on_secret_message(self, fn: Fn | None = None, *, filt: FilterLike | None = None, once: bool = False):
+        return self.core.on_secret_message(fn, filt=filt, once=once)
+
+    def on_secret_read(self, fn: Fn | None = None, *, filt: FilterLike | None = None, once: bool = False):
+        return self.core.on_secret_read(fn, filt=filt, once=once)
+
+    def on_secret_screenshot(
+        self,
+        fn: Fn | None = None,
+        *,
+        filt: FilterLike | None = None,
+        once: bool = False,
+    ):
+        return self.core.on_secret_screenshot(fn, filt=filt, once=once)
+
+    def on_secret_update(self, fn: Fn | None = None, *, filt: FilterLike | None = None, once: bool = False):
+        return self.core.on_secret_update(fn, filt=filt, once=once)
+
     def help(self) -> None:
         """Print available methods for the active Telegram interfaces."""
         self.core.help()
