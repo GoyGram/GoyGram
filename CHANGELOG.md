@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.0.0](https://github.com/GoyGram/GoyGram/releases/tag/v2.0.0) · Macro
+
+GoyGram 2.0 moves the MTProto connection into Rust. Python stays the application interface, so you still register handlers and make Bot API and MTProto calls in the same app.
+
+### What's new since 1.0.0
+
+- Rust handles MTProto connection setup, route selection, reconnects, key exchange, encrypted packet I/O, and framing. The HTTP Bot API still uses aiohttp.
+- MTProto user accounts can request or explicitly accept an end-to-end encrypted secret chat, exchange text and encrypted files, set message lifetimes, and check key fingerprints.
+- The MTProto call API covers one-to-one voice and video, group calls, and RTMP. The media API accepts encoded audio and video; it does not capture a microphone or camera. Local tests exercise compatible endpoints; they do not establish interoperability with every Telegram client.
+- HTML-to-entity parsing now uses the native parser, including UTF-16 offsets used by Telegram.
+
+### Before upgrading
+
+- Use CPython 3.13 or newer and install a build with the Rust extension. The old Python-only fallbacks were removed.
+- If you passed the unused third argument to `chunk_text`, remove it. The function takes the text and chunk size.
+- Check explicit `mt_proxy_url` settings. Standard and `dd` MTProxy secrets are supported; fake-TLS (`ee`) secrets are not. WebSocket routes need a compatible endpoint.
+- Back up the vault and the encrypted `.secret` file together if you use secret chats. Keep the same session name and vault key when moving them. An exported session string alone does not carry secret-chat state.
+
 ## [1.0.0](https://github.com/GoyGram/GoyGram/releases/tag/v1.0.0) · Macro
 
 GoyGram is out of beta! Bot API and MTProto still share one Python application, one set of handlers, and one Rust core. This release clears out the beta-era shims and makes the code you depend on easier to navigate.

@@ -1,0 +1,151 @@
+{
+  "server": [
+    "/tmp/goygram-bench/bin/goygram-bench-dc"
+  ],
+  "client_cpu": "2",
+  "server_cpu": "4",
+  "repeats": 10,
+  "delays_ms": [
+    0,
+    20
+  ],
+  "profiles": [
+    "ping",
+    "state",
+    "send",
+    "upload",
+    "dialog",
+    "file",
+    "batch"
+  ],
+  "timeout_secs": 12,
+  "adapters": [
+    {
+      "name": "GoyGram 2.0.0",
+      "command": [
+        ".venv/bin/python",
+        "benchmarks/mtproto/cold/bench.py",
+        "{endpoint}",
+        "{profile}",
+        "/tmp/goygram-bench/schema"
+      ],
+      "profiles": [
+        "ping",
+        "state",
+        "send",
+        "upload",
+        "dialog",
+        "file",
+        "batch"
+      ]
+    },
+    {
+      "name": "Pyrogram 2.0.106",
+      "command": [
+        ".venv/bin/python",
+        "benchmarks/mtproto/cold/pyrogram_family.py",
+        "pyrogram",
+        "pyrogram",
+        "{endpoint}",
+        "{profile}"
+      ],
+      "profiles": [
+        "ping",
+        "state",
+        "send",
+        "upload"
+      ]
+    },
+    {
+      "name": "Grammers 0.12.0",
+      "command": [
+        "/tmp/goygram-bench/bin/g35-grammers-cold",
+        "{endpoint}",
+        "{profile}"
+      ],
+      "profiles": [
+        "ping",
+        "state",
+        "send",
+        "upload",
+        "dialog"
+      ]
+    },
+    {
+      "name": "Hydrogram 0.2.0",
+      "command": [
+        "/tmp/goygram-bench/hydrogram/bin/python",
+        "benchmarks/mtproto/cold/pyrogram_family.py",
+        "hydrogram",
+        "hydrogram",
+        "{endpoint}",
+        "{profile}"
+      ],
+      "profiles": [
+        "ping",
+        "state",
+        "send",
+        "upload"
+      ]
+    },
+    {
+      "name": "Kurigram 2.2.28",
+      "command": [
+        "/tmp/goygram-bench/kurigram/bin/python",
+        "benchmarks/mtproto/cold/pyrogram_family.py",
+        "kurigram",
+        "pyrogram",
+        "{endpoint}",
+        "{profile}"
+      ],
+      "profiles": [
+        "ping",
+        "state",
+        "send",
+        "upload"
+      ]
+    },
+    {
+      "name": "Telethon 1.46.0 / cryptg 0.6.1",
+      "command": [
+        "env",
+        "BENCH_CRYPTO=cryptg",
+        ".venv/bin/python",
+        "benchmarks/mtproto/cold/telethon_cold.py",
+        "{endpoint}",
+        "{profile}",
+        "1"
+      ],
+      "profiles": [
+        "ping",
+        "state",
+        "send",
+        "upload",
+        "dialog",
+        "file",
+        "batch"
+      ]
+    },
+    {
+      "name": "Teleproto 1.236.0",
+      "command": [
+        "env",
+        "NODE_PATH=benchmarks/mtproto/node_modules",
+        "node",
+        "benchmarks/mtproto/cold/teleproto_cold.cjs",
+        "{endpoint}",
+        "{profile}",
+        "1"
+      ],
+      "profiles": [
+        "ping",
+        "state",
+        "send",
+        "upload",
+        "dialog",
+        "file",
+        "batch"
+      ]
+    }
+  ]
+}

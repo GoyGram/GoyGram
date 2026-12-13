@@ -14,10 +14,22 @@ from urllib.parse import urlparse
 TOKEN = os.environ.get("BOT_BENCH_TOKEN", "12345:local-test-only")
 if TOKEN not in {"12345:local-test-only", "12345:00000000000000000000000000000000000"}:
     raise SystemExit("benchmark requires a synthetic fixture token")
-LIBS = {"GoyGram": "goygram", "aiogram": "aiogram", "python-telegram-bot": "python-telegram-bot"}
+LIBS = {
+    "GoyGram": "goygram",
+    "aiogram": "aiogram",
+    "python-telegram-bot": "python-telegram-bot",
+    "pyTelegramBotAPI": "pytelegrambotapi",
+    "telepot": "telepot",
+}
 
 
 def expected_value(value):
+    if type(value).__module__ == "telebot.types":
+        return {
+            "from" if key == "from_user" else key: expected_value(item)
+            for key, item in vars(value).items()
+            if item is not None and not key.startswith("_")
+        }
     if hasattr(value, "model_dump"):
         value = value.model_dump(by_alias=True, exclude_none=True)
     elif hasattr(value, "to_dict"):
@@ -51,6 +63,60 @@ async def adapter(name, base, stack):
             if "reply_markup" in args:
                 args["reply_markup"] = types.InlineKeyboardMarkup.model_validate(args["reply_markup"])
             return await bot(getattr(methods, method[0].upper() + method[1:])(**args))
+
+        return call
+
+    if name == "pyTelegramBotAPI":
+        from telebot import asyncio_helper, types
+        from telebot.async_telebot import AsyncTeleBot
+
+        asyncio_helper.API_URL = base + "/bot{0}/{1}"
+        bot = AsyncTeleBot(TOKEN)
+        stack.push_async_callback(bot.close_session)
+        methods = {
+            "getMe": bot.get_me,
+            "sendMessage": bot.send_message,
+            "editMessageReplyMarkup": bot.edit_message_reply_markup,
+            "answerCallbackQuery": bot.answer_callback_query,
+            "getChat": bot.get_chat,
+            "deleteMessage": bot.delete_message,
+            "getUpdates": bot.get_updates,
+        }
+
+        async def call(method, params):
+            args = dict(params)
+            if "reply_markup" in args:
+                args["reply_markup"] = types.InlineKeyboardMarkup.de_json(args["reply_markup"])
+            return await methods[method](**args)
+
+        return call
+
+    if name == "telepot":
+        import telepot
+
+        def local_url(request, **_):
+            token, method, _, _ = request
+            if token != TOKEN:
+                raise ValueError("unexpected benchmark token")
+            return f"{base}/bot{token}/{method}"
+
+        telepot.api._methodurl = local_url
+        bot = telepot.Bot(TOKEN)
+        methods = {
+            "getMe": bot.getMe,
+            "sendMessage": bot.sendMessage,
+            "editMessageReplyMarkup": bot.editMessageReplyMarkup,
+            "answerCallbackQuery": bot.answerCallbackQuery,
+            "getChat": bot.getChat,
+            "deleteMessage": bot.deleteMessage,
+            "getUpdates": bot.getUpdates,
+        }
+
+        async def call(method, params):
+            args = dict(params)
+            if method in ("editMessageReplyMarkup", "deleteMessage"):
+                args["msg_identifier"] = (args.pop("chat_id"), args.pop("message_id"))
+            return methods[method](**args)
 
         return call
 

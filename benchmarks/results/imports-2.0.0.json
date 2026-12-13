@@ -1,0 +1,583 @@
+{
+  "benchmark": "import",
+  "environment": {
+    "cpu_affinity": "0",
+    "page_size": 4096.0
+  },
+  "parameters": {
+    "runs": 9
+  },
+  "rows": [
+    {
+      "case": "cold_import",
+      "implementation": "goygram",
+      "language": "Python",
+      "metric": "latency",
+      "samples": [
+        4.162092,
+        2.777636,
+        2.933921,
+        4.163144,
+        3.620956,
+        8.059575,
+        3.102646,
+        2.958538,
+        8.436653
+      ],
+      "unit": "ms",
+      "value": 3.620956
+    },
+    {
+      "case": "post_import_rss",
+      "implementation": "goygram",
+      "language": "Python",
+      "metric": "rss_delta",
+      "samples": [
+        0.75,
+        0.7421875,
+        0.7421875,
+        0.7421875,
+        0.74609375,
+        0.7421875,
+        0.7421875,
+        0.74609375,
+        0.74609375
+      ],
+      "unit": "MiB",
+      "value": 0.7421875
+    },
+    {
+      "case": "post_import_rss",
+      "implementation": "goygram",
+      "language": "Python",
+      "metric": "rss_total",
+      "samples": [
+        12.11328125,
+        12.11328125,
+        12.109375,
+        12.11328125,
+        12.11328125,
+        12.11328125,
+        12.11328125,
+        12.11328125,
+        12.11328125
+      ],
+      "unit": "MiB",
+      "value": 12.11328125
+    },
+    {
+      "case": "cold_import",
+      "implementation": "telethon",
+      "language": "Python",
+      "metric": "latency",
+      "samples": [
+        269.126682,
+        485.080289,
+        268.150468,
+        250.589877,
+        260.868346,
+        213.78128,
+        482.103146,
+        309.475179,
+        293.365756
+      ],
+      "unit": "ms",
+      "value": 269.126682
+    },
+    {
+      "case": "post_import_rss",
+      "implementation": "telethon",
+      "language": "Python",
+      "metric": "rss_delta",
+      "samples": [
+        51.72265625,
+        51.72265625,
+        51.75,
+        51.67578125,
+        51.7265625,
+        51.6953125,
+        51.71875,
+        51.703125,
+        51.671875
+      ],
+      "unit": "MiB",
+      "value": 51.71875
+    },
+    {
+      "case": "post_import_rss",
+      "implementation": "telethon",
+      "language": "Python",
+      "metric": "rss_total",
+      "samples": [
+        63.0859375,
+        63.0859375,
+        63.125,
+        63.046875,
+        63.09765625,
+        63.0625,
+        63.08203125,
+        63.0703125,
+        63.0390625
+      ],
+      "unit": "MiB",
+      "value": 63.08203125
+    },
+    {
+      "case": "cold_import",
+      "implementation": "aiogram",
+      "language": "Python",
+      "metric": "latency",
+      "samples": [
+        2252.178456,
+        1952.689018,
+        2940.012581,
+        2108.887782,
+        2147.9613,
+        2402.911603,
+        2013.251186,
+        5453.373491,
+        1974.209797
+      ],
+      "unit": "ms",
+      "value": 2147.9613
+    },
+    {
+      "case": "post_import_rss",
+      "implementation": "aiogram",
+      "language": "Python",
+      "metric": "rss_delta",
+      "samples": [
+        148.5625,
+        148.36328125,
+        148.24609375,
+        148.08984375,
+        148.37109375,
+        148.140625,
+        148.6015625,
+        148.34375,
+        148.0390625
+      ],
+      "unit": "MiB",
+      "value": 148.34375
+    },
+    {
+      "case": "post_import_rss",
+      "implementation": "aiogram",
+      "language": "Python",
+      "metric": "rss_total",
+      "samples": [
+        159.93359375,
+        159.73046875,
+        159.61328125,
+        159.4609375,
+        159.7421875,
+        159.515625,
+        159.96875,
+        159.71484375,
+        159.41015625
+      ],
+      "unit": "MiB",
+      "value": 159.71484375
+    },
+    {
+      "case": "cold_import",
+      "implementation": "pyrogram",
+      "language": "Python",
+      "metric": "latency",
+      "samples": [
+        437.987009,
+        475.656694,
+        323.143117,
+        313.261881,
+        358.840021,
+        885.217013,
+        322.194376,
+        918.977949,
+        265.741736
+      ],
+      "unit": "ms",
+      "value": 358.840021
+    },
+    {
+      "case": "post_import_rss",
+      "implementation": "pyrogram",
+      "language": "Python",
+      "metric": "rss_delta",
+      "samples": [
+        34.62109375,
+        34.61328125,
+        34.6171875,
+        34.609375,
+        34.61328125,
+        34.6171875,
+        34.6171875,
+        34.6171875,
+        34.5546875
+      ],
+      "unit": "MiB",
+      "value": 34.6171875
+    },
+    {
+      "case": "post_import_rss",
+      "implementation": "pyrogram",
+      "language": "Python",
+      "metric": "rss_total",
+      "samples": [
+        45.984375,
+        45.97265625,
+        45.98046875,
+        45.9765625,
+        45.984375,
+        45.984375,
+        45.984375,
+        45.984375,
+        45.921875
+      ],
+      "unit": "MiB",
+      "value": 45.984375
+    },
+    {
+      "case": "cold_import",
+      "implementation": "python-telegram-bot",
+      "language": "Python",
+      "metric": "latency",
+      "samples": [
+        108.316111,
+        153.695418,
+        113.246836,
+        129.229131,
+        193.470039,
+        103.214726,
+        337.405797,
+        99.463702,
+        96.836522
+      ],
+      "unit": "ms",
+      "value": 113.246836
+    },
+    {
+      "case": "post_import_rss",
+      "implementation": "python-telegram-bot",
+      "language": "Python",
+      "metric": "rss_delta",
+      "samples": [
+        18.76171875,
+        26.9296875,
+        27.05859375,
+        27.265625,
+        27.42578125,
+        27.3125,
+        26.98046875,
+        27.05859375,
+        26.921875
+      ],
+      "unit": "MiB",
+      "value": 27.05859375
+    },
+    {
+      "case": "post_import_rss",
+      "implementation": "python-telegram-bot",
+      "language": "Python",
+      "metric": "rss_total",
+      "samples": [
+        30.125,
+        38.29296875,
+        38.42578125,
+        38.62890625,
+        38.796875,
+        38.6796875,
+        38.35546875,
+        38.42578125,
+        38.29296875
+      ],
+      "unit": "MiB",
+      "value": 38.42578125
+    },
+    {
+      "case": "cold_import",
+      "implementation": "grammY",
+      "language": "TypeScript",
+      "metric": "latency",
+      "samples": [
+        31.763586,
+        58.071397,
+        23.383767,
+        31.774782,
+        26.823311,
+        47.630285,
+        43.536786,
+        23.051346,
+        22.997164
+      ],
+      "unit": "ms",
+      "value": 31.763586
+    },
+    {
+      "case": "post_import_rss",
+      "implementation": "grammY",
+      "language": "TypeScript",
+      "metric": "rss_delta",
+      "samples": [
+        6.09375,
+        5.9921875,
+        6.171875,
+        6.08984375,
+        5.9296875,
+        5.96484375,
+        6.08203125,
+        5.91015625,
+        5.94921875
+      ],
+      "unit": "MiB",
+      "value": 5.9921875
+    },
+    {
+      "case": "post_import_rss",
+      "implementation": "grammY",
+      "language": "TypeScript",
+      "metric": "rss_total",
+      "samples": [
+        43.40625,
+        43.32421875,
+        43.35546875,
+        43.359375,
+        43.171875,
+        43.2421875,
+        43.31640625,
+        43.2890625,
+        43.265625
+      ],
+      "unit": "MiB",
+      "value": 43.31640625
+    },
+    {
+      "case": "cold_import",
+      "implementation": "Telegraf",
+      "language": "TypeScript",
+      "metric": "latency",
+      "samples": [
+        30.295143,
+        37.97216,
+        31.531015,
+        28.037869,
+        29.906916,
+        60.2563,
+        72.491258,
+        38.348475,
+        36.92369
+      ],
+      "unit": "ms",
+      "value": 36.92369
+    },
+    {
+      "case": "post_import_rss",
+      "implementation": "Telegraf",
+      "language": "TypeScript",
+      "metric": "rss_delta",
+      "samples": [
+        5.484375,
+        5.53125,
+        5.59375,
+        5.6875,
+        5.59375,
+        5.92578125,
+        5.8125,
+        5.60546875,
+        5.62890625
+      ],
+      "unit": "MiB",
+      "value": 5.60546875
+    },
+    {
+      "case": "post_import_rss",
+      "implementation": "Telegraf",
+      "language": "TypeScript",
+      "metric": "rss_total",
+      "samples": [
+        42.7890625,
+        42.828125,
+        42.86328125,
+        43.01953125,
+        42.8671875,
+        43.23828125,
+        43.13671875,
+        42.875,
+        42.9453125
+      ],
+      "unit": "MiB",
+      "value": 42.875
+    },
+    {
+      "case": "cold_import",
+      "implementation": "Teleproto",
+      "language": "TypeScript",
+      "metric": "latency",
+      "samples": [
+        1182.676211,
+        569.937469,
+        342.772296,
+        220.134959,
+        231.557177,
+        437.882396,
+        392.885952,
+        701.354259,
+        201.177955
+      ],
+      "unit": "ms",
+      "value": 392.885952
+    },
+    {
+      "case": "post_import_rss",
+      "implementation": "Teleproto",
+      "language": "TypeScript",
+      "metric": "rss_delta",
+      "samples": [
+        57.34375,
+        57.171875,
+        57.23046875,
+        57.23828125,
+        57.1796875,
+        57.890625,
+        57.5546875,
+        56.546875,
+        56.9140625
+      ],
+      "unit": "MiB",
+      "value": 57.23046875
+    },
+    {
+      "case": "post_import_rss",
+      "implementation": "Teleproto",
+      "language": "TypeScript",
+      "metric": "rss_total",
+      "samples": [
+        94.6015625,
+        94.37109375,
+        94.47265625,
+        94.4765625,
+        94.49609375,
+        95.20703125,
+        94.8984375,
+        93.8984375,
+        94.27734375
+      ],
+      "unit": "MiB",
+      "value": 94.4765625
+    },
+    {
+      "case": "cold_import",
+      "implementation": "hydrogram",
+      "language": "Python",
+      "metric": "latency",
+      "samples": [
+        517.85242,
+        456.411204,
+        341.553559,
+        392.255198,
+        341.007316,
+        1106.656798,
+        915.158828,
+        491.209,
+        683.607204
+      ],
+      "unit": "ms",
+      "value": 491.209
+    },
+    {
+      "case": "post_import_rss",
+      "implementation": "hydrogram",
+      "language": "Python",
+      "metric": "rss_delta",
+      "samples": [
+        38.6953125,
+        38.640625,
+        38.64453125,
+        38.64453125,
+        38.70703125,
+        38.64453125,
+        38.6953125,
+        38.640625,
+        38.578125
+      ],
+      "unit": "MiB",
+      "value": 38.64453125
+    },
+    {
+      "case": "post_import_rss",
+      "implementation": "hydrogram",
+      "language": "Python",
+      "metric": "rss_total",
+      "samples": [
+        50.05859375,
+        49.99609375,
+        50.00390625,
+        50.00390625,
+        50.06640625,
+        50.00390625,
+        50.05859375,
+        50.0,
+        49.93359375
+      ],
+      "unit": "MiB",
+      "value": 50.00390625
+    },
+    {
+      "case": "cold_import",
+      "implementation": "kurigram",
+      "language": "Python",
+      "metric": "latency",
+      "samples": [
+        637.101476,
+        1315.630352,
+        662.730824,
+        541.406675,
+        567.408538,
+        872.469495,
+        497.32505,
+        955.970313,
+        1629.628514
+      ],
+      "unit": "ms",
+      "value": 662.730824
+    },
+    {
+      "case": "post_import_rss",
+      "implementation": "kurigram",
+      "language": "Python",
+      "metric": "rss_delta",
+      "samples": [
+        55.875,
+        55.87890625,
+        55.87109375,
+        55.8671875,
+        55.87890625,
+        55.87890625,
+        55.87890625,
+        55.8125,
+        55.8125
+      ],
+      "unit": "MiB",
+      "value": 55.875
+    },
+    {
+      "case": "post_import_rss",
+      "implementation": "kurigram",
+      "language": "Python",
+      "metric": "rss_total",
+      "samples": [
+        67.23828125,
+        67.23828125,
+        67.23046875,
+        67.23046875,
+        67.23828125,
+        67.23828125,
+        67.23828125,
+        67.171875,
+        67.171875
+      ],
+      "unit": "MiB",
+      "value": 67.23828125
+    }
+  ],
+  "schema_version": 1
+}

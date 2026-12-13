@@ -234,7 +234,7 @@ impl Client {
         u64s(&mut reply, &[id]);
         match ctor {
             0xedd4882a => u32s(&mut reply, &[0xa56c2a3e, 12, 4, 1797000000, 5, 0]),
-            0xfef48f62 | 0x545cd15a => {
+            0xfef48f62 | 0x545cd15a | 0x1cc20387 | 0x983f9745 => {
                 let flags = c.u32()?;
                 let peer = c.u32()?;
                 let text = c.bytes()?;

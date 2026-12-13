@@ -50,13 +50,11 @@ class _FakeMT:
     def emit_update(self, event: dict[str, Any]) -> None:
         self.bus.put(event)
 
-    async def resolve_peer(self, target: Any) -> dict[str, Any]:
-        if isinstance(target, dict):
-            return target
+    async def resolve_peer(self, target: Any) -> bytes:
         uid = int(target)
         if uid < 0:
-            return {"_": "inputPeerChannel", "channel_id": abs(uid), "access_hash": 777}
-        return {"_": "inputPeerUser", "user_id": uid, "access_hash": uid * 13}
+            return ext.serialize_constructor("inputPeerChannel", {"channel_id": abs(uid), "access_hash": 777})
+        return ext.serialize_constructor("inputPeerUser", {"user_id": uid, "access_hash": uid * 13})
 
     async def call(self, method: str, **kw: Any) -> dict[str, Any]:
         self.calls_log.append((method, kw))
@@ -238,6 +236,7 @@ class _FakeMT:
                 "channels": [{"_": "groupCallStreamChannel", "channel": 1, "scale": 0, "last_timestamp_ms": 1000}],
             }
         if method == "upload.getFile":
+            assert kw["location"]["video_quality"] == 0
             if self.broker.stream_chunks:
                 chunk = self.broker.stream_chunks.pop(0)
             else:

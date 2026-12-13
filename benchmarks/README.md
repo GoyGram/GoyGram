@@ -1,110 +1,107 @@
-# GoyGram v0.8.37 benchmarks
+# GoyGram 2.0.0 benchmarks
 
-[Fresh MTProto](#fresh-mtproto) · [Established MTProto](#established-mtproto) · [Bot API](#bot-api) · [HTML](#html) · [TL and cryptography](#tl-cryptography-and-imports) · [Reproduce](#reproduce)
+[Fresh MTProto](#fresh-mtproto) · [Established MTProto](#established-mtproto) · [Bot API](#bot-api) · [HTML](#html) · [TL, cryptography and imports](#tl-cryptography-and-imports) · [Reproduce](#reproduce)
 
-The current results use the installed v0.8.37 Linux x86-64 wheel with default settings. Rust runs the loopback fixtures and coordinates real SDK workers. Clients verify the replies. These are local measurements, not estimates of production Telegram latency. A result applies to its own workload and hardware. [Paired statistics methodology](stand/STATS.md).
+These results use an installed Linux x86-64 wheel built with the default release settings. The Rust stand runs local fixtures and validates the work done by each SDK. These are not measurements of public Telegram latency.
+
+The stand adds twelve SDKs or peers: Pyrogram, Hydrogram, Kurigram, pyTelegramBotAPI, telepot, node-telegram-bot-api, puregram, TeleBot (JS), telegram-bot-api (Go), Telebot (Go), WTelegramClient, and TDLib. WTelegramClient and TDLib support secret chats. Their measured operations here are AES-IGE and HTML respectively, not a whole secret chat. GoyGram's secret chat and call workflows passed local two-peer regression tests. They are not ranked by speed and the local tests do not establish interoperability with official Telegram apps.
 
 ## Fresh MTProto
 
-Every trial starts a new process and TCP connection, negotiates a new authorization key, and verifies the first reply. The primary fixture computes both server DH values during timing. The protocol clock starts before opening the connection; the full process clock includes runtime startup, local schema setup where needed, and exit. There are no saved keys, warmup requests, or downloads. Each row contains 24 pairs and no failures, on client CPU 4 and fixture CPU 6 of a Xeon Platinum 8573C. Delay is added to each fixture reply.
+**760/760 attempts succeeded** across seven workflows. Each trial starts a new process, negotiates a fresh authorization key, and verifies the reply. There is no saved client key or priming RPC. The protocol clock excludes local schema setup; the process clock includes SDK startup, local schema setup when needed, and exit. Neither includes internet downloads.
 
-| Workload | Protocol: GoyGram / Grammers | Full process: GoyGram / Grammers |
-| --- | ---: | ---: |
-| First send, 0 ms | **20.93** / 27.86 ms | 136.28 / **31.66** ms |
-| Get state, 0 ms | 28.95 / 33.27 ms (inconclusive) | 165.77 / **37.82** ms |
-| First send, 20 ms | **103.46** / 130.22 ms | 218.97 / **135.39** ms |
-| Get state, 20 ms | **104.31** / 124.21 ms | 223.26 / **128.73** ms |
+First-send medians, in milliseconds. TDLib does not use the raw loopback fixture: its public API starts with account and database setup, not a raw request to the fixture's generated trust root.
 
-With no added delay, the paired first-send advantage was **1.30×** on the protocol clock; Grammers won on the full process clock. A separate diagnostic precomputed single-use server public values before the client clock. First send took 17.39 vs 23.87 ms in that diagnostic; the shared key was still computed and validated on every attempt.
+| SDK | Protocol · 0 ms | Process · 0 ms | Protocol · 20 ms | Process · 20 ms |
+| --- | --- | --- | --- | --- |
+| GoyGram 2.0.0 | 22.29 | 178.08 | 106.50 | 272.83 |
+| Grammers 0.12.0 | 38.02 | 44.48 | 137.46 | 144.08 |
+| Hydrogram 0.2.0 | 127.00 | 1,209.05 | 206.59 | 1,341.18 |
+| Kurigram 2.2.28 | 130.67 | 1,698.27 | 222.15 | 1,992.22 |
+| Pyrogram 2.0.106 | 169.49 | 1,152.97 | 203.72 | 1,114.32 |
+| Teleproto 1.236.0 | 240.72 | 865.75 | 301.87 | 913.38 |
+| Telethon 1.46.0 / cryptg 0.6.1 | 125.05 | 908.69 | 226.22 | 987.51 |
+| TDLib 1.8.71 | — | — | — | — |
 
-![First send from a new TCP connection](30-mtproto-assembly-wire.png)
+![Fresh MTProto: first send](34-v2-first-send.png)
 
-![Full process time through the first verified send](31-mtproto-assembly-launch.png)
-
-[Live samples](results/mtproto-assembly-live.json.gz) · [Diagnostic samples](results/mtproto-assembly-diagnostic.json.gz) · [Paired results](results/mtproto-assembly-paired.json) · [Fixture and reproduction](mtproto/cold/README.md).
-
-The wider seven-SDK matrix completed **1,376 of 1,380 attempts** across seven workflows and two delay settings. Its protocol-clock comparisons recorded 59 wins, 0 losses, 0 practical ties, 15 inconclusive comparisons and 4 incomplete comparisons for GoyGram. Failed peers remain in the records.
-
-[Seven-SDK raw trials](results/mtproto-v0.8.37-matrix.json.gz) · [Failures](results/mtproto-v0.8.37-matrix-failures.json) · [Paired results](results/mtproto-v0.8.37-matrix-paired.json.gz).
-
-A separate [installed manylinux wheel check](results/mtproto-assembly-manylinux.json.gz) repeated the first send in 12 pairs: 24.88 vs 31.94 ms on the protocol clock, and 149.79 vs 36.91 ms for the whole process. The distribution did not use custom CPU flags.
+[Raw runs](results/mtproto-2.0.0.json.gz) · [Failed attempts](results/mtproto-2.0.0-failures.json) · [Setup](config/2.0.0.md).
 
 ## Established MTProto
 
-All 180 encrypted batches completed, with 18,000 verified RPC replies on newly authenticated single connections. No priming RPC. With 20 simultaneous requests and 20 ms added per reply, GoyGram reached **911 vs 780 RPC/s** (paired 1.16×) and median within-batch p95 was **21.91 vs 41.86 ms**. Concurrency 1 at the same delay was a practical throughput tie. With no added delay, Grammers won at concurrency 1 and 5; concurrency 20 was inconclusive. This test does not measure push updates or multiple accounts.
+One newly authenticated connection per batch and 96 validated updates.getState replies, with no priming RPC. All 192 batches completed, with 18,432 verified replies. The table shows median RPC/s. TDLib does not expose an equivalent raw RPC.
 
-![Throughput on one authenticated MTProto connection](mtproto/established/results/throughput.svg)
+| In flight | Fixture delay | GoyGram 2.0.0 | Grammers 0.12.0 | TDLib 1.8.71 |
+| --- | --- | --- | --- | --- |
+| 1 | 0 ms | 4,031.7 | 5,911.3 | — |
+| 5 | 0 ms | 13,285.8 | 13,613.7 | — |
+| 20 | 0 ms | 20,107.0 | 18,539.2 | — |
+| 48 | 0 ms | 16,111.7 | 17,541.1 | — |
+| 1 | 20 ms | 47.5 | 47.6 | — |
+| 5 | 20 ms | 230.7 | 221.9 | — |
+| 20 | 20 ms | 903.8 | 752.7 | — |
+| 48 | 20 ms | 2,030.3 | 1,450.5 | — |
 
-[Full results and reproduction](mtproto/established/README.md).
+At 20 ms, the paired throughput advantage was **1.20×** with 20 requests in flight and **1.43×** with 48 in flight (95% interval 1.40–1.45× at 48). In the no-delay runs Grammers had the higher median at concurrency 1, 5 and 48, but the paired analysis did not establish a winner for those cases.
+
+![Established encrypted batch latency](35-v2-established.png)
+
+[Raw runs](results/established-2.0.0.json.gz) · [Paired analysis](results/established-2.0.0-paired.md).
 
 ## Bot API
 
-Each SDK completed 15 batches per call, 60 requests per batch, one worker, and no priming. All 12,600 responses passed validation. The fixture is plain HTTP on loopback, without added delay or public Bot API limits.
+**1,885 fresh-worker batches, 45,240 verified HTTP requests.** Each setting uses 5 repetitions of 24 requests. The first HTTP request is timed; interpreter startup is not. This is plaintext HTTP on loopback. The [fixture config](config/botapi-2.0.0.json) lists the newer fields some typed SDKs drop.
 
-| Library | getMe (RPC/s) | sendMessage, ASCII (RPC/s) |
-| --- | ---: | ---: |
-| GoyGram v0.8.37 | 4,029 | 4,052 |
-| aiogram | 3,245 | 2,084 |
-| python-telegram-bot | 679 | 592 |
-| grammY | 841 | 868 |
-| Telegraf | 851 | 862 |
-| go-telegram/bot | 19,296 | 12,459 |
-| tgbot | 23,229 | 19,247 |
+| SDK | Version | getMe · RPC/s | ASCII send · RPC/s | 50 updates · RPC/s |
+| --- | --- | --- | --- | --- |
+| GoyGram | 2.0.0 | 1,773 | 1,799 | 1,401 |
+| aiogram | 3.34.0 | 2,783 | 1,870 | 484 |
+| go-telegram/bot | 1.31.1 | 7,672 | 6,399 | — |
+| grammY | 1.48.0 | 942 | 956 | 813 |
+| node-telegram-bot-api | 2.5.0 | 400 | 330 | 331 |
+| puregram | 3.12.0 | 384 | 417 | 313 |
+| pyTelegramBotAPI | 4.38.0 | 3,681 | 3,533 | 1,068 |
+| python-telegram-bot | 22.8 | 671 | 587 | 201 |
+| Telebot (Go) | 4.0.1 | 6,374 | 6,891 | 1,780 |
+| TeleBot (JS) | 1.4.1 | 709 | 704 | — |
+| Telegraf | 4.16.3 | 939 | 864 | 799 |
+| telegram-bot-api | 5.5.1 | 6,843 | 6,884 | 2,692 |
+| telepot | 12.7 | 3,187 | 2,600 | 2,131 |
+| tgbot | 0.49.0 | 12,148 | 12,383 | 2,107 |
+| TDLib | 1.8.71 | — | — | — |
 
-GoyGram beat python-telegram-bot, grammY, and Telegraf in both calls. It beat aiogram for ASCII sendMessage; getMe was inconclusive. The Go and Rust SDKs were faster in both. SDKs can return the same values in different Python, Rust or Go data structures.
+tgbot had the highest observed ASCII-send median (12,383 RPC/s). GoyGram measured 1,799 RPC/s. These are descriptive medians, not statistical win claims. TDLib is an MTProto client, not an HTTP Bot API SDK.
 
-![Bot API getMe throughput](32-botapi-getme.png)
+![Bot API ASCII send latency](36-v2-bot-api.png)
 
-![Bot API sendMessage throughput](33-botapi-send.png)
-
-[Raw trials](results/botapi-v0.8.37.json.gz) · [Paired results](results/botapi-v0.8.37-paired.json).
+[All 29 workload settings and raw samples](results/botapi-2.0.0.json.gz).
 
 ## HTML
 
-GoyGram recorded 30 supported wins and four inconclusive results across 34 equivalent comparisons. Two comparisons with different outputs were excluded. Plain text is measured separately from marked-up text.
+Only matching text and UTF-16 entities are included. TDLib calls its public td_execute JSON interface, while some peers return native Python or Rust objects.
 
-![HTML parsing with verified output](21-html-cross-language.png)
+| SDK | Plain ASCII · µs | Bold & italic · µs | Dense markup · µs |
+| --- | --- | --- | --- |
+| GoyGram 2.0.0 | 0.093 | 0.764 | 2.073 |
+| Ferogram parsers 0.6.8 | 0.326 | 0.844 | — |
+| mtcute HTML 0.32.8 | 0.641 | 3.605 | 6.046 |
+| TDLib 1.8.71 | 1.060 | 1.869 | 3.988 |
+| Teleproto 1.236.0 | 0.244 | 3.121 | 6.759 |
+| Telethon 1.46.0 | 3.865 | 15.014 | 50.272 |
 
-![Plain-text parsing without markup](25-html-plain-text.png)
+![Dense Telegram HTML with equivalent outputs](37-v2-html.png)
 
-[HTML samples](results/html-comparison.json) · [Paired results](results/html-paired-summary.json) · [Excluded outputs](results/html-comparison-mismatches.json) · [Reproduce](html/README.md).
+[Raw timings](results/html-2.0.0.json) · [Non-equivalent outputs](results/html-2.0.0-mismatches.json).
 
 ## TL, cryptography and imports
 
-- **TL:** Grammers had the lowest median in all seven cases. GoyGram had lower medians than Telethon throughout, and lower medians than Teleproto in five encoding cases. Teleproto had lower medians in both decoding cases.
-- **AES-GCM:** with a reused key and 64 KiB, GoyGram encrypts in 9.34 µs and decrypts in 7.42 µs. Python's OpenSSL-backed API took 11.25 and 8.41 µs. At 256 B reused encryption, GoyGram and Go recorded nearly identical medians.
-- **AES-IGE:** GoyGram and GTG were close on 64 KiB encryption. GoyGram had a lower decryption median at 64 KiB; GTG had lower medians in both directions at 4 KiB. Their key-context lifetimes differ.
-- **Imports:** a bare import goygram took 1.15 ms inside the started interpreter and added 0.17 MiB of RSS. This is not time to a running client.
-
-![TL codec comparison](19-tl-cross-language.png)
-
-![AES-GCM with a reused key](24-gcm-reused-context.png)
-
-[Tables, caveats and build provenance](results/crypto-tl-import-summary.md) · [TL samples](results/tl-comparison.json) · [GCM samples](results/gcm-release.json) · [IGE samples](results/ige-matrix.json) · [Import samples](results/legacy-import.json).
-
-The [schema guide](mtproto/cold/SCHEMA.md) preserves earlier offline generator and local schema measurements. The [previous report](https://github.com/GoyGram/GoyGram/blob/e751faae0b43cc98123be1eaf373fee3c1e6697a/benchmarks/README.md) retains earlier cohorts with their original versions.
+- **TL codec:** [verified byte and object comparisons](results/tl-2.0.0.json). TDLib does not expose a public raw TL codec.
+- **AES-GCM:** [fresh and reused context results](results/gcm-2.0.0.json). This is a vault primitive, not a TDLib API operation.
+- **AES-IGE:** [equal-ciphertext samples](results/ige-2.0.0.json). WTelegramClient creates a cipher context per call. TDLib does not expose this operation in tdjson.
+- **Imports and memory:** [fresh process probes](results/imports-2.0.0.json). An import does not start a client. TDLib's database and authorization startup is not an equivalent measurement.
 
 ## Reproduce
 
-See [the schema benchmark guide](mtproto/cold/SCHEMA.md) for local inputs, exact clock boundaries, and offline rebuild examples.
+[2.0.0 setup and commands](config/2.0.0.md) · [Paired statistics](stand/STATS.md). The tests ran on AMD EPYC 9V74, Linux 6.18.64, CPython 3.13.18 and Rust 1.100.1. The host is shared; runtime scheduling and contention are not fully controlled. SHA-256 of the tested local wheel: 997a412dd241c80aabd62c6534f9c369af40fec5f08eb5f8c7dba7925b7d7529.
 
-Run from the repo root on Linux. Pin workers and servers to permitted CPUs on an otherwise quiet host. Local fixtures never connect to Telegram. Install Python 3.13, Node.js, and Go only to run their respective SDK adapters. Install Rust stable for the entire benchmark infrastructure.
-
-1. Install exactly the Python and npm SDKs in [requirements.txt](requirements.txt) and [package-lock.json](mtproto/package-lock.json). Install the release under test in its own virtual environment. Install the optional Python AES-GCM comparator in a separate environment with [its own requirements](native/rust/requirements.txt).
-2. Run `benchmarks/mtproto/build.sh /tmp/goy-fixture` to build the Rust DC, prepare a local pinned TL schema, and build the thin GTG Go adapters. The Git checkout and all dependency resolution finish before timing.
-3. Build `stand`, `renderer`, `html`, `tl/grammers`, `native/rust`, `mtproto/bot-stand`, and `mtproto/bot-stand/tgbot` with `cargo build --release --locked --manifest-path benchmarks/<crate>/Cargo.toml`. The [Grammers cold adapter](mtproto/cold/grammers/README.md) needs its mock identity patch before building.
-4. Build the thin Go adapters in `mtproto/go-botapi` and `mtproto/cold/gogram` and the Go AES-GCM worker in `native/aes_gcm.go`. See [example configs](config/) for eligible methods, pinned library versions, and worker arguments.
-
-```sh
-cargo run --release --locked --manifest-path benchmarks/stand/Cargo.toml -- cold /path/to/cold.json benchmarks/results/mtproto-release.json.gz
-cargo run --release --locked --manifest-path benchmarks/stand/Cargo.toml -- tl /path/to/tl.json benchmarks/results/tl-comparison.json
-cargo run --release --locked --manifest-path benchmarks/stand/Cargo.toml -- imports /path/to/imports.json benchmarks/results/legacy-import.json
-cargo run --release --locked --manifest-path benchmarks/stand/Cargo.toml -- ige /path/to/ige.json benchmarks/results/ige-matrix.json
-cargo run --release --locked --manifest-path benchmarks/stand/Cargo.toml -- samples /path/to/gcm.json benchmarks/results/gcm-cross-language.json
-cargo run --release --locked --manifest-path benchmarks/mtproto/bot-stand/Cargo.toml -- /path/to/botapi.json
-cargo run --release --locked --manifest-path benchmarks/renderer/Cargo.toml -- benchmarks/results benchmarks benchmarks/results
-```
-
-To rerun the scoped AES-GCM matrix, use the [Rust GCM scheduler and worker instructions](native/gcm-stand/).
-
-Historical single-library and regression diagnostics are not part of the public scoreboard. The [previous published snapshot](https://github.com/GoyGram/GoyGram/tree/v0.8.36/benchmarks) remains unchanged.
+Earlier results stay tied to their original releases. See the [0.8.37 report](https://github.com/GoyGram/GoyGram/blob/fb429b2e9ef6069b9e8d54890cecc24859967a8d/benchmarks/README.md), [other historical measurements](HISTORICAL.md), and [schema methodology](mtproto/cold/SCHEMA.md).

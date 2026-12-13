@@ -1,13 +1,15 @@
+mod tdlib;
+
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     error::Error,
+    hint::black_box,
     io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     time::Instant,
-    hint::black_box,
 };
 
 type Err = Box<dyn Error>;
@@ -79,15 +81,20 @@ struct Worker {
 }
 
 impl Worker {
-    fn start(exe: &Path, adapter: &Path, imp: &str) -> Result<Self, Err> {
-        let mut child = Command::new(exe)
-            .arg(adapter).arg(imp)
-            .stdin(Stdio::piped()).stdout(Stdio::piped())
+    fn start(mut command: Command) -> Result<Self, Err> {
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
             .spawn()?;
         let input = child.stdin.take().ok_or("failed to open worker input")?;
         let mut output = BufReader::new(child.stdout.take().ok_or("failed to open worker output")?);
         let identity = Self::read(&mut output)?;
-        Ok(Self { child, input, output, identity })
+        Ok(Self {
+            child,
+            input,
+            output,
+            identity,
+        })
     }
 
     fn read(reader: &mut BufReader<ChildStdout>) -> Result<Value, Err> {
@@ -99,7 +106,10 @@ impl Worker {
     }
 
     fn run(&mut self, case: &Case) -> Result<Value, Err> {
-        serde_json::to_writer(&mut self.input, &json!({"html":case.html,"iterations":case.iterations}))?;
+        serde_json::to_writer(
+            &mut self.input,
+            &json!({"html":case.html,"iterations":case.iterations}),
+        )?;
         writeln!(self.input)?;
         self.input.flush()?;
         Self::read(&mut self.output)
@@ -118,10 +128,21 @@ fn main() -> Result<(), Err> {
         .skip(1)
         .map(PathBuf::from)
         .collect::<Vec<_>>();
-    let [python, node, dir, out] = &args[..] else {
-        return Err(
-            "Usage: goy-bench-html <python> <node> <adapter-directory> <output.json>".into(),
+    if let [mode, library, version] = &args[..] {
+        if mode == Path::new("--tdlib-worker") {
+            return tdlib::worker(library, version.to_str().ok_or("invalid TDLib version")?);
+        }
+    }
+    let (python, node, dir, out, tdlib) = match &args[..] {
+        [python, node, dir, out] => (python, node, dir, out, None),
+        [python, node, dir, out, library, version] => {
+            (python, node, dir, out, Some((library, version)))
+        }
+        _ => {
+            return Err(
+            "Usage: goy-bench-html <python> <node> <adapter-directory> <output.json> [tdjson-library version]".into(),
         );
+        }
     };
     let examples = [
         case(
@@ -204,27 +225,48 @@ fn main() -> Result<(), Err> {
             1,
         ),
     ];
-    let mut workers = [
-        Worker::start(python, &dir.join("worker.py"), "goygram")?,
-        Worker::start(node, &dir.join("worker.cjs"), "teleproto")?,
-        Worker::start(python, &dir.join("worker.py"), "telethon")?,
-        Worker::start(node, &dir.join("worker.cjs"), "mtcute")?,
-    ];
+    let mut workers = Vec::new();
+    for (program, script, implementation) in [
+        (python, "worker.py", "goygram"),
+        (node, "worker.cjs", "teleproto"),
+        (python, "worker.py", "telethon"),
+        (node, "worker.cjs", "mtcute"),
+    ] {
+        let mut command = Command::new(program);
+        command.arg(dir.join(script)).arg(implementation);
+        workers.push(Worker::start(command)?);
+    }
+    if let Some((library, version)) = tdlib {
+        let mut command = Command::new(std::env::current_exe()?);
+        command.arg("--tdlib-worker").arg(library).arg(version);
+        workers.push(Worker::start(command)?);
+    }
     let rust = json!({"library":"Ferogram parsers 0.6.8","language":"Rust","provenance":{"version":"0.6.8"}});
-    let identities: Vec<_> = workers.iter().map(|worker| worker.identity.clone()).chain([rust]).collect();
+    let identities: Vec<_> = workers
+        .iter()
+        .map(|worker| worker.identity.clone())
+        .chain([rust])
+        .collect();
     let mut attempts: BTreeMap<(usize, usize), Vec<Value>> = BTreeMap::new();
     for round in 0..15 {
         for step in 0..examples.len() {
             let case_id = (step + round * 2) % examples.len();
             let case = &examples[case_id];
             for offset in 0..identities.len() {
-                let position = if round % 2 == 0 {offset} else {identities.len() - 1 - offset};
+                let position = if round % 2 == 0 {
+                    offset
+                } else {
+                    identities.len() - 1 - offset
+                };
                 let implementation = (position + round + 2 * step) % identities.len();
                 let attempt = match workers.get_mut(implementation) {
                     Some(worker) => worker.run(case)?,
                     None => ferogram(case),
                 };
-                attempts.entry((case_id, implementation)).or_default().push(attempt);
+                attempts
+                    .entry((case_id, implementation))
+                    .or_default()
+                    .push(attempt);
             }
         }
     }
@@ -234,11 +276,15 @@ fn main() -> Result<(), Err> {
         assert_eq!(batches.len(), 15);
         let case = &examples[case_id];
         let identity = &identities[implementation];
-        let group = if case_id < 2 {"plain"} else {"markup"};
+        let group = if case_id < 2 { "plain" } else { "markup" };
         let mut row = json!({"case":case.case,"group":group,"library":identity["library"],
                               "language":identity["language"],"provenance":identity["provenance"],
                               "iterations_per_batch":case.iterations});
-        let invalid: Vec<_> = batches.iter().enumerate().filter(|(_,b)| b["observed"] != case.expected).collect();
+        let invalid: Vec<_> = batches
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| b["observed"] != case.expected)
+            .collect();
         if let Some((batch, first)) = invalid.first() {
             row["reason"] = json!("different normalized output");
             row["mismatched_batches"] = json!(invalid.len());
@@ -248,22 +294,36 @@ fn main() -> Result<(), Err> {
             mismatches.push(row);
             continue;
         }
-        let times: Vec<_> = batches.iter().map(|b| b["ns_per_call"].as_f64().unwrap()).collect();
+        let times: Vec<_> = batches
+            .iter()
+            .map(|b| b["ns_per_call"].as_f64().unwrap())
+            .collect();
         assert!(times.iter().all(|n| n.is_finite() && *n > 0.));
         let mut sorted = times.clone();
         sorted.sort_by(f64::total_cmp);
         row["samples_ns"] = json!(times);
-        row["median_ns"] = json!(sorted[sorted.len()/2]);
+        row["median_ns"] = json!(sorted[sorted.len() / 2]);
         accepted.push(row);
     }
     for example in &examples {
-        assert!(accepted.iter().filter(|r| r["case"] == example.case).count() >= 2,
-                "fewer than two matching outputs for {}", example.case);
+        assert!(
+            accepted
+                .iter()
+                .filter(|r| r["case"] == example.case)
+                .count()
+                >= 2,
+            "fewer than two matching outputs for {}",
+            example.case
+        );
     }
     std::fs::write(out, serde_json::to_vec_pretty(&accepted)?)?;
     let report = out.with_file_name("html-comparison-mismatches.json");
     std::fs::write(report, serde_json::to_vec_pretty(&mismatches)?)?;
-    eprintln!("{} matched timings; {} semantically different rows excluded", accepted.len(), mismatches.len());
+    eprintln!(
+        "{} matched timings; {} semantically different rows excluded",
+        accepted.len(),
+        mismatches.len()
+    );
     Ok(())
 }
 
@@ -272,7 +332,9 @@ fn ferogram(case: &Case) -> Value {
     let started = Instant::now();
     let mut retained = None;
     for _ in 0..case.iterations {
-        retained = Some(black_box(ferogram_parsers::parse_html(black_box(&case.html))));
+        retained = Some(black_box(ferogram_parsers::parse_html(black_box(
+            &case.html,
+        ))));
     }
     let ns = started.elapsed().as_secs_f64() * 1e9 / case.iterations as f64;
     let (text, entities) = retained.expect("a timed parse result");
@@ -284,15 +346,19 @@ fn ferogram(case: &Case) -> Value {
             E::Code(e) => json!({"kind":"code","offset":e.offset,"length":e.length}),
             E::Underline(e) => json!({"kind":"underline","offset":e.offset,"length":e.length}),
             E::Strike(e) => json!({"kind":"strike","offset":e.offset,"length":e.length}),
-            E::TextUrl(e) => json!({"kind":"texturl","offset":e.offset,"length":e.length,"url":e.url}),
+            E::TextUrl(e) => {
+                json!({"kind":"texturl","offset":e.offset,"length":e.length,"url":e.url})
+            }
             _ => json!({"kind":"unsupported entity"}),
         };
         actual.push(row);
     }
-    actual.sort_by_key(|e| (
-        e["offset"].as_i64().unwrap_or(-1),
-        e["length"].as_i64().unwrap_or(-1),
-        e["kind"].as_str().unwrap().to_owned(),
-    ));
+    actual.sort_by_key(|e| {
+        (
+            e["offset"].as_i64().unwrap_or(-1),
+            e["length"].as_i64().unwrap_or(-1),
+            e["kind"].as_str().unwrap().to_owned(),
+        )
+    });
     json!({"ns_per_call":ns, "observed":{"text":text,"entities":actual}})
 }

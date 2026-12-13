@@ -284,12 +284,7 @@ fn bots(f: &Fonts, root: &Path, out: &Path, write_to: &Path) -> Result<(), Error
         let release = data(root, "botapi-updates50-archive.json.gz")?;
         let rows = arr(&release);
         one_goygram(rows, "client")?;
-        let rates = bot_rates(
-            rows,
-            write_to,
-            "botapi-updates50-archive-summary.csv",
-            true,
-        )?;
+        let rates = bot_rates(rows, write_to, "botapi-updates50-archive-summary.csv", true)?;
         let cases: BTreeSet<_> = rates.keys().map(|(case, _)| case).collect();
         let clients: BTreeSet<_> = rates.keys().map(|(_, client)| client).collect();
         let labels: Vec<_> = cases
@@ -845,6 +840,82 @@ fn gcm(f: &Fonts, root: &Path, out: &Path, write_to: &Path, new: &Value) -> Resu
     Ok(())
 }
 
+fn release_2(f: &Fonts, root: &Path, out: &Path) -> Result<(), Error> {
+    let specs = [
+        (
+            "mtproto-2.0.0.json.gz",
+            "send",
+            "profile",
+            "client",
+            "ready_ns",
+            1e6,
+            "34-v2-first-send",
+            "MTProto: first send on a fresh connection",
+            "Verified send, fresh authorization, 20 ms added per reply.",
+            "Median milliseconds",
+        ),
+        (
+            "established-2.0.0.json.gz",
+            "get-state/c48/20ms",
+            "case",
+            "client",
+            "elapsed_ns",
+            1e6,
+            "35-v2-established",
+            "MTProto: 96 RPCs, up to 48 in flight",
+            "One freshly authenticated connection, 20 ms added per reply.",
+            "Median batch milliseconds",
+        ),
+        (
+            "botapi-2.0.0.json.gz",
+            "send-ascii/c1/0ms",
+            "case",
+            "client",
+            "elapsed_ns",
+            1e6,
+            "36-v2-bot-api",
+            "Bot API: sendMessage (ASCII)",
+            "Verified requests from each fresh worker, one at a time.",
+            "Median batch milliseconds",
+        ),
+        (
+            "html-2.0.0.json",
+            "Dense mixed status card",
+            "case",
+            "library",
+            "median_ns",
+            1e3,
+            "37-v2-html",
+            "HTML: dense Telegram markup",
+            "Only matching text and UTF-16 entities; TDLib uses tdjson.",
+            "Median microseconds",
+        ),
+    ];
+    for (file, case, case_key, client_key, value_key, scale, name, title, subtitle, unit) in specs {
+        if !root.join(file).exists() {
+            continue;
+        }
+        let values = data(root, file)?;
+        let rows: Vec<Value> = arr(&values)
+            .iter()
+            .filter(|row| row[case_key] == case && (case_key != "profile" || row["delay_ms"] == 20))
+            .cloned()
+            .collect();
+        if rows.len() < 2 {
+            return Err(format!("missing release benchmark data for {case}").into());
+        }
+        one_goygram(&rows, client_key)?;
+        let medians = grouped(
+            &rows,
+            |row| strv(row, client_key),
+            |row| num(row, value_key) / scale,
+        );
+        let points = bar_order(medians.into_iter());
+        chart(bars(f, title, subtitle, &points, unit), out, name)?;
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Error> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if !(args.len() == 2 || args.len() == 3) {
@@ -861,6 +932,10 @@ fn main() -> Result<(), Error> {
     fs::create_dir_all(&out)?;
     fs::create_dir_all(&csv_out)?;
     let fonts = Fonts::load()?;
+    release_2(&fonts, &root, &out)?;
+    if !root.join("legacy-import.json").exists() {
+        return Ok(());
+    }
     legacy(&fonts, &root, &out)?;
     let new = if root.join("gcm-release.json").exists() {
         Value::Null

@@ -58,6 +58,13 @@ def _extract_result(raw: Any) -> dict[str, Any]:
     return {}
 
 
+def _decode_peer(encoded: bytes) -> dict[str, Any]:
+    peer = ext.deserialize_constructor(encoded)
+    if not _is_obj(peer):
+        raise ValueError("invalid resolved peer")
+    return peer
+
+
 def _as_input_user(peer: dict[str, Any]) -> dict[str, Any]:
     ctor = peer.get("_")
     if ctor == "inputPeerUser":
@@ -583,7 +590,7 @@ class CallManager:
         existing = self.group_calls.get(chat_id)
         if existing is not None:
             return existing.call_id, existing.access_hash
-        peer = await self.mt.resolve_peer(chat_id)
+        peer = _decode_peer(await self.mt.resolve_peer(chat_id))
         ctor = peer.get("_")
         if ctor == "inputPeerChannel":
             raw = await self.mt.call(
@@ -607,7 +614,7 @@ class CallManager:
     ) -> Call:
         p, g, rnd = await self._ensure_dh_config()
         secret, g_a, g_a_hash = ext.call_dh_prepare(p, g, rnd)
-        peer = user if _is_obj(user) else await self.mt.resolve_peer(user)
+        peer = user if _is_obj(user) else _decode_peer(await self.mt.resolve_peer(user))
         input_user = _as_input_user(peer)
         raw = await self.mt.call(
             "phone.requestCall",
@@ -904,6 +911,7 @@ class CallManager:
                 "time_ms": ts_ms,
                 "scale": ch_scale,
                 "video_channel": ch_id,
+                "video_quality": 0,
             }
             part_raw = await self.mt.call("upload.getFile", location=loc, offset=0, limit=524288)
             part = _extract_result(part_raw)

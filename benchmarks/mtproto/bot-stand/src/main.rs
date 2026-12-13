@@ -184,21 +184,20 @@ async fn request_params(req: Request<Body>) -> Result<Map<String, Value>, String
         .and_then(|h| h.to_str().ok())
         .unwrap_or("")
         .to_owned();
-    if req.method() == Method::GET {
-        return Ok(
-            form_urlencoded::parse(req.uri().query().unwrap_or("").as_bytes())
-                .map(|(k, v)| (k.into_owned(), json!(v)))
-                .collect(),
-        );
-    }
-    if req.method() != Method::POST {
+    if req.method() != Method::GET && req.method() != Method::POST {
         return Err("unexpected HTTP method".into());
+    }
+    let mut fields: Map<String, Value> =
+        form_urlencoded::parse(req.uri().query().unwrap_or("").as_bytes())
+            .map(|(k, v)| (k.into_owned(), json!(v)))
+            .collect();
+    if req.method() == Method::GET && content_type.is_empty() {
+        return Ok(fields);
     }
     if content_type.starts_with("multipart/form-data") {
         let mut form = Multipart::from_request(req, &())
             .await
             .map_err(|e| e.to_string())?;
-        let mut fields = Map::new();
         while let Some(field) = form.next_field().await.map_err(|e| e.to_string())? {
             let key = field.name().ok_or("unnamed field")?.to_owned();
             fields.insert(key, json!(field.text().await.map_err(|e| e.to_string())?));
@@ -209,14 +208,14 @@ async fn request_params(req: Request<Body>) -> Result<Map<String, Value>, String
         .await
         .map_err(|e| e.to_string())?;
     if content_type.starts_with("application/json") {
-        serde_json::from_slice::<Option<Map<String, Value>>>(&body)
-            .map(Option::unwrap_or_default)
-            .map_err(|e| e.to_string())
+        let values = serde_json::from_slice::<Option<Map<String, Value>>>(&body)
+            .map_err(|e| e.to_string())?
+            .unwrap_or_default();
+        fields.extend(values);
     } else {
-        Ok(form_urlencoded::parse(&body)
-            .map(|(k, v)| (k.into_owned(), json!(v)))
-            .collect())
+        fields.extend(form_urlencoded::parse(&body).map(|(k, v)| (k.into_owned(), json!(v))));
     }
+    Ok(fields)
 }
 
 async fn check_request(
@@ -280,6 +279,8 @@ struct Adapter {
     version: Option<String>,
     #[serde(default)]
     cases: Vec<String>,
+    #[serde(default)]
+    max_concurrency: Option<usize>,
     #[serde(default)]
     omit_response_paths: Vec<String>,
     #[serde(default)]
@@ -504,6 +505,7 @@ async fn run(config: Config) -> Result<(), Failed> {
         let active: Vec<_> = config
             .adapters
             .iter()
+            .filter(|a| a.max_concurrency.is_none_or(|max| concurrency <= max))
             .filter(|a| a.cases.is_empty() || a.cases.contains(&case.name))
             .collect();
         if active.is_empty() {

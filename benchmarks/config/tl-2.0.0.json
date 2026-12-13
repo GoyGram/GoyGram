@@ -1,0 +1,34 @@
+{
+  "cpu": "8",
+  "workers": [
+    [
+      "env",
+      "NODE_PATH=benchmarks/mtproto/node_modules",
+      "node",
+      "benchmarks/tl/worker.cjs",
+      "{fixture}"
+    ],
+    [
+      "/tmp/goygram-bench/bin/goygram-bench-tl",
+      "{fixture}"
+    ],
+    [
+      ".venv/bin/python",
+      "benchmarks/tl/python_worker.py",
+      "{fixture}",
+      "--schema",
+      "/tmp/goygram-bench/schema",
+      "--library",
+      "GoyGram"
+    ],
+    [
+      ".venv/bin/python",
+      "benchmarks/tl/python_worker.py",
+      "{fixture}",
+      "--schema",
+      "/tmp/goygram-bench/schema",
+      "--library",
+      "Telethon"
+    ]
+  ]
+}

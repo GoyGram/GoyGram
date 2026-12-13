@@ -1,0 +1,2 @@
+pytelegrambotapi==4.38.0
+telepot==12.7

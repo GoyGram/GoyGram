@@ -1,0 +1,422 @@
+[
+  {
+    "case": "long-message",
+    "language": "TypeScript",
+    "library": "Teleproto 1.236.0",
+    "median_ns": 20918.1018,
+    "samples_ns": [
+      33693.3054,
+      20918.1018,
+      4310.6378,
+      11547.3002,
+      11505.333,
+      47775.3492,
+      30415.377
+    ]
+  },
+  {
+    "case": "notify-ASCII",
+    "language": "TypeScript",
+    "library": "Teleproto 1.236.0",
+    "median_ns": 2844.138,
+    "samples_ns": [
+      3565.8252,
+      2844.138,
+      3914.068,
+      2656.613,
+      1949.9084,
+      2889.7686,
+      2481.4512
+    ]
+  },
+  {
+    "case": "notify-Unicode",
+    "language": "TypeScript",
+    "library": "Teleproto 1.236.0",
+    "median_ns": 1814.1216,
+    "samples_ns": [
+      2172.4898,
+      2092.2768,
+      1775.353,
+      1798.1376,
+      1957.8664,
+      1774.474,
+      1814.1216
+    ]
+  },
+  {
+    "case": "read-sent-reply",
+    "language": "TypeScript",
+    "library": "Teleproto 1.236.0",
+    "median_ns": 150.255125,
+    "samples_ns": [
+      750.42325,
+      150.255125,
+      1247.456125,
+      108.509875,
+      109.818,
+      109.858125,
+      301.30025
+    ]
+  },
+  {
+    "case": "read-update-state",
+    "language": "TypeScript",
+    "library": "Teleproto 1.236.0",
+    "median_ns": 107.101375,
+    "samples_ns": [
+      259.069125,
+      582.823125,
+      103.474625,
+      108.891625,
+      107.101375,
+      95.972125,
+      103.7075
+    ]
+  },
+  {
+    "case": "upload-4096",
+    "language": "TypeScript",
+    "library": "Teleproto 1.236.0",
+    "median_ns": 9702.946666666669,
+    "samples_ns": [
+      3863.8216666666663,
+      9702.946666666669,
+      3574.2525,
+      1955.455,
+      9754.165,
+      10853.955,
+      31394.574166666665
+    ]
+  },
+  {
+    "case": "upload-65536",
+    "language": "TypeScript",
+    "library": "Teleproto 1.236.0",
+    "median_ns": 88353.14833333333,
+    "samples_ns": [
+      77414.77083333333,
+      76293.84,
+      75565.5925,
+      130029.02833333334,
+      95932.70833333331,
+      88353.14833333333,
+      94304.67166666666
+    ]
+  },
+  {
+    "case": "long-message",
+    "language": "Rust",
+    "library": "Grammers 0.12.0",
+    "median_ns": 111.1534,
+    "samples_ns": [
+      116.5056,
+      111.1534,
+      109.451,
+      111.9828,
+      109.6572,
+      111.6502,
+      109.3308
+    ]
+  },
+  {
+    "case": "notify-ASCII",
+    "language": "Rust",
+    "library": "Grammers 0.12.0",
+    "median_ns": 118.6668,
+    "samples_ns": [
+      202.49299999999997,
+      103.7264,
+      122.6428,
+      169.2852,
+      118.6668,
+      112.5836,
+      116.3494
+    ]
+  },
+  {
+    "case": "notify-Unicode",
+    "language": "Rust",
+    "library": "Grammers 0.12.0",
+    "median_ns": 89.8854,
+    "samples_ns": [
+      115.428,
+      84.9922,
+      89.8854,
+      86.6966,
+      85.8154,
+      170.0622,
+      108.1348
+    ]
+  },
+  {
+    "case": "read-sent-reply",
+    "language": "Rust",
+    "library": "Grammers 0.12.0",
+    "median_ns": 165.75975,
+    "samples_ns": [
+      166.334375,
+      163.026875,
+      165.75975,
+      164.334,
+      180.756125,
+      166.09775,
+      164.71075
+    ]
+  },
+  {
+    "case": "read-update-state",
+    "language": "Rust",
+    "library": "Grammers 0.12.0",
+    "median_ns": 14.175125,
+    "samples_ns": [
+      14.173875,
+      14.175125,
+      15.533375,
+      14.173875,
+      14.175125,
+      14.173875,
+      14.175125
+    ]
+  },
+  {
+    "case": "upload-4096",
+    "language": "Rust",
+    "library": "Grammers 0.12.0",
+    "median_ns": 150.26,
+    "samples_ns": [
+      151.0608333333333,
+      217.11083333333335,
+      170.74,
+      150.26,
+      148.82416666666666,
+      149.1,
+      148.91583333333332
+    ]
+  },
+  {
+    "case": "upload-65536",
+    "language": "Rust",
+    "library": "Grammers 0.12.0",
+    "median_ns": 1339.184166666667,
+    "samples_ns": [
+      1278.9016666666666,
+      1358.305,
+      1324.9633333333334,
+      1339.184166666667,
+      1641.4075000000005,
+      1288.9925,
+      1459.5741666666668
+    ]
+  },
+  {
+    "case": "long-message",
+    "language": "Python/Rust",
+    "library": "GoyGram 2.0.0",
+    "median_ns": 1791.944,
+    "samples_ns": [
+      2448.0308,
+      1983.531,
+      1808.473,
+      1746.9266,
+      1791.944,
+      1707.9978,
+      1773.855
+    ]
+  },
+  {
+    "case": "notify-ASCII",
+    "language": "Python/Rust",
+    "library": "GoyGram 2.0.0",
+    "median_ns": 1471.2428,
+    "samples_ns": [
+      1471.2428,
+      1400.801,
+      1389.7784,
+      1474.8002,
+      1530.7626,
+      1407.3728,
+      1494.2636
+    ]
+  },
+  {
+    "case": "notify-Unicode",
+    "language": "Python/Rust",
+    "library": "GoyGram 2.0.0",
+    "median_ns": 1378.908,
+    "samples_ns": [
+      1378.908,
+      1376.296,
+      1621.8458,
+      1399.589,
+      1375.693,
+      1438.1432,
+      1355.6808
+    ]
+  },
+  {
+    "case": "read-sent-reply",
+    "language": "Python/Rust",
+    "library": "GoyGram 2.0.0",
+    "median_ns": 494.23225,
+    "samples_ns": [
+      529.504125,
+      551.555,
+      484.13575,
+      483.546125,
+      485.696875,
+      494.23225,
+      508.6965
+    ]
+  },
+  {
+    "case": "read-update-state",
+    "language": "Python/Rust",
+    "library": "GoyGram 2.0.0",
+    "median_ns": 442.976375,
+    "samples_ns": [
+      450.84175,
+      441.634125,
+      437.878625,
+      426.794375,
+      442.976375,
+      450.997125,
+      466.322625
+    ]
+  },
+  {
+    "case": "upload-4096",
+    "language": "Python/Rust",
+    "library": "GoyGram 2.0.0",
+    "median_ns": 746.6666666666666,
+    "samples_ns": [
+      716.9966666666667,
+      919.5108333333334,
+      727.9633333333334,
+      746.6666666666666,
+      1055.549166666667,
+      718.3075,
+      999.1216666666668
+    ]
+  },
+  {
+    "case": "upload-65536",
+    "language": "Python/Rust",
+    "library": "GoyGram 2.0.0",
+    "median_ns": 5597.509166666667,
+    "samples_ns": [
+      5529.916666666667,
+      5682.78,
+      5596.725,
+      5597.509166666667,
+      5475.384166666667,
+      6250.56,
+      6553.700833333333
+    ]
+  },
+  {
+    "case": "long-message",
+    "language": "Python",
+    "library": "Telethon 1.46.0",
+    "median_ns": 2253.3196,
+    "samples_ns": [
+      3854.1458,
+      2052.2426,
+      2071.8158,
+      2253.3196,
+      2485.6396,
+      2228.0854,
+      3677.5758
+    ]
+  },
+  {
+    "case": "notify-ASCII",
+    "language": "Python",
+    "library": "Telethon 1.46.0",
+    "median_ns": 1537.9254,
+    "samples_ns": [
+      1537.9254,
+      1534.274,
+      1760.3666,
+      1473.973,
+      1591.8266,
+      1543.2254,
+      1415.8296
+    ]
+  },
+  {
+    "case": "notify-Unicode",
+    "language": "Python",
+    "library": "Telethon 1.46.0",
+    "median_ns": 1373.8704,
+    "samples_ns": [
+      1748.595,
+      1660.368,
+      1624.7062,
+      1373.8704,
+      1314.0982,
+      1247.3396,
+      1225.014
+    ]
+  },
+  {
+    "case": "read-sent-reply",
+    "language": "Python",
+    "library": "Telethon 1.46.0",
+    "median_ns": 2100.86825,
+    "samples_ns": [
+      2148.27225,
+      2052.404,
+      2058.184,
+      2339.889625,
+      2083.8565,
+      2100.86825,
+      2178.0715
+    ]
+  },
+  {
+    "case": "read-update-state",
+    "language": "Python",
+    "library": "Telethon 1.46.0",
+    "median_ns": 2836.3565,
+    "samples_ns": [
+      2629.2545,
+      2787.1075,
+      2836.3565,
+      2858.30975,
+      3147.389,
+      3035.8835,
+      2036.495125
+    ]
+  },
+  {
+    "case": "upload-4096",
+    "language": "Python",
+    "library": "Telethon 1.46.0",
+    "median_ns": 930.8358333333332,
+    "samples_ns": [
+      902.0675,
+      1606.0116666666668,
+      961.7908333333334,
+      901.7833333333332,
+      930.8358333333332,
+      901.4166666666666,
+      958.995
+    ]
+  },
+  {
+    "case": "upload-65536",
+    "language": "Python",
+    "library": "Telethon 1.46.0",
+    "median_ns": 3284.4075,
+    "samples_ns": [
+      3351.675,
+      3572.9341666666664,
+      3284.3325,
+      3284.4075,
+      3280.26,
+      3293.5041666666666,
+      3216.6716666666666
+    ]
+  }
+]

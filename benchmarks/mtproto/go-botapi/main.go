@@ -79,7 +79,9 @@ func (b batch) run(api *bot.Bot) (map[string]any, error) {
 				return
 			}
 			times[i] = time.Since(t).Nanoseconds()
-			if i == 0 { result = reply }
+			if i == 0 {
+				result = reply
+			}
 		}
 	}
 	start := time.Now()
@@ -104,7 +106,14 @@ func main() {
 	if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" {
 		panic("loopback only")
 	}
-	api, err := bot.New("12345:local-test-only", bot.WithServerURL(u.String()), bot.WithSkipGetMe())
+	token := os.Getenv("BOT_BENCH_TOKEN")
+	if token == "" {
+		token = "12345:local-test-only"
+	}
+	if token != "12345:local-test-only" && token != "12345:00000000000000000000000000000000000" {
+		panic("synthetic fixture token required")
+	}
+	api, err := bot.New(token, bot.WithServerURL(u.String()), bot.WithSkipGetMe())
 	if err != nil {
 		panic(err)
 	}

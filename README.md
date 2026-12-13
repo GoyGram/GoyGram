@@ -11,7 +11,7 @@
   <h3 align="center">GoyGram</h3>
 
   <p align="center">
-    A Telegram framework where Bot API and MTProto run side by side, with the crypto in Rust.
+    GoyGram 2.0.0: a Python framework for Telegram Bot API and MTProto, with a native Rust MTProto engine.
     <br />
     <a href="https://goygram.github.io/docs"><strong>Read the docs »</strong></a>
     <br />
@@ -81,9 +81,9 @@
 <!-- ABOUT THE PROJECT -->
 ## GoyGram
 
-> Bot API and MTProto in one process, with the crypto in Rust
+> Bot API and native MTProto in one Python app
 
-GoyGram is a Telegram framework for Python. Bot API and MTProto run in the same process and share one event loop and one set of handlers, so a bot and a userbot can live in the same app instead of two. MTProto packet encryption and TL encoding are handled by the bundled Rust extension. Python drives the connections and dispatches RPCs and updates.
+GoyGram is a Telegram framework for Python. Bot API and MTProto run in the same process and share one event loop and one set of handlers, so a bot and a userbot can live in the same app instead of two. The Rust engine manages MTProto connections, transport framing, key exchange, and packet encryption. Python exposes the API and runs your handlers. The HTTP Bot API still uses aiohttp.
 
 ```python
 import asyncio
@@ -109,6 +109,8 @@ Use `offline_schema=True` for an MTProto client that must not fetch TL schemas. 
 - **Ready**: `pip install goygram`. Python 3.13 and newer, with wheels for Linux, Windows, macOS and Android.
 - **Two transports**: Bot API and MTProto in one app. Switch per call with `via="api"` or `via="mtproto"`, and a reply goes back the way the original message arrived.
 - **Rust core**: MTProto packet encryption and TL, vault AES-GCM, and common HTML markup parsing. Supported hardware uses native crypto instructions; other systems keep the portable path.
+- **Secret chats**: MTProto user accounts can request or explicitly accept an end-to-end encrypted chat and exchange text and encrypted files. Keep the encrypted `.secret` sidecar with the vault when backing up an account.
+- **Calls**: the MTProto call API takes encoded audio and video frames. It does not capture a microphone or camera. See the [2.0.0 changelog](./CHANGELOG.md) for the tested boundaries.
 - **No generated wrappers**: any Bot API method works right away, in snake_case or camelCase. MTProto methods go through the `mt_` prefix. MTProto methods use the installed or cached Telegram schema.
 - **One event object**: `MsgObj`, `CbObj`, `PollObj`, `MemberObj` and `InlineObj` are aliases of a single dynamic `Obj`. Fields are read on demand, so you only pay for the ones you touch.
 - **Sessions in one place**: a `Session` is your in-memory state, the `.vault` file and a portable encrypted string at once. No separate MemorySession, StringSession and SQLiteSession classes to keep in sync.
@@ -124,7 +126,7 @@ Use `offline_schema=True` for an MTProto client that must not fetch TL schemas. 
 
 ### Benchmarks
 
-See [GoyGram benchmarks](./benchmarks) for independent comparisons of fresh MTProto connections, complete process startup, established RPCs, Bot API, parsing, and cryptography. The report includes the fixture setup, raw timings, failures, and cases where another library is faster.
+See [GoyGram benchmarks](./benchmarks) for reproducible comparisons of fresh MTProto connections, complete process startup, established RPCs, Bot API, parsing, and cryptography. The report includes the fixture setup, raw timings, failures, and cases where another library is faster.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -140,7 +142,7 @@ A bot needs a token from [@BotFather](https://t.me/BotFather). A user account ne
 ### Installation
 
 ```bash
-pip install goygram
+python -m pip install goygram==2.0.0
 ```
 
 The wheels are built against the stable ABI and carry the `cp313-abi3` tag, to match the package requirement of CPython 3.13 or newer with the GIL, on Linux, Windows, macOS and Termux.
@@ -149,7 +151,7 @@ On Termux pip resolves a prebuilt wheel the same way it does anywhere else, beca
 
 ```bash
 pkg install python-pip
-pip install goygram
+python -m pip install goygram==2.0.0
 ```
 
 Phones (`arm64_v8a`) and emulator or Chromebook builds (`x86_64`) are both covered, built against Android API level 24. The dependencies resolve to wheels as well, so nothing is compiled on the device.
@@ -159,7 +161,8 @@ To build from source when your platform has no wheel, Rust has to be on the mach
 ```bash
 git clone https://github.com/GoyGram/GoyGram
 cd GoyGram
-python -m pip install --no-build-isolation .
+git checkout v2.0.0
+python -m pip install .
 ```
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>

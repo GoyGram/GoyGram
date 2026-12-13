@@ -1,0 +1,1557 @@
+[
+  {
+    "case": "Plain ASCII",
+    "group": "plain",
+    "iterations_per_batch": 4000,
+    "language": "Python/Rust",
+    "library": "GoyGram 2.0.0",
+    "median_ns": 92.8125,
+    "provenance": {
+      "extension": "goygram/ext.abi3.so",
+      "extension_sha256": "5890d1564003e8ae5b6d1db4b59e0eaa7008dc14ff56bfa6203041ca12a847a5",
+      "source": "goygram/sugar.py",
+      "source_sha256": "6524ca3dececdc32a067c1132f76415207f60b4005f85644781aba206601dc05",
+      "version": "2.0.0",
+      "wheel_sha256": "997a412dd241c80aabd62c6534f9c369af40fec5f08eb5f8c7dba7925b7d7529",
+      "source_base_commit": "fb429b2e9ef6069b9e8d54890cecc24859967a8d",
+      "local_changes": true,
+      "CPU_affinity": "7"
+    },
+    "samples_ns": [
+      88.203,
+      142.90025,
+      95.18325,
+      88.879,
+      88.676,
+      96.83075,
+      96.1525,
+      134.768,
+      131.21275,
+      87.92,
+      89.2095,
+      139.733,
+      88.5585,
+      88.9215,
+      92.8125
+    ]
+  },
+  {
+    "case": "Plain ASCII",
+    "group": "plain",
+    "iterations_per_batch": 4000,
+    "language": "TypeScript",
+    "library": "Teleproto 1.236.0",
+    "median_ns": 243.8675,
+    "provenance": {
+      "version": "1.236.0"
+    },
+    "samples_ns": [
+      2371.266,
+      473.68375,
+      241.8995,
+      238.78,
+      242.93125,
+      237.60075,
+      243.8675,
+      469.72525,
+      513.276,
+      242.2525,
+      281.53675,
+      485.1785,
+      244.70125,
+      237.30025,
+      241.76675
+    ]
+  },
+  {
+    "case": "Plain ASCII",
+    "group": "plain",
+    "iterations_per_batch": 4000,
+    "language": "Python",
+    "library": "Telethon 1.46.0",
+    "median_ns": 3864.669,
+    "provenance": {
+      "version": "1.46.0"
+    },
+    "samples_ns": [
+      3528.8605,
+      4210.743,
+      3864.669,
+      3564.156,
+      3387.325,
+      3388.24375,
+      7767.0475,
+      22937.83275,
+      16674.77425,
+      22404.802,
+      3677.85,
+      6631.453,
+      3297.0685,
+      4352.77175,
+      3381.52075
+    ]
+  },
+  {
+    "case": "Plain ASCII",
+    "group": "plain",
+    "iterations_per_batch": 4000,
+    "language": "TypeScript",
+    "library": "mtcute HTML 0.32.8",
+    "median_ns": 640.5505,
+    "provenance": {
+      "version": "0.32.8"
+    },
+    "samples_ns": [
+      13225.8735,
+      1141.991,
+      1303.79225,
+      574.58575,
+      6542.998,
+      573.2715,
+      573.9675,
+      1301.06325,
+      2226.533,
+      640.5505,
+      561.64125,
+      1149.79275,
+      574.0525,
+      621.2535,
+      604.173
+    ]
+  },
+  {
+    "case": "Plain ASCII",
+    "group": "plain",
+    "iterations_per_batch": 4000,
+    "language": "C++ / tdjson",
+    "library": "TDLib 1.8.71",
+    "median_ns": 1059.72425,
+    "provenance": {
+      "interface": "td_execute",
+      "version": "1.8.71",
+      "distribution": "@prebuilt-tdlib/linux-x64-glibc@0.1008071.0",
+      "binary_sha256": "5a32e7da4fba5adeedf53cf29bc40609ea412ec1ea7fb9136032624e20d0384e"
+    },
+    "samples_ns": [
+      1549.788,
+      1741.09125,
+      1503.637,
+      993.2845,
+      1005.3524999999998,
+      979.90175,
+      1817.8245,
+      2088.813,
+      3587.81675,
+      971.4265,
+      1059.72425,
+      1023.5750000000002,
+      963.40425,
+      1501.88825,
+      992.388
+    ]
+  },
+  {
+    "case": "Plain ASCII",
+    "group": "plain",
+    "iterations_per_batch": 4000,
+    "language": "Rust",
+    "library": "Ferogram parsers 0.6.8",
+    "median_ns": 325.831,
+    "provenance": {
+      "version": "0.6.8"
+    },
+    "samples_ns": [
+      442.76225,
+      479.87075,
+      304.41875,
+      276.0785,
+      279.34325,
+      339.862,
+      346.7875,
+      347.351,
+      492.685,
+      283.785,
+      311.647,
+      475.09825,
+      275.53275,
+      325.831,
+      276.354
+    ]
+  },
+  {
+    "case": "Plain Unicode",
+    "group": "plain",
+    "iterations_per_batch": 4000,
+    "language": "Python/Rust",
+    "library": "GoyGram 2.0.0",
+    "median_ns": 105.524,
+    "provenance": {
+      "extension": "goygram/ext.abi3.so",
+      "extension_sha256": "5890d1564003e8ae5b6d1db4b59e0eaa7008dc14ff56bfa6203041ca12a847a5",
+      "source": "goygram/sugar.py",
+      "source_sha256": "6524ca3dececdc32a067c1132f76415207f60b4005f85644781aba206601dc05",
+      "version": "2.0.0",
+      "wheel_sha256": "997a412dd241c80aabd62c6534f9c369af40fec5f08eb5f8c7dba7925b7d7529",
+      "source_base_commit": "fb429b2e9ef6069b9e8d54890cecc24859967a8d",
+      "local_changes": true,
+      "CPU_affinity": "7"
+    },
+    "samples_ns": [
+      144.6105,
+      156.69625,
+      96.8535,
+      100.9695,
+      101.185,
+      105.524,
+      98.59625,
+      116.5305,
+      152.958,
+      101.5805,
+      114.903,
+      151.944,
+      104.8355,
+      100.41375,
+      116.7735
+    ]
+  },
+  {
+    "case": "Plain Unicode",
+    "group": "plain",
+    "iterations_per_batch": 4000,
+    "language": "TypeScript",
+    "library": "Teleproto 1.236.0",
+    "median_ns": 303.05425,
+    "provenance": {
+      "version": "1.236.0"
+    },
+    "samples_ns": [
+      2621.42525,
+      556.56125,
+      277.55075,
+      258.96025,
+      254.481,
+      319.1185,
+      252.771,
+      460.1385,
+      508.6515,
+      255.56775,
+      303.05425,
+      517.42725,
+      312.8515,
+      258.174,
+      254.67625
+    ]
+  },
+  {
+    "case": "Plain Unicode",
+    "group": "plain",
+    "iterations_per_batch": 4000,
+    "language": "Python",
+    "library": "Telethon 1.46.0",
+    "median_ns": 6132.16325,
+    "provenance": {
+      "version": "1.46.0"
+    },
+    "samples_ns": [
+      5750.834,
+      10593.74925,
+      4541.06825,
+      10768.12225,
+      5259.54125,
+      5605.85825,
+      24124.28575,
+      9130.43725,
+      28803.47,
+      15397.40425,
+      4730.43125,
+      7563.89825,
+      4683.4125,
+      6132.16325,
+      4368.8285
+    ]
+  },
+  {
+    "case": "Plain Unicode",
+    "group": "plain",
+    "iterations_per_batch": 4000,
+    "language": "TypeScript",
+    "library": "mtcute HTML 0.32.8",
+    "median_ns": 595.395,
+    "provenance": {
+      "version": "0.32.8"
+    },
+    "samples_ns": [
+      10246.26825,
+      1033.3575,
+      546.5135,
+      523.4515,
+      595.395,
+      522.2745,
+      2830.39275,
+      5866.784,
+      1123.44825,
+      519.40025,
+      562.65525,
+      1042.97175,
+      540.28175,
+      527.247,
+      920.8225
+    ]
+  },
+  {
+    "case": "Plain Unicode",
+    "group": "plain",
+    "iterations_per_batch": 4000,
+    "language": "C++ / tdjson",
+    "library": "TDLib 1.8.71",
+    "median_ns": 1232.6875,
+    "provenance": {
+      "interface": "td_execute",
+      "version": "1.8.71",
+      "distribution": "@prebuilt-tdlib/linux-x64-glibc@0.1008071.0",
+      "binary_sha256": "5a32e7da4fba5adeedf53cf29bc40609ea412ec1ea7fb9136032624e20d0384e"
+    },
+    "samples_ns": [
+      1434.82725,
+      2764.889,
+      1057.61375,
+      1019.0582500000002,
+      1100.616,
+      1097.0385,
+      3584.542,
+      5113.21575,
+      2043.184,
+      1088.89575,
+      1303.18375,
+      1975.089,
+      1232.6875,
+      1050.363,
+      1103.15475
+    ]
+  },
+  {
+    "case": "Plain Unicode",
+    "group": "plain",
+    "iterations_per_batch": 4000,
+    "language": "Rust",
+    "library": "Ferogram parsers 0.6.8",
+    "median_ns": 297.77625,
+    "provenance": {
+      "version": "0.6.8"
+    },
+    "samples_ns": [
+      278.009,
+      517.54725,
+      284.24825,
+      444.928,
+      273.998,
+      321.75725,
+      274.48875,
+      502.843,
+      494.81575000000004,
+      274.416,
+      282.40325,
+      501.43325,
+      390.97175,
+      283.80775,
+      297.77625
+    ]
+  },
+  {
+    "case": "Bold and italic",
+    "group": "markup",
+    "iterations_per_batch": 2800,
+    "language": "Python/Rust",
+    "library": "GoyGram 2.0.0",
+    "median_ns": 764.2267857142857,
+    "provenance": {
+      "extension": "goygram/ext.abi3.so",
+      "extension_sha256": "5890d1564003e8ae5b6d1db4b59e0eaa7008dc14ff56bfa6203041ca12a847a5",
+      "source": "goygram/sugar.py",
+      "source_sha256": "6524ca3dececdc32a067c1132f76415207f60b4005f85644781aba206601dc05",
+      "version": "2.0.0",
+      "wheel_sha256": "997a412dd241c80aabd62c6534f9c369af40fec5f08eb5f8c7dba7925b7d7529",
+      "source_base_commit": "fb429b2e9ef6069b9e8d54890cecc24859967a8d",
+      "local_changes": true,
+      "CPU_affinity": "7"
+    },
+    "samples_ns": [
+      1488.099642857143,
+      705.8314285714285,
+      779.7714285714286,
+      779.7964285714286,
+      741.2778571428571,
+      925.9632142857142,
+      738.7346428571428,
+      1201.1960714285717,
+      1215.317142857143,
+      728.0685714285714,
+      764.2267857142857,
+      1250.7135714285714,
+      734.1814285714286,
+      733.0582142857143,
+      746.9435714285714
+    ]
+  },
+  {
+    "case": "Bold and italic",
+    "group": "markup",
+    "iterations_per_batch": 2800,
+    "language": "TypeScript",
+    "library": "Teleproto 1.236.0",
+    "median_ns": 3121.138928571429,
+    "provenance": {
+      "version": "1.236.0"
+    },
+    "samples_ns": [
+      26995.585357142856,
+      3657.175357142857,
+      2735.2253571428573,
+      2620.842142857143,
+      2556.6207142857143,
+      5162.340357142857,
+      2805.925,
+      4523.137857142857,
+      4986.0142857142855,
+      4164.4689285714285,
+      2764.2514285714287,
+      4364.813214285714,
+      2532.545,
+      3121.138928571429,
+      2424.8325
+    ]
+  },
+  {
+    "case": "Bold and italic",
+    "group": "markup",
+    "iterations_per_batch": 2800,
+    "language": "Python",
+    "library": "Telethon 1.46.0",
+    "median_ns": 15014.323214285714,
+    "provenance": {
+      "version": "1.46.0"
+    },
+    "samples_ns": [
+      18235.025714285715,
+      13905.691071428571,
+      12515.360357142858,
+      11990.261785714283,
+      12060.654285714283,
+      14558.454285714286,
+      34870.32892857143,
+      23890.54642857143,
+      21132.858214285716,
+      19616.505357142854,
+      15014.323214285714,
+      19153.83142857143,
+      12101.854642857144,
+      18874.36,
+      12928.779285714283
+    ]
+  },
+  {
+    "case": "Bold and italic",
+    "group": "markup",
+    "iterations_per_batch": 2800,
+    "language": "TypeScript",
+    "library": "mtcute HTML 0.32.8",
+    "median_ns": 3604.9325,
+    "provenance": {
+      "version": "0.32.8"
+    },
+    "samples_ns": [
+      35875.434285714284,
+      4083.127857142857,
+      2611.7214285714285,
+      5026.0992857142855,
+      2248.942857142857,
+      3688.433571428571,
+      16568.687142857143,
+      3253.785714285714,
+      2407.3635714285715,
+      2637.281785714286,
+      5268.833214285714,
+      4228.983571428572,
+      2427.5939285714285,
+      2290.0689285714284,
+      3604.9325
+    ]
+  },
+  {
+    "case": "Bold and italic",
+    "group": "markup",
+    "iterations_per_batch": 2800,
+    "language": "C++ / tdjson",
+    "library": "TDLib 1.8.71",
+    "median_ns": 1868.895,
+    "provenance": {
+      "interface": "td_execute",
+      "version": "1.8.71",
+      "distribution": "@prebuilt-tdlib/linux-x64-glibc@0.1008071.0",
+      "binary_sha256": "5a32e7da4fba5adeedf53cf29bc40609ea412ec1ea7fb9136032624e20d0384e"
+    },
+    "samples_ns": [
+      5243.516071428571,
+      1776.7060714285717,
+      1883.9032142857145,
+      1836.9503571428572,
+      1868.895,
+      1941.7367857142856,
+      1839.9303571428572,
+      2595.2075,
+      5784.903571428571,
+      1929.5685714285712,
+      1844.5692857142856,
+      3286.12,
+      1858.2539285714288,
+      1787.05,
+      1804.6767857142856
+    ]
+  },
+  {
+    "case": "Bold and italic",
+    "group": "markup",
+    "iterations_per_batch": 2800,
+    "language": "Rust",
+    "library": "Ferogram parsers 0.6.8",
+    "median_ns": 843.9614285714285,
+    "provenance": {
+      "version": "0.6.8"
+    },
+    "samples_ns": [
+      877.7835714285715,
+      828.3089285714286,
+      909.2271428571429,
+      843.9614285714285,
+      812.6853571428571,
+      1983.1275,
+      819.145,
+      1366.3660714285713,
+      5314.083571428571,
+      853.6221428571429,
+      815.3321428571429,
+      1419.2350000000001,
+      809.6703571428571,
+      841.0675,
+      814.2985714285714
+    ]
+  },
+  {
+    "case": "UTF-16 offsets",
+    "group": "markup",
+    "iterations_per_batch": 2400,
+    "language": "Python/Rust",
+    "library": "GoyGram 2.0.0",
+    "median_ns": 867.5945833333334,
+    "provenance": {
+      "extension": "goygram/ext.abi3.so",
+      "extension_sha256": "5890d1564003e8ae5b6d1db4b59e0eaa7008dc14ff56bfa6203041ca12a847a5",
+      "source": "goygram/sugar.py",
+      "source_sha256": "6524ca3dececdc32a067c1132f76415207f60b4005f85644781aba206601dc05",
+      "version": "2.0.0",
+      "wheel_sha256": "997a412dd241c80aabd62c6534f9c369af40fec5f08eb5f8c7dba7925b7d7529",
+      "source_base_commit": "fb429b2e9ef6069b9e8d54890cecc24859967a8d",
+      "local_changes": true,
+      "CPU_affinity": "7"
+    },
+    "samples_ns": [
+      2697.2166666666667,
+      842.1025,
+      867.5945833333334,
+      822.0641666666667,
+      817.00625,
+      818.8175,
+      826.2533333333333,
+      3093.57875,
+      854.8925,
+      872.7858333333334,
+      1112.9104166666666,
+      1538.3558333333333,
+      867.34,
+      1563.9566666666667,
+      1007.7270833333332
+    ]
+  },
+  {
+    "case": "UTF-16 offsets",
+    "group": "markup",
+    "iterations_per_batch": 2400,
+    "language": "TypeScript",
+    "library": "Teleproto 1.236.0",
+    "median_ns": 3170.6283333333336,
+    "provenance": {
+      "version": "1.236.0"
+    },
+    "samples_ns": [
+      6605.558333333333,
+      3170.6283333333336,
+      2971.05625,
+      2548.6366666666668,
+      2608.672916666667,
+      3121.3958333333335,
+      2528.1354166666665,
+      6533.1875,
+      5199.44,
+      4793.7491666666665,
+      3100.0841666666665,
+      4955.722083333333,
+      4865.2025,
+      5013.29625,
+      2768.755416666667
+    ]
+  },
+  {
+    "case": "UTF-16 offsets",
+    "group": "markup",
+    "iterations_per_batch": 2400,
+    "language": "Python",
+    "library": "Telethon 1.46.0",
+    "median_ns": 16332.529166666667,
+    "provenance": {
+      "version": "1.46.0"
+    },
+    "samples_ns": [
+      17038.071666666667,
+      16332.529166666667,
+      16105.84625,
+      15516.683333333332,
+      15921.619166666667,
+      15405.692083333332,
+      15613.342083333331,
+      27485.57125,
+      17226.218333333334,
+      31265.132083333338,
+      42083.12458333333,
+      25349.15375,
+      14989.254166666668,
+      25880.75458333333,
+      15357.02125
+    ]
+  },
+  {
+    "case": "UTF-16 offsets",
+    "group": "markup",
+    "iterations_per_batch": 2400,
+    "language": "TypeScript",
+    "library": "mtcute HTML 0.32.8",
+    "median_ns": 2347.7879166666667,
+    "provenance": {
+      "version": "0.32.8"
+    },
+    "samples_ns": [
+      19195.996666666662,
+      2250.099166666667,
+      2347.7879166666667,
+      2257.067916666667,
+      2337.03,
+      2248.6804166666666,
+      2321.04375,
+      4055.403333333333,
+      2469.713333333333,
+      2547.4225,
+      5311.170416666667,
+      2288.6491666666666,
+      2838.26875,
+      4263.31625,
+      2273.2379166666665
+    ]
+  },
+  {
+    "case": "UTF-16 offsets",
+    "group": "markup",
+    "iterations_per_batch": 2400,
+    "language": "C++ / tdjson",
+    "library": "TDLib 1.8.71",
+    "median_ns": 2178.52875,
+    "provenance": {
+      "interface": "td_execute",
+      "version": "1.8.71",
+      "distribution": "@prebuilt-tdlib/linux-x64-glibc@0.1008071.0",
+      "binary_sha256": "5a32e7da4fba5adeedf53cf29bc40609ea412ec1ea7fb9136032624e20d0384e"
+    },
+    "samples_ns": [
+      6971.689583333334,
+      2051.9504166666666,
+      2180.8908333333334,
+      2055.61875,
+      2037.12,
+      2028.2983333333336,
+      2097.71125,
+      2614.56125,
+      2212.53,
+      5774.606666666667,
+      2795.02875,
+      2033.4891666666667,
+      2178.52875,
+      3666.8175,
+      2084.7375
+    ]
+  },
+  {
+    "case": "UTF-16 offsets",
+    "group": "markup",
+    "iterations_per_batch": 2400,
+    "language": "Rust",
+    "library": "Ferogram parsers 0.6.8",
+    "median_ns": 1249.95875,
+    "provenance": {
+      "version": "0.6.8"
+    },
+    "samples_ns": [
+      1078.2833333333333,
+      1276.19,
+      1095.8766666666668,
+      1452.9104166666666,
+      1103.6966666666667,
+      1133.675,
+      1065.5016666666668,
+      3514.6716666666666,
+      2744.8283333333334,
+      1878.0845833333333,
+      1249.95875,
+      1833.3,
+      1149.04,
+      1924.5670833333334,
+      1120.3008333333332
+    ]
+  },
+  {
+    "case": "URL with entities",
+    "group": "markup",
+    "iterations_per_batch": 2400,
+    "language": "Python/Rust",
+    "library": "GoyGram 2.0.0",
+    "median_ns": 1053.1245833333332,
+    "provenance": {
+      "extension": "goygram/ext.abi3.so",
+      "extension_sha256": "5890d1564003e8ae5b6d1db4b59e0eaa7008dc14ff56bfa6203041ca12a847a5",
+      "source": "goygram/sugar.py",
+      "source_sha256": "6524ca3dececdc32a067c1132f76415207f60b4005f85644781aba206601dc05",
+      "version": "2.0.0",
+      "wheel_sha256": "997a412dd241c80aabd62c6534f9c369af40fec5f08eb5f8c7dba7925b7d7529",
+      "source_base_commit": "fb429b2e9ef6069b9e8d54890cecc24859967a8d",
+      "local_changes": true,
+      "CPU_affinity": "7"
+    },
+    "samples_ns": [
+      940.4004166666666,
+      963.3558333333332,
+      1336.6104166666669,
+      899.9104166666667,
+      938.76875,
+      1517.2658333333334,
+      961.1191666666666,
+      931.5208333333334,
+      1490.5295833333332,
+      1087.1883333333333,
+      1053.1245833333332,
+      1279.6579166666668,
+      9078.175833333333,
+      1702.7241666666666,
+      993.50125
+    ]
+  },
+  {
+    "case": "URL with entities",
+    "group": "markup",
+    "iterations_per_batch": 2400,
+    "language": "TypeScript",
+    "library": "Teleproto 1.236.0",
+    "median_ns": 3428.7716666666665,
+    "provenance": {
+      "version": "1.236.0"
+    },
+    "samples_ns": [
+      12284.357916666666,
+      3223.925,
+      4580.619166666666,
+      2876.8395833333334,
+      2942.471666666667,
+      2986.8091666666664,
+      4295.3358333333335,
+      3436.145,
+      2772.9416666666666,
+      2804.6766666666667,
+      3428.7716666666665,
+      8710.99375,
+      20245.175,
+      5735.225833333333,
+      2758.2733333333335
+    ]
+  },
+  {
+    "case": "URL with entities",
+    "group": "markup",
+    "iterations_per_batch": 2400,
+    "language": "Python",
+    "library": "Telethon 1.46.0",
+    "median_ns": 17043.007916666666,
+    "provenance": {
+      "version": "1.46.0"
+    },
+    "samples_ns": [
+      14438.938333333334,
+      14921.3275,
+      52326.12458333333,
+      14105.281666666666,
+      14617.98375,
+      18830.837083333332,
+      15104.49625,
+      18457.453333333335,
+      40197.64125,
+      36509.93791666667,
+      15796.255416666669,
+      16189.743333333334,
+      21058.529166666667,
+      18960.48875,
+      17043.007916666666
+    ]
+  },
+  {
+    "case": "URL with entities",
+    "group": "markup",
+    "iterations_per_batch": 2400,
+    "language": "TypeScript",
+    "library": "mtcute HTML 0.32.8",
+    "median_ns": 4586.019166666667,
+    "provenance": {
+      "version": "0.32.8"
+    },
+    "samples_ns": [
+      18080.672083333335,
+      4214.292083333334,
+      7244.012083333333,
+      4589.140416666667,
+      7960.467083333333,
+      3247.54,
+      4146.394166666667,
+      4574.631666666667,
+      10289.7925,
+      3008.1041666666665,
+      4639.291666666667,
+      2875.8045833333335,
+      10204.765416666669,
+      4586.019166666667,
+      4464.92
+    ]
+  },
+  {
+    "case": "URL with entities",
+    "group": "markup",
+    "iterations_per_batch": 2400,
+    "language": "C++ / tdjson",
+    "library": "TDLib 1.8.71",
+    "median_ns": 2244.1779166666665,
+    "provenance": {
+      "interface": "td_execute",
+      "version": "1.8.71",
+      "distribution": "@prebuilt-tdlib/linux-x64-glibc@0.1008071.0",
+      "binary_sha256": "5a32e7da4fba5adeedf53cf29bc40609ea412ec1ea7fb9136032624e20d0384e"
+    },
+    "samples_ns": [
+      2148.0491666666667,
+      2159.62125,
+      4863.679166666667,
+      2138.401666666666,
+      2244.1779166666665,
+      2142.7875,
+      5282.38375,
+      3808.1095833333334,
+      2206.8883333333333,
+      2223.3675,
+      2293.84,
+      2494.2170833333334,
+      7364.823333333334,
+      3909.199166666667,
+      2178.8166666666666
+    ]
+  },
+  {
+    "case": "Inline code",
+    "group": "markup",
+    "iterations_per_batch": 2400,
+    "language": "Python/Rust",
+    "library": "GoyGram 2.0.0",
+    "median_ns": 911.99125,
+    "provenance": {
+      "extension": "goygram/ext.abi3.so",
+      "extension_sha256": "5890d1564003e8ae5b6d1db4b59e0eaa7008dc14ff56bfa6203041ca12a847a5",
+      "source": "goygram/sugar.py",
+      "source_sha256": "6524ca3dececdc32a067c1132f76415207f60b4005f85644781aba206601dc05",
+      "version": "2.0.0",
+      "wheel_sha256": "997a412dd241c80aabd62c6534f9c369af40fec5f08eb5f8c7dba7925b7d7529",
+      "source_base_commit": "fb429b2e9ef6069b9e8d54890cecc24859967a8d",
+      "local_changes": true,
+      "CPU_affinity": "7"
+    },
+    "samples_ns": [
+      898.1370833333333,
+      853.2441666666666,
+      834.8495833333334,
+      857.1083333333333,
+      898.6083333333333,
+      854.4041666666667,
+      911.99125,
+      1566.46875,
+      1524.9358333333332,
+      871.04625,
+      932.835,
+      923.3875,
+      1183.3875,
+      1619.4904166666668,
+      929.48
+    ]
+  },
+  {
+    "case": "Inline code",
+    "group": "markup",
+    "iterations_per_batch": 2400,
+    "language": "TypeScript",
+    "library": "Teleproto 1.236.0",
+    "median_ns": 2784.855,
+    "provenance": {
+      "version": "1.236.0"
+    },
+    "samples_ns": [
+      9668.95,
+      2655.318333333333,
+      2537.4616666666666,
+      5411.955833333333,
+      2471.5079166666665,
+      7236.676666666666,
+      2784.855,
+      6208.7025,
+      2503.8441666666668,
+      3924.8104166666662,
+      2570.7658333333334,
+      2829.40125,
+      3469.81625,
+      2761.33625,
+      2542.1266666666666
+    ]
+  },
+  {
+    "case": "Inline code",
+    "group": "markup",
+    "iterations_per_batch": 2400,
+    "language": "Python",
+    "library": "Telethon 1.46.0",
+    "median_ns": 12377.093333333334,
+    "provenance": {
+      "version": "1.46.0"
+    },
+    "samples_ns": [
+      11486.021666666667,
+      12799.51375,
+      25587.94375,
+      12377.093333333334,
+      11810.09,
+      13138.145416666666,
+      11603.327916666669,
+      44377.628333333334,
+      20115.865,
+      27901.919583333332,
+      11627.969583333334,
+      11935.674166666666,
+      16178.721666666666,
+      12118.662083333333,
+      12043.886666666667
+    ]
+  },
+  {
+    "case": "Inline code",
+    "group": "markup",
+    "iterations_per_batch": 2400,
+    "language": "TypeScript",
+    "library": "mtcute HTML 0.32.8",
+    "median_ns": 2991.89625,
+    "provenance": {
+      "version": "0.32.8"
+    },
+    "samples_ns": [
+      10820.56875,
+      2413.3616666666667,
+      2991.89625,
+      3445.9470833333335,
+      12616.455,
+      2621.1041666666665,
+      4106.275833333333,
+      12263.6025,
+      6173.9295833333335,
+      2857.744166666667,
+      2615.5,
+      2635.8679166666666,
+      2463.1866666666665,
+      2688.1383333333333,
+      3842.7195833333335
+    ]
+  },
+  {
+    "case": "Inline code",
+    "group": "markup",
+    "iterations_per_batch": 2400,
+    "language": "C++ / tdjson",
+    "library": "TDLib 1.8.71",
+    "median_ns": 1789.8725,
+    "provenance": {
+      "interface": "td_execute",
+      "version": "1.8.71",
+      "distribution": "@prebuilt-tdlib/linux-x64-glibc@0.1008071.0",
+      "binary_sha256": "5a32e7da4fba5adeedf53cf29bc40609ea412ec1ea7fb9136032624e20d0384e"
+    },
+    "samples_ns": [
+      1755.2283333333332,
+      1762.30125,
+      1767.7429166666666,
+      1789.8725,
+      1796.8208333333334,
+      1692.3916666666669,
+      1789.9058333333332,
+      8114.440833333333,
+      1886.555833333333,
+      1788.9,
+      1714.6550000000002,
+      1912.419583333333,
+      2622.1554166666665,
+      3211.31875,
+      1691.3070833333334
+    ]
+  },
+  {
+    "case": "Inline code",
+    "group": "markup",
+    "iterations_per_batch": 2400,
+    "language": "Rust",
+    "library": "Ferogram parsers 0.6.8",
+    "median_ns": 907.72625,
+    "provenance": {
+      "version": "0.6.8"
+    },
+    "samples_ns": [
+      887.1783333333333,
+      918.5045833333334,
+      941.8608333333333,
+      890.5920833333333,
+      874.6595833333333,
+      869.0512499999999,
+      885.70125,
+      1557.2258333333334,
+      905.9154166666667,
+      907.72625,
+      867.7162500000001,
+      930.7233333333334,
+      1006.7170833333333,
+      1566.3270833333333,
+      933.5691666666667
+    ]
+  },
+  {
+    "case": "Adjacent styles",
+    "group": "markup",
+    "iterations_per_batch": 2000,
+    "language": "Python/Rust",
+    "library": "GoyGram 2.0.0",
+    "median_ns": 1347.0745,
+    "provenance": {
+      "extension": "goygram/ext.abi3.so",
+      "extension_sha256": "5890d1564003e8ae5b6d1db4b59e0eaa7008dc14ff56bfa6203041ca12a847a5",
+      "source": "goygram/sugar.py",
+      "source_sha256": "6524ca3dececdc32a067c1132f76415207f60b4005f85644781aba206601dc05",
+      "version": "2.0.0",
+      "wheel_sha256": "997a412dd241c80aabd62c6534f9c369af40fec5f08eb5f8c7dba7925b7d7529",
+      "source_base_commit": "fb429b2e9ef6069b9e8d54890cecc24859967a8d",
+      "local_changes": true,
+      "CPU_affinity": "7"
+    },
+    "samples_ns": [
+      1347.0745,
+      1263.6845,
+      1297.991,
+      1333.895,
+      1412.714,
+      1684.058,
+      1310.385,
+      1338.487,
+      1300.64,
+      1401.0565,
+      1485.9145,
+      1498.408,
+      1320.8355,
+      2322.2895,
+      2349.5105
+    ]
+  },
+  {
+    "case": "Adjacent styles",
+    "group": "markup",
+    "iterations_per_batch": 2000,
+    "language": "TypeScript",
+    "library": "Teleproto 1.236.0",
+    "median_ns": 6430.9265,
+    "provenance": {
+      "version": "1.236.0"
+    },
+    "samples_ns": [
+      19379.73,
+      4695.882,
+      4636.7575,
+      4967.12,
+      4942.133,
+      9278.2075,
+      6430.9265,
+      6595.875,
+      20916.697,
+      16793.468,
+      5279.0655,
+      4960.1045,
+      4525.495,
+      8589.2485,
+      8535.4975
+    ]
+  },
+  {
+    "case": "Adjacent styles",
+    "group": "markup",
+    "iterations_per_batch": 2000,
+    "language": "Python",
+    "library": "Telethon 1.46.0",
+    "median_ns": 24731.153,
+    "provenance": {
+      "version": "1.46.0"
+    },
+    "samples_ns": [
+      38086.7855,
+      23095.6095,
+      26844.123,
+      21961.891,
+      24057.26,
+      33666.216,
+      21710.333,
+      53578.404,
+      49138.2075,
+      45098.374,
+      23214.054,
+      23005.4985,
+      20963.956,
+      24731.153,
+      34937.9695
+    ]
+  },
+  {
+    "case": "Adjacent styles",
+    "group": "markup",
+    "iterations_per_batch": 2000,
+    "language": "TypeScript",
+    "library": "mtcute HTML 0.32.8",
+    "median_ns": 5075.2535,
+    "provenance": {
+      "version": "0.32.8"
+    },
+    "samples_ns": [
+      34613.987,
+      3330.0135,
+      3362.422,
+      3618.4525,
+      25918.2295,
+      15498.016,
+      5075.2535,
+      3629.59,
+      5790.141,
+      5538.116,
+      3940.524,
+      3920.9235,
+      8024.973,
+      5538.2485,
+      4761.535
+    ]
+  },
+  {
+    "case": "Adjacent styles",
+    "group": "markup",
+    "iterations_per_batch": 2000,
+    "language": "C++ / tdjson",
+    "library": "TDLib 1.8.71",
+    "median_ns": 3114.789,
+    "provenance": {
+      "interface": "td_execute",
+      "version": "1.8.71",
+      "distribution": "@prebuilt-tdlib/linux-x64-glibc@0.1008071.0",
+      "binary_sha256": "5a32e7da4fba5adeedf53cf29bc40609ea412ec1ea7fb9136032624e20d0384e"
+    },
+    "samples_ns": [
+      4883.89,
+      2692.953,
+      2946.826,
+      2888.363,
+      6072.4465,
+      2690.62,
+      3114.789,
+      3570.0455,
+      13188.6955,
+      8882.381,
+      2807.1905,
+      2729.408,
+      4917.4805,
+      4603.1565,
+      2735.6675
+    ]
+  },
+  {
+    "case": "Adjacent styles",
+    "group": "markup",
+    "iterations_per_batch": 2000,
+    "language": "Rust",
+    "library": "Ferogram parsers 0.6.8",
+    "median_ns": 1254.6455,
+    "provenance": {
+      "version": "0.6.8"
+    },
+    "samples_ns": [
+      1227.48,
+      1181.17,
+      1269.8385,
+      1252.207,
+      1356.314,
+      1503.326,
+      1437.226,
+      1248.552,
+      4559.6565,
+      1171.856,
+      1200.96,
+      1254.6455,
+      1999.3275000000003,
+      2005.2815,
+      1175.4315
+    ]
+  },
+  {
+    "case": "Repeated report",
+    "group": "markup",
+    "iterations_per_batch": 160,
+    "language": "Python/Rust",
+    "library": "GoyGram 2.0.0",
+    "median_ns": 28020.35,
+    "provenance": {
+      "extension": "goygram/ext.abi3.so",
+      "extension_sha256": "5890d1564003e8ae5b6d1db4b59e0eaa7008dc14ff56bfa6203041ca12a847a5",
+      "source": "goygram/sugar.py",
+      "source_sha256": "6524ca3dececdc32a067c1132f76415207f60b4005f85644781aba206601dc05",
+      "version": "2.0.0",
+      "wheel_sha256": "997a412dd241c80aabd62c6534f9c369af40fec5f08eb5f8c7dba7925b7d7529",
+      "source_base_commit": "fb429b2e9ef6069b9e8d54890cecc24859967a8d",
+      "local_changes": true,
+      "CPU_affinity": "7"
+    },
+    "samples_ns": [
+      38445.75,
+      25870.9875,
+      33051.55625,
+      28241.49375,
+      25455.3,
+      27619.125,
+      26918.00625,
+      58953.34375,
+      29045.7125,
+      27347.4,
+      72366.86875,
+      28020.35,
+      25886.95,
+      30084.0875,
+      26287.2375
+    ]
+  },
+  {
+    "case": "Repeated report",
+    "group": "markup",
+    "iterations_per_batch": 160,
+    "language": "TypeScript",
+    "library": "Teleproto 1.236.0",
+    "median_ns": 129706.4,
+    "provenance": {
+      "version": "1.236.0"
+    },
+    "samples_ns": [
+      167766.63125,
+      136649.14375,
+      129706.4,
+      103899.575,
+      134434.90625,
+      94011.4875,
+      95719.375,
+      319637.1375,
+      146308.61875,
+      139205.09375,
+      90076.86875,
+      97876.43125,
+      116266.89375,
+      95423.60625,
+      136437.85
+    ]
+  },
+  {
+    "case": "Repeated report",
+    "group": "markup",
+    "iterations_per_batch": 160,
+    "language": "Python",
+    "library": "Telethon 1.46.0",
+    "median_ns": 629846.325,
+    "provenance": {
+      "version": "1.46.0"
+    },
+    "samples_ns": [
+      588040.475,
+      784109.625,
+      588317.575,
+      584451.80625,
+      702513.64375,
+      956385.10625,
+      616305.475,
+      1855034.58125,
+      611127.48125,
+      1368851.76875,
+      1203087.075,
+      611769.14375,
+      629846.325,
+      907674.5625,
+      524848.225
+    ]
+  },
+  {
+    "case": "Repeated report",
+    "group": "markup",
+    "iterations_per_batch": 160,
+    "language": "TypeScript",
+    "library": "mtcute HTML 0.32.8",
+    "median_ns": 72190.85625,
+    "provenance": {
+      "version": "0.32.8"
+    },
+    "samples_ns": [
+      118563.9875,
+      68115.76875,
+      68858.8375,
+      72040.1875,
+      68487.9625,
+      209948.7375,
+      159165.11875,
+      146728.8125,
+      72190.85625,
+      133665.93125,
+      144422.76875,
+      68861.83125,
+      70002.8,
+      76439.25625,
+      67772.875
+    ]
+  },
+  {
+    "case": "Repeated report",
+    "group": "markup",
+    "iterations_per_batch": 160,
+    "language": "C++ / tdjson",
+    "library": "TDLib 1.8.71",
+    "median_ns": 43192.03125,
+    "provenance": {
+      "interface": "td_execute",
+      "version": "1.8.71",
+      "distribution": "@prebuilt-tdlib/linux-x64-glibc@0.1008071.0",
+      "binary_sha256": "5a32e7da4fba5adeedf53cf29bc40609ea412ec1ea7fb9136032624e20d0384e"
+    },
+    "samples_ns": [
+      40944.825,
+      41803.9375,
+      49802.8,
+      39736.50625,
+      41344.05625,
+      98151.91875,
+      43160.23125,
+      43338.0,
+      43192.03125,
+      45366.3,
+      89962.81875,
+      77733.8875,
+      42177.11875,
+      44654.1,
+      40410.08125
+    ]
+  },
+  {
+    "case": "Repeated report",
+    "group": "markup",
+    "iterations_per_batch": 160,
+    "language": "Rust",
+    "library": "Ferogram parsers 0.6.8",
+    "median_ns": 40039.46875,
+    "provenance": {
+      "version": "0.6.8"
+    },
+    "samples_ns": [
+      47264.1,
+      38749.01875,
+      40861.0125,
+      39399.0,
+      38629.78125,
+      39976.75,
+      43425.8875,
+      70621.05625,
+      40039.46875,
+      42310.45,
+      40277.575,
+      41862.14375,
+      37909.56875,
+      39909.8875,
+      37803.525
+    ]
+  },
+  {
+    "case": "Dense mixed status card",
+    "group": "markup",
+    "iterations_per_batch": 1800,
+    "language": "Python/Rust",
+    "library": "GoyGram 2.0.0",
+    "median_ns": 2072.617777777778,
+    "provenance": {
+      "extension": "goygram/ext.abi3.so",
+      "extension_sha256": "5890d1564003e8ae5b6d1db4b59e0eaa7008dc14ff56bfa6203041ca12a847a5",
+      "source": "goygram/sugar.py",
+      "source_sha256": "6524ca3dececdc32a067c1132f76415207f60b4005f85644781aba206601dc05",
+      "version": "2.0.0",
+      "wheel_sha256": "997a412dd241c80aabd62c6534f9c369af40fec5f08eb5f8c7dba7925b7d7529",
+      "source_base_commit": "fb429b2e9ef6069b9e8d54890cecc24859967a8d",
+      "local_changes": true,
+      "CPU_affinity": "7"
+    },
+    "samples_ns": [
+      3479.721666666667,
+      2076.8855555555556,
+      1994.1327777777776,
+      2072.617777777778,
+      1995.1844444444444,
+      2105.217222222222,
+      2014.5522222222223,
+      5893.1033333333335,
+      2014.87,
+      2033.993333333333,
+      1965.9572222222223,
+      2161.385,
+      2082.3155555555554,
+      2310.6711111111113,
+      1976.5116666666668
+    ]
+  },
+  {
+    "case": "Dense mixed status card",
+    "group": "markup",
+    "iterations_per_batch": 1800,
+    "language": "TypeScript",
+    "library": "Teleproto 1.236.0",
+    "median_ns": 6758.973888888889,
+    "provenance": {
+      "version": "1.236.0"
+    },
+    "samples_ns": [
+      10805.16111111111,
+      6758.973888888889,
+      6343.598333333333,
+      7054.775555555556,
+      6616.648888888889,
+      6282.016666666666,
+      8540.493333333334,
+      37634.08222222222,
+      6522.096111111111,
+      6321.037222222222,
+      18670.636666666665,
+      9637.017222222225,
+      6373.025555555556,
+      10054.634444444444,
+      6259.260555555556
+    ]
+  },
+  {
+    "case": "Dense mixed status card",
+    "group": "markup",
+    "iterations_per_batch": 1800,
+    "language": "Python",
+    "library": "Telethon 1.46.0",
+    "median_ns": 50272.33944444444,
+    "provenance": {
+      "version": "1.46.0"
+    },
+    "samples_ns": [
+      50272.33944444444,
+      44112.33111111111,
+      50873.517222222225,
+      59969.85555555556,
+      39215.56,
+      38132.845,
+      92373.32833333334,
+      96989.98277777778,
+      129797.94777777778,
+      119075.95055555557,
+      67480.87611111111,
+      41605.33555555555,
+      36605.13333333333,
+      40591.31333333333,
+      36365.97277777778
+    ]
+  },
+  {
+    "case": "Dense mixed status card",
+    "group": "markup",
+    "iterations_per_batch": 1800,
+    "language": "TypeScript",
+    "library": "mtcute HTML 0.32.8",
+    "median_ns": 6046.066666666667,
+    "provenance": {
+      "version": "0.32.8"
+    },
+    "samples_ns": [
+      9777.773333333333,
+      6046.066666666667,
+      8574.549444444445,
+      9443.06388888889,
+      8281.113333333333,
+      5283.929444444444,
+      6243.709444444445,
+      18629.986666666668,
+      39382.545,
+      5692.484444444444,
+      5683.375555555555,
+      5823.620555555555,
+      5572.413888888889,
+      5418.810555555556,
+      5395.013333333333
+    ]
+  },
+  {
+    "case": "Dense mixed status card",
+    "group": "markup",
+    "iterations_per_batch": 1800,
+    "language": "C++ / tdjson",
+    "library": "TDLib 1.8.71",
+    "median_ns": 3987.653888888889,
+    "provenance": {
+      "interface": "td_execute",
+      "version": "1.8.71",
+      "distribution": "@prebuilt-tdlib/linux-x64-glibc@0.1008071.0",
+      "binary_sha256": "5a32e7da4fba5adeedf53cf29bc40609ea412ec1ea7fb9136032624e20d0384e"
+    },
+    "samples_ns": [
+      6746.4672222222225,
+      3985.528333333333,
+      4613.296111111111,
+      3980.4483333333337,
+      3812.557222222222,
+      3740.954444444445,
+      3987.653888888889,
+      16959.63611111111,
+      5974.376111111111,
+      5644.089444444445,
+      3876.903888888889,
+      4190.214444444445,
+      4865.7827777777775,
+      3913.2472222222223,
+      3958.9827777777778
+    ]
+  }
+]

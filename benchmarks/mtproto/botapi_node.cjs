@@ -5,7 +5,8 @@ const {Telegram} = require("telegraf");
 const {readFileSync} = require("node:fs");
 const {join, dirname} = require("node:path");
 
-const token = "12345:local-test-only";
+const token = process.env.BOT_BENCH_TOKEN ?? "12345:local-test-only";
+assert.ok(["12345:local-test-only", "12345:00000000000000000000000000000000000"].includes(token));
 const [name, base] = process.argv.slice(2);
 const addr = new URL(base);
 assert.ok(addr.protocol === "http:" && addr.hostname === "127.0.0.1");

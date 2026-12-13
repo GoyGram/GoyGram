@@ -6,7 +6,7 @@ build-backend = "maturin"
 [project]
 name = "goygram"
 dynamic = ["version"]
-description = "Goygram: unified Telegram runtime on Python and Rust"
+description = "Python framework for Telegram Bot API and MTProto with a native Rust network engine"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = ["aiohttp>=3.9,<4.0"]

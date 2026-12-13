@@ -1,0 +1,8 @@
+{
+  "cpu": "8",
+  "baseline": "/tmp/goygram-bench/results/ige-python-2.0.0.json",
+  "workers": [
+    ["dotnet", "/tmp/goygram-bench/wtelegram/WTelegramBench.dll"],
+    ["env", "NODE_PATH=benchmarks/mtproto/node_modules", "node", "benchmarks/native/ige-teleproto.cjs"]
+  ]
+}

@@ -1,0 +1,169 @@
+{
+  "output": "/tmp/goygram-bench/results/bot-2.0.0.json",
+  "requests": 24,
+  "repeats": 5,
+  "resume": false,
+  "adapters": [
+    {
+      "name": "GoyGram",
+      "command": [
+        ".venv/bin/python",
+        "benchmarks/mtproto/bot-stand/worker.py",
+        "GoyGram"
+      ]
+    },
+    {
+      "name": "aiogram",
+      "command": [
+        ".venv/bin/python",
+        "benchmarks/mtproto/bot-stand/worker.py",
+        "aiogram"
+      ]
+    },
+    {
+      "name": "python-telegram-bot",
+      "command": [
+        ".venv/bin/python",
+        "benchmarks/mtproto/bot-stand/worker.py",
+        "python-telegram-bot"
+      ]
+    },
+    {
+      "name": "grammY",
+      "command": [
+        "node",
+        "benchmarks/mtproto/botapi_node.cjs",
+        "grammY"
+      ]
+    },
+    {
+      "name": "Telegraf",
+      "command": [
+        "node",
+        "benchmarks/mtproto/botapi_node.cjs",
+        "Telegraf"
+      ]
+    },
+    {
+      "name": "tgbot",
+      "command": [
+        "/tmp/goygram-bench/bin/rustbot-benchmark"
+      ]
+    },
+    {
+      "name": "go-telegram/bot",
+      "command": [
+        "/tmp/goygram-bench/bin/go-botapi"
+      ],
+      "cases": [
+        "get-me",
+        "send-ascii",
+        "send-unicode",
+        "send-long",
+        "send-html-keyboard",
+        "edit-keyboard",
+        "answer-callback",
+        "delete"
+      ]
+    },
+    {
+      "name": "node-telegram-bot-api",
+      "version": "2.5.0",
+      "command": [
+        "node",
+        "benchmarks/mtproto/botapi_node_extra.cjs",
+        "node-telegram-bot-api"
+      ]
+    },
+    {
+      "name": "puregram",
+      "version": "3.12.0",
+      "command": [
+        "node",
+        "benchmarks/mtproto/botapi_node_extra.cjs",
+        "puregram"
+      ]
+    },
+    {
+      "name": "TeleBot (JS)",
+      "version": "1.4.1",
+      "command": [
+        "node",
+        "benchmarks/mtproto/botapi_node_extra.cjs",
+        "telebot"
+      ],
+      "cases": [
+        "get-me",
+        "send-ascii",
+        "send-unicode",
+        "send-long",
+        "send-html-keyboard",
+        "edit-keyboard",
+        "answer-callback",
+        "get-chat",
+        "delete"
+      ]
+    },
+    {
+      "name": "telegram-bot-api",
+      "version": "5.5.1",
+      "command": [
+        "/tmp/goygram-bench/bin/go-sdk",
+        "telegram-bot-api"
+      ],
+      "omit_response_paths": [
+        "get-me:can_join_groups",
+        "get-me:can_read_all_group_messages",
+        "get-me:supports_guest_queries",
+        "get-me:supports_inline_queries",
+        "get-me:needs_inline_query_location",
+        "get-me:can_connect_to_business",
+        "get-me:has_main_web_app",
+        "get-me:has_topics_enabled",
+        "get-me:allows_users_to_create_topics",
+        "get-me:has_topic_sidebar",
+        "get-me:can_manage_bots",
+        "get-me:supports_join_request_queries",
+        "get-chat:accent_color_id",
+        "get-chat:max_reaction_count",
+        "get-chat:accepted_gift_types"
+      ]
+    },
+    {
+      "name": "Telebot (Go)",
+      "version": "4.0.1",
+      "command": [
+        "/tmp/goygram-bench/bin/go-sdk",
+        "telebot"
+      ],
+      "omit_response_paths": [
+        "get-me:needs_inline_query_location",
+        "get-me:has_topics_enabled",
+        "get-me:allows_users_to_create_topics",
+        "get-me:has_topic_sidebar",
+        "get-me:can_manage_bots",
+        "get-me:supports_join_request_queries"
+      ]
+    },
+    {
+      "name": "pyTelegramBotAPI",
+      "version": "4.38.0",
+      "command": [
+        ".venv/bin/python",
+        "benchmarks/mtproto/bot-stand/worker.py",
+        "pyTelegramBotAPI"
+      ]
+    },
+    {
+      "name": "telepot",
+      "version": "12.7",
+      "command": [
+        ".venv/bin/python",
+        "benchmarks/mtproto/bot-stand/worker.py",
+        "telepot"
+      ],
+      "max_concurrency": 1
+    }
+  ],
+  "standard_token": true
+}
