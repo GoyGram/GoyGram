@@ -371,12 +371,15 @@ class AppCore(EntityPersistence, ClientMedia):
         return self._reg(self.hook, None, _cmd_filt(*name))
 
     def on_secret_request(self, fn: Fn | None = None, *, filt: FilterLike | None = None, once: bool = False):
+        """Register a handler for incoming secret chat requests. Requests are never accepted automatically."""
         return self._reg(self.secret_request_hook, fn, filt, once)
 
     def on_secret_message(self, fn: Fn | None = None, *, filt: FilterLike | None = None, once: bool = False):
+        """Register a handler for decrypted secret chat messages."""
         return self._reg(self.secret_msg_hook, fn, filt, once)
 
     def on_secret_read(self, fn: Fn | None = None, *, filt: FilterLike | None = None, once: bool = False):
+        """Register a handler for read receipts in secret chats."""
         return self._reg(self.secret_read_hook, fn, filt, once)
 
     def on_secret_screenshot(
@@ -386,9 +389,11 @@ class AppCore(EntityPersistence, ClientMedia):
         filt: FilterLike | None = None,
         once: bool = False,
     ):
+        """Register a handler for screenshot notifications in secret chats."""
         return self._reg(self.secret_screenshot_hook, fn, filt, once)
 
     def on_secret_update(self, fn: Fn | None = None, *, filt: FilterLike | None = None, once: bool = False):
+        """Register a handler for every secret chat service update."""
         return self._reg(self.secret_update_hook, fn, filt, once)
 
     def _require_secret(self) -> SecretManager:
@@ -422,12 +427,15 @@ class AppCore(EntityPersistence, ClientMedia):
         return self._require_secret().handle_update(update)
 
     async def start_secret_chat(self, user: int | str | dict[str, Any]) -> dict[str, Any]:
+        """Request a new end-to-end encrypted secret chat with a user and return its info."""
         return await self._require_secret().start_chat(user)
 
     async def accept_secret_chat(self, chat_id: int) -> dict[str, Any]:
+        """Accept a pending secret chat request and return the chat info."""
         return await self._require_secret().accept_chat(chat_id)
 
     async def discard_secret_chat(self, chat_id: int, *, delete_history: bool = False) -> bool:
+        """Close a secret chat, optionally deleting its history on both sides."""
         return await self._require_secret().discard_chat(chat_id, delete_history=delete_history)
 
     async def send_secret(
@@ -444,6 +452,7 @@ class AppCore(EntityPersistence, ClientMedia):
         via_bot_name: str | None = None,
         grouped_id: int | None = None,
     ) -> dict[str, Any]:
+        """Encrypt and send a text message, with optional entities, media, TTL and reply, to a secret chat."""
         return await self._require_secret().send_message(
             chat_id,
             text,
@@ -479,6 +488,7 @@ class AppCore(EntityPersistence, ClientMedia):
         part_size: int = 524288,
         progress: Any = None,
     ) -> dict[str, Any]:
+        """Encrypt a local file in streaming mode and send it to a secret chat."""
         return await self._require_secret().send_file(
             chat_id,
             source,
@@ -511,11 +521,13 @@ class AppCore(EntityPersistence, ClientMedia):
         limit: int = 524288,
         progress: Any = None,
     ) -> bytes | Path:
+        """Download and decrypt a secret chat file to memory or to a destination path."""
         return await self._require_secret().download_file(
             file_info, key, iv, size, destination, limit=limit, progress=progress
         )
 
     async def set_secret_ttl(self, chat_id: int, seconds: int) -> dict[str, Any]:
+        """Set the self-destruct timer of a secret chat in seconds."""
         return await self._require_secret().set_ttl(chat_id, seconds)
 
     async def read_secret(
@@ -525,24 +537,31 @@ class AppCore(EntityPersistence, ClientMedia):
         *,
         random_ids: list[int] | None = None,
     ) -> dict[str, Any]:
+        """Mark secret chat messages as read up to a date."""
         return await self._require_secret().read_history(chat_id, max_date, random_ids=random_ids)
 
     async def delete_secret_messages(self, chat_id: int, random_ids: list[int]) -> dict[str, Any]:
+        """Delete secret chat messages on both sides by random id."""
         return await self._require_secret().delete_messages(chat_id, random_ids)
 
     async def flush_secret_history(self, chat_id: int) -> dict[str, Any]:
+        """Clear the whole secret chat history on both sides."""
         return await self._require_secret().flush_history(chat_id)
 
     async def send_secret_typing(self, chat_id: int, *, typing: bool = True) -> dict[str, Any]:
+        """Send or cancel the typing indicator in a secret chat."""
         return await self._require_secret().send_typing(chat_id, typing=typing)
 
     def secret_fingerprint(self, chat_id: int) -> dict[str, Any]:
+        """Return the visual key fingerprint of a secret chat for manual verification."""
         return self._require_secret().fingerprint(chat_id)
 
     def get_secret_chat(self, chat_id: int) -> dict[str, Any] | None:
+        """Return stored information about one secret chat, or None."""
         return self._require_secret().get_chat(chat_id)
 
     def secret_chats(self) -> list[dict[str, Any]]:
+        """List all known secret chats."""
         return self._require_secret().chats()
 
     def on_call_request(
@@ -552,6 +571,7 @@ class AppCore(EntityPersistence, ClientMedia):
         filt: FilterLike | None = None,
         once: bool = False,
     ):
+        """Register a handler for incoming 1-to-1 call requests. Calls are never accepted automatically."""
         return self._reg(self.call_request_hook, fn, filt, once)
 
     def on_call_update(
@@ -561,6 +581,7 @@ class AppCore(EntityPersistence, ClientMedia):
         filt: FilterLike | None = None,
         once: bool = False,
     ):
+        """Register a handler for call state changes and signaling data."""
         return self._reg(self.call_update_hook, fn, filt, once)
 
     def on_group_call_update(
@@ -570,6 +591,7 @@ class AppCore(EntityPersistence, ClientMedia):
         filt: FilterLike | None = None,
         once: bool = False,
     ):
+        """Register a handler for group call, connection and conference chain updates."""
         return self._reg(self.group_call_update_hook, fn, filt, once)
 
     def on_group_call_participant(
@@ -579,6 +601,7 @@ class AppCore(EntityPersistence, ClientMedia):
         filt: FilterLike | None = None,
         once: bool = False,
     ):
+        """Register a handler for group call participant joins, leaves and mute changes."""
         return self._reg(self.group_call_participant_hook, fn, filt, once)
 
     def _require_calls(self) -> CallManager:
@@ -603,6 +626,7 @@ class AppCore(EntityPersistence, ClientMedia):
         *,
         video: bool = False,
     ) -> Call:
+        """Start an end-to-end encrypted voice or video call to a user and return the Call."""
         return await self._require_calls().start_call(user, video=video)
 
     async def accept_call(
@@ -611,6 +635,7 @@ class AppCore(EntityPersistence, ClientMedia):
         *,
         video: bool = False,
     ) -> Call:
+        """Accept an incoming call by id and return the Call once key exchange begins."""
         return await self._require_calls().accept_call(call_id, video=video)
 
     async def discard_call(
@@ -620,6 +645,7 @@ class AppCore(EntityPersistence, ClientMedia):
         reason: str = "hangup",
         duration: int = 0,
     ) -> None:
+        """End a call. reason is one of hangup, missed, busy or disconnect."""
         await self._require_calls().discard_call(call_id, reason=reason, duration=duration)
 
     async def create_group_call(
@@ -629,6 +655,7 @@ class AppCore(EntityPersistence, ClientMedia):
         title: str | None = None,
         rtmp_stream: bool = False,
     ) -> dict[str, Any]:
+        """Create a voice chat in a group or channel, optionally as an RTMP live stream."""
         return await self._require_calls().create_group_call(chat_id, title=title, rtmp_stream=rtmp_stream)
 
     async def join_group_call(
@@ -640,14 +667,17 @@ class AppCore(EntityPersistence, ClientMedia):
         join_as: int | str | None = None,
         invite_hash: str | None = None,
     ) -> GroupCall:
+        """Join a group voice or video chat and return the GroupCall with a ready media session."""
         return await self._require_calls().join_group_call(
             chat_id, mute=mute, video=video, join_as=join_as, invite_hash=invite_hash
         )
 
     async def leave_group_call(self, chat_id: int | str) -> None:
+        """Leave a joined group call without ending it for others."""
         await self._require_calls().leave_group_call(chat_id)
 
     async def discard_group_call(self, chat_id: int | str) -> None:
+        """End the group call for everyone."""
         await self._require_calls().discard_group_call(chat_id)
 
     async def start_rtmp_stream(
@@ -659,6 +689,7 @@ class AppCore(EntityPersistence, ClientMedia):
         fps: float = 30.0,
         audio_rate: int = 48000,
     ) -> RtmpStream:
+        """Publish live video to a chat over RTMPS and return the RtmpStream."""
         return await self._require_calls().start_rtmp_stream(
             chat_id, width=width, height=height, fps=fps, audio_rate=audio_rate
         )
@@ -670,6 +701,7 @@ class AppCore(EntityPersistence, ClientMedia):
         channel: int = 1,
         scale: int = 0,
     ) -> Any:
+        """Iterate over live stream segments of a group call as (time_ms, bytes) pairs."""
         return self._require_calls().iter_live_stream(chat_id, channel=channel, scale=scale)
 
     @property
